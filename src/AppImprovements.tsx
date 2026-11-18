@@ -1,4 +1,4 @@
-import React, { useState, useRef, useSyncExternalStore } from "react";
+import React, { useState, useRef } from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { metricPalette } from "./metric-palette";
@@ -17,14 +17,7 @@ import type { Meal, Tab } from "./model";
 import type { Editor } from "./editors";
 import { progressDays } from "./progress-core";
 import { Button, C, IconButton, Panel, Row, T } from "./ui";
-import { useAccount } from "./account";
-import {
-  subscribeHealthSync,
-  healthSyncStatus,
-} from "./google-health-session-core";
 import { scaleMeal } from "./quick-meal-core";
-import { useHealthConnect } from "./HealthConnect";
-import { GoogleHealthPanel } from "./GoogleHealthPanel";
 import { dailyTraining } from "./daily-training";
 
 export function DailyOverview({
@@ -84,60 +77,6 @@ export function DailyOverview({
           <T style={{ fontSize: 15 }}>{value}</T>
         </View>
       ))}
-    </View>
-  );
-}
-export function SyncSummary({
-  date,
-  open,
-}: {
-  date: string;
-  open: (editor: Editor) => void;
-}) {
-  const { state, cloudStatus } = useStore();
-  const health = useHealthConnect();
-  const { user } = useAccount();
-  const status = useSyncExternalStore(
-    subscribeHealthSync,
-    () => healthSyncStatus(user?.uid ?? ""),
-    () => healthSyncStatus(""),
-  );
-  const time = Math.max(
-    state.googleHealth?.syncedAt ?? 0,
-    state.healthConnect?.syncedAt ?? 0,
-  );
-  return (
-    <View style={{ gap: 10 }}>
-      <Row style={{ flexWrap: "wrap", gap: 8 }}>
-        <T kind="small" style={{ color: C.muted }}>
-          {status.phase !== "idle"
-            ? (
-                {
-                  updating: "Updating watch…",
-                  updated: "Watch updated",
-                  incomplete: "Charts or categories incomplete",
-                  error: "Watch sync failed",
-                  reconnect: "Reconnect watch",
-                } as Record<string, string>
-              )[status.phase]
-            : time
-              ? `Last watch import ${new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
-              : health.error || "Waiting for first watch sync"}
-          {status.phase !== "idle" && status.completedAt
-            ? ` · ${new Date(status.completedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-            : ""}
-          {cloudStatus === "offline" ? " · Offline" : ""}
-        </T>
-        {state.googleHealth ? (
-          <GoogleHealthPanel date={date} compact />
-        ) : (
-          <Button
-            compact
-            label="Watch settings"
-            onPress={() => open({ kind: "services", date })}
-          />
-        )}
-      </Row>
     </View>
   );
 }

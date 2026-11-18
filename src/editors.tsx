@@ -994,10 +994,7 @@ function ProfileForm({
         {section === "connections" && (
           <>
             <AccountPanel onRecordsLoaded={onRecordsLoaded} />
-            <Button
-              label="Connected services"
-              onPress={() => onOpen({ kind: "services", date })}
-            />
+            <HealthConnectPanel date={date} />
             <WebAppInstall />
           </>
         )}

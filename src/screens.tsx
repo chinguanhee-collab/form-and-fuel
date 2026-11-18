@@ -57,18 +57,9 @@ import {
   T,
 } from "./ui";
 import { Editor } from "./editors";
-import {
-  HealthSourceNote,
-  useHealthConnect,
-  WatchSummary,
-} from "./HealthConnect";
+import { HealthSourceNote, WatchSummary } from "./HealthConnect";
 import { MuscleMap } from "./MuscleMap";
-import {
-  DailyOverview,
-  SyncSummary,
-  ProgressTrends,
-  QuickMeals,
-} from "./AppImprovements";
+import { DailyOverview, ProgressTrends, QuickMeals } from "./AppImprovements";
 import {
   cleanRoutineChoices,
   resolveRoutineExercises,
@@ -144,7 +135,6 @@ function routineSession(
   };
 }
 export function Today({ date, setDate, open, go }: ScreenProps) {
-  const health = useHealthConnect();
   const { state, dispatch } = useStore(),
     wide = useWide(),
     target = targetsFor(state, date),
@@ -219,9 +209,6 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
         }
       />
       <DateRow date={date} setDate={setDate} />
-      {(state.googleHealth || health.settings.enabled) && (
-        <SyncSummary date={date} open={open} />
-      )}
       <DailyOverview date={date} open={open} go={go} />
       <View
         style={{
@@ -419,15 +406,6 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
                 </>
               )}
               <HealthSourceNote date={date} />
-              <Button
-                compact
-                label={
-                  state.googleHealth || health.settings.enabled
-                    ? "Connected services"
-                    : "Connect a watch"
-                }
-                onPress={() => open({ kind: "services", date })}
-              />
             </Section>
           </Panel>
           <WatchSummary date={date} />

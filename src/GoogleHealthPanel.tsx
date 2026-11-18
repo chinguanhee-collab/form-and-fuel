@@ -41,11 +41,9 @@ import { Button, C, ErrorText, Panel, T } from "./ui";
 
 export function GoogleHealthPanel({
   date,
-  compact = false,
   automatic = false,
 }: {
   date: string;
-  compact?: boolean;
   automatic?: boolean;
 }) {
   const { user } = useAccount();
@@ -106,7 +104,7 @@ export function GoogleHealthPanel({
     try {
       const authorization = silent
         ? await authorizeGoogleHealth(false, true)
-        : await authorizeGoogleHealth(!compact);
+        : await authorizeGoogleHealth();
       if (!authorization) return;
       if (!valid() || authorization.accountId !== uid) return;
       const { history, unavailable } = await readGoogleHealth(
@@ -254,29 +252,6 @@ export function GoogleHealthPanel({
     };
   }, [automatic, blocked, user?.uid, storageKey]);
   if (automatic) return null;
-  if (compact)
-    return (
-      <>
-        <Button
-          compact
-          label={
-            busy || sharedBusy
-              ? "Syncing…"
-              : Platform.OS === "web" && !cachedHealthAccess()
-                ? "Reconnect watch"
-                : "Sync watch"
-          }
-          disabled={
-            blocked || busy || sharedBusy || !directGoogleHealthSupported
-          }
-          onPress={() => void sync()}
-        />
-        <ErrorText message={sharedStatus.message ?? error} />
-        {!!message && sharedStatus.phase === "updated" && (
-          <T kind="small">{message}</T>
-        )}
-      </>
-    );
   return (
     <Panel>
       <T kind="heading">Google Health directly</T>
