@@ -166,6 +166,27 @@ async function close(page) {
         .getByTestId("scene-scroll-Nutrition")
         .getByText("2,050 kcal", { exact: true }),
     ).toBeVisible();
+    const nutrition = page.getByTestId("scene-scroll-Nutrition");
+    const mealAction = (name) =>
+      nutrition.getByRole("button", { name, exact: true });
+    for (const name of ["Protein", "Carbs", "Fat"]) {
+      await expect(
+        nutrition.getByRole("progressbar", {
+          name: new RegExp("^" + name + ":"),
+        }),
+      ).toBeVisible();
+    }
+    await mealAction("Next day").click();
+    await mealAction("Recent meals").click();
+    await mealAction("Portion · 1×").click();
+    await mealAction("0.5×").click();
+    await mealAction("Add My zhajiang mian").click();
+    await waitState(page, (s) =>
+      s.meals.some((m) => m.date > date && m.calories === 325),
+    );
+    await mealAction("Undo added meals").click();
+    await waitState(page, (s) => s.meals.length === 1);
+    await mealAction("Previous day").click();
     await page.getByRole("tab", { name: "Today", exact: true }).click();
     await page.getByRole("button", { name: "Log sleep", exact: true }).click();
     for (const [label, v] of [
@@ -265,9 +286,6 @@ async function close(page) {
 
     await close(page);
     await page.getByRole("tab", { name: "Nutrition", exact: true }).click();
-    await page
-      .getByRole("button", { name: "Detailed targets", exact: true })
-      .click();
     await page
       .getByRole("button", { name: "Calculate targets", exact: true })
       .click();
@@ -407,10 +425,6 @@ async function close(page) {
         ["Training", "Suggest a routine"],
       ]) {
         await p.getByRole("tab", { name: tab, exact: true }).click();
-        if (tab === "Nutrition")
-          await p
-            .getByRole("button", { name: "Detailed targets", exact: true })
-            .click();
         await p.getByRole("button", { name: action, exact: true }).click();
         await p.getByRole("heading", { name: action, exact: true }).waitFor();
         await p.waitForTimeout(350); // The editor uses a native-driven entrance animation.

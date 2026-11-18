@@ -1143,8 +1143,7 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
     target = targetsFor(state, date),
     total = totalsFor(state, date),
     meals = state.meals.filter((meal) => meal.date === date);
-  const [showDishes, setShowDishes] = useState(false),
-    [details, setDetails] = useState(false);
+  const [showDishes, setShowDishes] = useState(false);
   return (
     <>
       <Heading
@@ -1184,19 +1183,41 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
             onPress={() => open({ kind: "targets", date })}
           />
         </Row>
-        <ProgressBar
-          label="Protein"
-          value={total.protein}
-          target={target?.protein ?? null}
-          unit="g"
-        />
-        {!target && (
-          <Button
-            compact
-            label="Calculate targets"
-            onPress={() => open({ kind: "calculateTargets", date })}
-          />
+        {target && (
+          <T kind="small" style={{ color: C.muted }}>
+            {total.calories.toLocaleString()} of{" "}
+            {target.calories.toLocaleString()} kcal logged
+          </T>
         )}
+        <View style={{ flexDirection: wide ? "row" : "column", gap: 16 }}>
+          {(["protein", "carbs", "fat"] as const).map((key) => {
+            const label = { protein: "Protein", carbs: "Carbs", fat: "Fat" }[
+              key
+            ];
+            return (
+              <View key={key} style={{ flex: wide ? 1 : undefined }}>
+                {target ? (
+                  <ProgressBar
+                    label={label}
+                    value={total[key]}
+                    target={target[key]}
+                    unit="g"
+                  />
+                ) : (
+                  <Row>
+                    <T>{label}</T>
+                    <T>{total[key]} g</T>
+                  </Row>
+                )}
+              </View>
+            );
+          })}
+        </View>
+        <Button
+          compact
+          label="Calculate targets"
+          onPress={() => open({ kind: "calculateTargets", date })}
+        />
       </Panel>
       <View
         style={{
@@ -1236,39 +1257,6 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
           </Section>
         </View>
         <View style={{ flex: wide ? 1 : undefined, width: "100%", gap: 24 }}>
-          <Panel style={{ padding: 16, gap: 16 }}>
-            <Row>
-              <T kind="heading">Daily targets</T>
-              <Button
-                compact
-                label={details ? "Hide detailed targets" : "Detailed targets"}
-                selected={details}
-                onPress={() => setDetails((value) => !value)}
-              />
-            </Row>
-            {details && (
-              <>
-                {(["calories", "protein", "carbs", "fat"] as const).map(
-                  (key) => (
-                    <ProgressBar
-                      key={key}
-                      label={key[0].toUpperCase() + key.slice(1)}
-                      value={total[key]}
-                      target={target?.[key] ?? null}
-                      unit={key === "calories" ? "kcal" : "g"}
-                    />
-                  ),
-                )}
-                {target && (
-                  <Button
-                    compact
-                    label="Calculate targets"
-                    onPress={() => open({ kind: "calculateTargets", date })}
-                  />
-                )}
-              </>
-            )}
-          </Panel>
           <Section
             title="My dishes"
             action={

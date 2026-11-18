@@ -320,6 +320,8 @@ export function QuickMeals({ date }: { date: string }) {
   const [added, setAdded] = useState<string[]>([]);
   const [addedDate, setAddedDate] = useState(date);
   const [portion, setPortion] = useState(1);
+  const [source, setSource] = useState<"saved" | "recent">("saved");
+  const [editPortion, setEditPortion] = useState(false);
   const lastTap = useRef({ key: "", at: 0 });
   const [pending, setPending] = useState<Meal[] | null>(null);
   const yesterday = state.meals.filter((m) => m.date === shiftDate(date, -1));
@@ -347,47 +349,75 @@ export function QuickMeals({ date }: { date: string }) {
   }
   return (
     <Panel>
-      <T kind="heading">Quick add</T>
-      <Row style={{ flexWrap: "wrap", gap: 8 }}>
-        <T kind="small">Portion</T>
-        {[0.5, 1, 1.5, 2].map((value) => (
+      <Row>
+        <T kind="heading">Quick add</T>
+        {(recent.length > 0 || state.dishes.length > 0) && (
           <Button
-            key={value}
             compact
-            label={`${value}×`}
-            selected={portion === value}
-            onPress={() => setPortion(value)}
+            label={`Portion · ${portion}×`}
+            selected={editPortion}
+            onPress={() => setEditPortion(!editPortion)}
           />
-        ))}
+        )}
       </Row>
-      {state.dishes.slice(0, 3).map((d) => (
-        <Row key={d.id}>
-          <T style={{ flex: 1 }}>{d.name}</T>
+      {editPortion && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {[0.5, 1, 1.5, 2].map((value) => (
+            <Button
+              key={value}
+              compact
+              label={`${value}×`}
+              selected={portion === value}
+              onPress={() => {
+                setPortion(value);
+                setEditPortion(false);
+              }}
+            />
+          ))}
+        </View>
+      )}
+      {state.dishes.length > 0 && recent.length > 0 && (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Button
+            compact
+            label="Saved dishes"
+            selected={source === "saved"}
+            onPress={() => setSource("saved")}
+          />
+          <Button
+            compact
+            label="Recent meals"
+            selected={source === "recent"}
+            onPress={() => setSource("recent")}
+          />
+        </View>
+      )}
+      {((source === "saved" && state.dishes.length) || !recent.length
+        ? state.dishes.slice(0, 3)
+        : recent
+      ).map((item) => (
+        <Row key={item.id}>
+          <View style={{ flex: 1 }}>
+            <T>{item.name}</T>
+            <T kind="small" style={{ color: C.muted }}>
+              {Math.round(item.calories * portion)} kcal
+            </T>
+          </View>
           <Button
             compact
             label="Add"
-            accessibilityLabel={`Add ${d.name}`}
-            onPress={() => add([{ ...d, date }], Date.now())}
+            accessibilityLabel={`Add ${item.name}`}
+            onPress={() => add([{ ...item, date }], Date.now())}
           />
         </Row>
       ))}
-      {recent.map((m) => (
-        <Row key={m.id}>
-          <T style={{ flex: 1 }}>{m.name}</T>
-          <Button
-            compact
-            label="Repeat"
-            accessibilityLabel={`Repeat ${m.name}`}
-            onPress={() => add([m], Date.now())}
-          />
-        </Row>
-      ))}
-      <Button
-        compact
-        label="Copy yesterday’s meals"
-        disabled={!yesterday.length}
-        onPress={() => setPending(yesterday)}
-      />
+      {yesterday.length > 0 && (
+        <Button
+          compact
+          label="Copy yesterday’s meals"
+          onPress={() => setPending(yesterday)}
+        />
+      )}
       {pending && (
         <View style={{ gap: 10 }}>
           <T>Add {pending.length} meals to this day?</T>
