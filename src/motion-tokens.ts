@@ -1,7 +1,7 @@
 export const motionTiming = {
   press: 100,
   hover: 140,
-  page: 160,
+  page: 210,
   stage: 160,
   dialogIn: 180,
   dialogOut: 100,

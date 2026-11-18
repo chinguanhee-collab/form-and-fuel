@@ -28,7 +28,7 @@ export function ScreenScene({ tab }: { tab: Tab }) {
       motionKey={tab}
       active={focused}
       duration={motionTiming.page}
-      distance={4}
+      distance={10}
       style={{ flex: 1, minHeight: 0 }}
     >
       <ScrollView
