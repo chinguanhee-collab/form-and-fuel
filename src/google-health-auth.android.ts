@@ -3,7 +3,7 @@ import { auth } from "./account-auth";
 import { GOOGLE_HEALTH_SCOPES, GoogleHealthError } from "./google-health";
 export const directGoogleHealthSupported = true;
 
-export async function authorizeGoogleHealth() {
+export async function authorizeGoogleHealth(_force = false, restore = false) {
   const accountId = auth.currentUser?.uid;
   const googleUserId = auth.currentUser?.providerData.find(
     (p) => p.providerId === "google.com",
@@ -16,15 +16,25 @@ export async function authorizeGoogleHealth() {
     await import("react-native-nitro-google-signin");
   GoogleOneTapSignIn.configure({ webClientId: clientId });
   if (GoogleOneTapSignIn.getCurrentUser()?.user.id !== googleUserId) {
+    if (restore) throw new GoogleHealthError("expired");
     const result = await GoogleOneTapSignIn.presentExplicitSignIn();
     if (!isSuccessResponse(result)) throw new GoogleHealthError("cancelled");
     if (result.data.user.id !== googleUserId)
       throw new GoogleHealthError("account");
   }
-  const result = await GoogleOneTapSignIn.requestScopes([
-    "openid",
-    ...GOOGLE_HEALTH_SCOPES,
-  ]);
+  if (
+    restore &&
+    !GOOGLE_HEALTH_SCOPES.every((scope) =>
+      GoogleOneTapSignIn.getCurrentUser()?.scopes.includes(scope),
+    )
+  )
+    throw new GoogleHealthError("expired");
+  const result = restore
+    ? await GoogleOneTapSignIn.getTokens()
+    : await GoogleOneTapSignIn.requestScopes([
+        "openid",
+        ...GOOGLE_HEALTH_SCOPES,
+      ]);
   if (!result.accessToken) throw new GoogleHealthError("permission");
   if (
     auth.currentUser?.uid !== accountId ||

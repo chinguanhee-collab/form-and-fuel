@@ -57,7 +57,11 @@ import {
   T,
 } from "./ui";
 import { Editor } from "./editors";
-import { HealthSourceNote, WatchSummary } from "./HealthConnect";
+import {
+  HealthSourceNote,
+  useHealthConnect,
+  WatchSummary,
+} from "./HealthConnect";
 import { MuscleMap } from "./MuscleMap";
 import {
   DailyOverview,
@@ -140,6 +144,7 @@ function routineSession(
   };
 }
 export function Today({ date, setDate, open, go }: ScreenProps) {
+  const health = useHealthConnect();
   const { state, dispatch } = useStore(),
     wide = useWide(),
     target = targetsFor(state, date),
@@ -200,7 +205,7 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
                   : status === "scheduled" || status === "rest"
                     ? "Choose workout"
                     : status === "empty"
-                      ? "Build routine"
+                      ? "Try a starter routine"
                       : "View workout"
             }
             onPress={() =>
@@ -214,7 +219,9 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
         }
       />
       <DateRow date={date} setDate={setDate} />
-      <SyncSummary date={date} open={open} />
+      {(state.googleHealth || health.settings.enabled) && (
+        <SyncSummary date={date} open={open} />
+      )}
       <DailyOverview date={date} open={open} go={go} />
       <View
         style={{
@@ -294,6 +301,13 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
                     : "Build a routine that fits your week."}
                 </T>
               )}
+              {status === "empty" && (
+                <Button
+                  compact
+                  label="Build my own"
+                  onPress={() => open({ kind: "routine", date })}
+                />
+              )}
             </Section>
           </Panel>
           <Panel>
@@ -307,19 +321,31 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
                 />
               }
             >
-              <ProgressBar
-                label="Calories"
-                value={total.calories}
-                target={target?.calories ?? null}
-                unit="kcal"
-                showStatus
-              />
-              <ProgressBar
-                label="Protein"
-                value={total.protein}
-                target={target?.protein ?? null}
-                unit="g"
-              />
+              {target ? (
+                <>
+                  <ProgressBar
+                    label="Calories"
+                    value={total.calories}
+                    target={target?.calories ?? null}
+                    unit="kcal"
+                    showStatus
+                  />
+                  <ProgressBar
+                    label="Protein"
+                    value={total.protein}
+                    target={target?.protein ?? null}
+                    unit="g"
+                  />
+                </>
+              ) : (
+                <T>
+                  {state.meals.some((meal) => meal.date === date)
+                    ? `${total.calories} kcal logged · ${total.protein} g protein`
+                    : date === localDate()
+                      ? "No meals logged today"
+                      : "No meals logged"}
+                </T>
+              )}
               <Button
                 compact
                 label="Open nutrition"
@@ -342,7 +368,7 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
               action={
                 <Button
                   compact
-                  label="Log"
+                  label="Log sleep"
                   onPress={() => open({ kind: "recovery", date })}
                 />
               }
@@ -395,7 +421,11 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
               <HealthSourceNote date={date} />
               <Button
                 compact
-                label="Connected services"
+                label={
+                  state.googleHealth || health.settings.enabled
+                    ? "Connected services"
+                    : "Connect a watch"
+                }
                 onPress={() => open({ kind: "services", date })}
               />
             </Section>
@@ -499,6 +529,9 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
     dispatch({ type: "session", session: s });
     open({ kind: "session", date, id: s.id });
   }
+  const hasHistory = state.sessions.some(
+    (session) => session.completedAt != null,
+  );
   const choosingRoutine = state.routines.find((r) => r.id === choosing);
   const chosenExercises = choosingRoutine
     ? resolveRoutineExercises(choosingRoutine, choices)
@@ -560,14 +593,16 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
         </Sheet>
       )}
 
-      <TrainingOverview
-        wide={wide}
-        sessions={state.sessions}
-        date={date}
-        weight={state.profile.weightKg}
-        onProfile={() => open({ kind: "profile", date })}
-        onProgress={() => go("Progress")}
-      />
+      {hasHistory && (
+        <TrainingOverview
+          wide={wide}
+          sessions={state.sessions}
+          date={date}
+          weight={state.profile.weightKg}
+          onProfile={() => open({ kind: "profile", date })}
+          onProgress={() => go("Progress")}
+        />
+      )}
       {active && (
         <Panel>
           <T kind="heading">Continue {active.name}</T>
@@ -710,14 +745,14 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
           </View>
         )}
       </Section>
-      {!wide && (
+      {hasHistory && !wide && (
         <TrainingActivity
           sessions={state.sessions}
           date={date}
           onProgress={() => go("Progress")}
         />
       )}
-      <Section title="Recent sessions">
+      <Section title={hasHistory ? "Recent sessions" : "Workout history"}>
         {state.sessions.filter((s) => s.completedAt).length ? (
           state.sessions
             .filter((s) => s.completedAt)
@@ -755,7 +790,7 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
               </Pressable>
             ))
         ) : (
-          <Empty message="Completed workouts will appear here." />
+          <Empty message="Finish your first workout to see your logged sets and weekly training history." />
         )}
       </Section>
     </>

@@ -23,6 +23,7 @@ import {
   healthSyncStatus,
 } from "./google-health-session-core";
 import { scaleMeal } from "./quick-meal-core";
+import { useHealthConnect } from "./HealthConnect";
 import { GoogleHealthPanel } from "./GoogleHealthPanel";
 import { dailyTraining } from "./daily-training";
 
@@ -94,6 +95,7 @@ export function SyncSummary({
   open: (editor: Editor) => void;
 }) {
   const { state, cloudStatus } = useStore();
+  const health = useHealthConnect();
   const { user } = useAccount();
   const status = useSyncExternalStore(
     subscribeHealthSync,
@@ -120,7 +122,7 @@ export function SyncSummary({
               )[status.phase]
             : time
               ? `Last watch import ${new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
-              : "Watch not connected"}
+              : health.error || "Waiting for first watch sync"}
           {status.phase !== "idle" && status.completedAt
             ? ` · ${new Date(status.completedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
             : ""}
@@ -131,7 +133,7 @@ export function SyncSummary({
         ) : (
           <Button
             compact
-            label="Connect watch"
+            label="Watch settings"
             onPress={() => open({ kind: "services", date })}
           />
         )}

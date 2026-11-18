@@ -19,7 +19,7 @@ import {
   releaseHealthSync,
 } from "./google-health-session-core";
 import { localDate } from "./model";
-import { Linking, Platform } from "react-native";
+import { AppState, Linking, Platform } from "react-native";
 import { useAccount } from "./account";
 import { useStore } from "./store";
 import {
@@ -82,7 +82,7 @@ export function GoogleHealthPanel({
 
   async function sync(silent = false) {
     if (blocked || request.current) return;
-    if (silent && !cachedHealthAccess()) {
+    if (silent && Platform.OS === "web" && !cachedHealthAccess()) {
       setHealthSyncStatus(user!.uid, {
         phase: "reconnect",
         message: "Reconnect watch to resume automatic updates.",
@@ -105,7 +105,7 @@ export function GoogleHealthPanel({
     const timeout = setTimeout(() => controller.abort(), 120000);
     try {
       const authorization = silent
-        ? cachedHealthAccess()
+        ? await authorizeGoogleHealth(false, true)
         : await authorizeGoogleHealth(!compact);
       if (!authorization) return;
       if (!valid() || authorization.accountId !== uid) return;
@@ -225,7 +225,16 @@ export function GoogleHealthPanel({
     synchronize.current = sync;
   });
   useEffect(() => {
-    if (!automatic || Platform.OS !== "web") return;
+    if (!automatic || blocked) return;
+    if (Platform.OS === "android") {
+      const run = () => {
+        if (AppState.currentState === "active") void synchronize.current(true);
+      };
+      const listener = AppState.addEventListener("change", run);
+      run();
+      return () => listener.remove();
+    }
+    if (Platform.OS !== "web") return;
     const run = () => {
       if (document.visibilityState === "visible" && navigator.onLine)
         void synchronize.current(true);
@@ -243,7 +252,7 @@ export function GoogleHealthPanel({
       window.removeEventListener("focus", run);
       document.removeEventListener("visibilitychange", run);
     };
-  }, [automatic, blocked]);
+  }, [automatic, blocked, user?.uid, storageKey]);
   if (automatic) return null;
   if (compact)
     return (

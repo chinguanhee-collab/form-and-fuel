@@ -6,13 +6,17 @@ import {
   rememberHealthAccess,
 } from "./google-health-session";
 export const directGoogleHealthSupported = !previewOnly;
-export async function authorizeGoogleHealth(force = false): Promise<{
+export async function authorizeGoogleHealth(
+  force = false,
+  restore = false,
+): Promise<{
   token: string;
   googleUserId: string;
   accountId: string;
 }> {
   const existing = cachedHealthAccess();
   if (existing && !force) return existing;
+  if (restore) throw new GoogleHealthError("expired");
   const user = auth.currentUser;
   const googleUserId = user?.providerData.find(
     (p) => p.providerId === "google.com",
@@ -22,7 +26,6 @@ export async function authorizeGoogleHealth(force = false): Promise<{
   const provider = new GoogleAuthProvider();
   GOOGLE_HEALTH_SCOPES.forEach((scope) => provider.addScope(scope));
   provider.setCustomParameters({
-    prompt: "consent",
     ...(user.email ? { login_hint: user.email } : {}),
   });
   // Reauthentication refuses a different account instead of changing workspaces.
