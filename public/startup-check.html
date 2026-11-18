@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Form &amp; Fuel startup check</title>
+<style>html,body{margin:0;background:#080808;color:#f4f4f2;font:15px/1.5 system-ui,sans-serif}#root{display:flex;height:100dvh}#check{position:fixed;inset:16px 16px auto;z-index:2147483647;max-height:75vh;overflow:auto;background:#222;padding:20px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}button{font:inherit;padding:10px;border-radius:18px;border:0;margin-top:12px}</style>
+<div id="root"></div><section id="check"><strong>Checking app startup…</strong><div id="log">JavaScript: working</div><button onclick="location.reload()">Try again</button></section>
+<script>
+(function(){
+ var log=document.getElementById('log'),panel=document.getElementById('check'),failed=false;
+ function note(text){log.textContent+='\n'+text;}
+ function fail(text){failed=true;note(text);}
+ window.addEventListener('error',function(e){fail('Startup error: '+(e.message||'Script could not load'));});
+ window.addEventListener('unhandledrejection',function(e){fail('Startup error: '+String(e.reason&&e.reason.message||e.reason).slice(0,500));});
+ note('Browser: '+navigator.userAgent);
+ fetch('/index.html?check='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw Error('App page: HTTP '+r.status);return r.text();}).then(function(html){
+  var doc=new DOMParser().parseFromString(html,'text/html');
+  var scripts=Array.from(doc.querySelectorAll('script[src]')).map(function(s){return s.getAttribute('src');});
+  if(!scripts.length)throw Error('App scripts missing from page');
+  note('App page: downloaded');
+  history.replaceState(null,'','/?startup-check=1');
+  var chain=Promise.resolve();
+  scripts.forEach(function(src,index){chain=chain.then(function(){return new Promise(function(resolve,reject){
+   note('Loading app file '+(index+1)+' / '+scripts.length+'…');
+   var script=document.createElement('script');script.src=src;script.async=false;
+   script.onload=function(){note('App file '+(index+1)+': loaded');resolve();};
+   script.onerror=function(){reject(Error('App file '+(index+1)+' failed to download'));};
+   document.body.appendChild(script);
+  });});});
+  return chain;
+ }).then(function(){
+  var began=Date.now();var timer=setInterval(function(){
+   if(document.querySelector('#root [data-motion-nav]')){clearInterval(timer);note('App started successfully');if(!failed)setTimeout(function(){panel.remove();},1500);}
+   else if(Date.now()-began>20000){clearInterval(timer);note('App scripts loaded, but the interface did not appear. Please send a screenshot of this message.');}
+  },500);
+ }).catch(function(error){fail(error.message);note('Please send a screenshot of this message.');});
+})();
+</script></html>

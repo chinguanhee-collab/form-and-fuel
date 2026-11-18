@@ -1,0 +1,63 @@
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  runTransaction,
+  serverTimestamp,
+} from "firebase/firestore";
+import { firebaseApp } from "./firebase-app";
+import { AppState, decodeState } from "./model";
+import { CloudRevisionConflictError } from "./cloud-sync";
+
+// A separate document leaves the established website's progress untouched.
+const db = getFirestore(firebaseApp);
+function reference(uid: string) {
+  return doc(db, "users", uid, "mobile", "v1");
+}
+export async function readMobileCloud(uid: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const snapshot = await Promise.race([
+    getDocFromServer(reference(uid)),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(Error("CLOUD_READ_TIMEOUT")), 12000);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+  if (!snapshot.exists()) return { revision: 0, state: null };
+  const data = snapshot.data();
+  if (
+    data.schema !== 1 ||
+    !Number.isInteger(data.revision) ||
+    data.revision < 1 ||
+    typeof data.snapshot !== "string"
+  )
+    throw Error("UNSUPPORTED_CLOUD_COPY");
+  return {
+    revision: data.revision as number,
+    state: decodeState(data.snapshot),
+  };
+}
+export async function writeMobileCloud(
+  uid: string,
+  expectedRevision: number,
+  state: AppState,
+) {
+  if (state.sample) throw Error("SAMPLE_DATA_NOT_SYNCED");
+  const snapshot = JSON.stringify(state);
+  if (new TextEncoder().encode(snapshot).length > 750000)
+    throw Error("CLOUD_COPY_TOO_LARGE");
+  return runTransaction(db, async (transaction) => {
+    const ref = reference(uid);
+    const current = await transaction.get(ref);
+    const revision = current.exists() ? current.data().revision : 0;
+    if (revision !== expectedRevision) throw new CloudRevisionConflictError();
+    transaction.set(ref, {
+      schema: 1,
+      revision: revision + 1,
+      snapshot,
+      updatedAt: serverTimestamp(),
+    });
+    return revision + 1;
+  });
+}

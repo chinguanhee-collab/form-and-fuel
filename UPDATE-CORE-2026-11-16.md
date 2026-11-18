@@ -1,0 +1,10 @@
+# Muscle selection and core library — 16 November 2026
+
+- Replaced all rectangular web muscle focus outlines with an outline-free shape highlight for keyboard focus. Pointer selection also releases DOM focus; tap flash is transparent. Native SVG shapes no longer expose individual accessibility focus rectangles; the adjacent labelled muscle buttons retain accessible selection.
+- Added 12 original text guides: supine heel slide, tabletop march, dead bug heel tap, bent-knee side plank, kneeling forearm plank, bear hover, plank shoulder tap, side-plank hip lift, half-kneeling cable chop, standing band lift, kneeling stability-ball rollout and standing Pallof hold.
+- Catalogue totals 91 exercises; 23 tagged core. Search accepts core; new exercises are linked from abdominal/oblique muscle parts and available to routine builders. Four new isometric holds log seconds rather than repetitions.
+- No new exercise animation or paid media in this change. Educational reference consulted: https://www.acefitness.org/resources/everyone/exercise-library/body-part/abs/ . Text is original, not copied from a provider.
+- 124 unit tests passed; typecheck and lint passed. Browser touch/mouse/keyboard verification confirms no rectangle with retained shape focus and selection. Core search and guide flows verified at 390/768/1440 using isolated browser sessions. Physical Android focus behaviour not verified and no APK built; user confirmed their issue occurs in Chrome/home-screen web app.
+
+## Gym ab exercises — 16 November 2026
+Added six original written guides: lying/hanging leg raises, hanging knee raises, captain’s chair knee raise, kneeling cable crunch and machine abdominal crunch. Linked all six to the abdominal muscle panel and shared search/routine builder; all use repetition logging. Normalised plural searches for raises/crunches. Catalogue now 97 exercises, 29 tagged core. No animation or paid media added. 126 tests passed, lint/typecheck passed and guide/plural-search flows verified at phone/tablet/desktop widths.

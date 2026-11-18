@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#080808" />
+  <title>Update Form &amp; Fuel</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #080808;
+      color: #f4f4f2;
+      font:
+        16px/1.6 system-ui,
+        sans-serif;
+      padding: 24px;
+    }
+    main {
+      width: min(100%, 440px);
+    }
+    img {
+      width: 64px;
+      height: 64px;
+    }
+    h1 {
+      font-size: 30px;
+      line-height: 1.2;
+      margin: 20px 0 16px;
+    }
+    p {
+      color: #b4b4b4;
+    }
+    button {
+      font: inherit;
+      font-weight: 600;
+      padding: 14px 22px;
+      border: 0;
+      border-radius: 28px;
+      background: #f4f4f2;
+      color: #080808;
+      cursor: pointer;
+      transition: transform var(--motion-hover, 140ms)
+        cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    @media (hover: hover) {
+      button:not(:disabled):hover {
+        transform: scale(1.02);
+      }
+    }
+    button:not(:disabled):active {
+      transform: scale(0.98);
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    button:focus-visible {
+      outline: 2px solid #ef7c88;
+      outline-offset: 5px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      button {
+        transition: none;
+        transform: none !important;
+      }
+    }
+  </style>
+  <main>
+    <img src="/icons/icon-192.png" alt="Form &amp; Fuel" />
+    <h1>Get the latest app</h1>
+    <p>
+      Finish and save any open workout or form first. Your saved records and
+      sign-in stay on this device.
+    </p>
+    <button id="update">Update and open app</button>
+    <p id="status" role="status" aria-live="polite"></p>
+    <p><a href="/repair.html" style="color:#f4f4f2">App opens blank? Repair app files</a></p>
+  </main>
+  <script>
+    const button = document.getElementById("update"),
+      status = document.getElementById("status");
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      status.textContent = "Checking for the latest version…";
+      try {
+        if (!navigator.onLine)
+          throw Error("Connect to the internet, then try again.");
+        if ("serviceWorker" in navigator) {
+          const registration = await navigator.serviceWorker.register(
+            "/sw.js",
+            { updateViaCache: "none" },
+          );
+          await registration.update();
+          const deadline = Date.now() + 45000;
+          while (registration.installing && Date.now() < deadline)
+            await new Promise((resolve) => setTimeout(resolve, 200));
+          if (registration.installing)
+            throw Error("The update is still downloading. Try again shortly.");
+          const worker = registration.waiting;
+          if (worker) {
+            status.textContent = "Applying update…";
+            await new Promise((resolve, reject) => {
+              const timer = setTimeout(() => {
+                worker.removeEventListener("statechange", changed);
+                reject(Error("The update took too long. Please try again."));
+              }, 15000);
+              function changed() {
+                if (worker.state === "activated") {
+                  clearTimeout(timer);
+                  worker.removeEventListener("statechange", changed);
+                  resolve();
+                } else if (worker.state === "redundant") {
+                  clearTimeout(timer);
+                  worker.removeEventListener("statechange", changed);
+                  reject(
+                    Error("Could not apply the update. Please try again."),
+                  );
+                }
+              }
+              worker.addEventListener("statechange", changed);
+              worker.postMessage({ type: "ACTIVATE_UPDATE" });
+              changed();
+            });
+          }
+        }
+        // A fresh navigation loads the current HTML. Never erase storage or auth.
+        location.replace("/progress?updated=" + Date.now());
+      } catch (error) {
+        status.textContent =
+          error.message || "Could not update. Please try again.";
+        button.disabled = false;
+      }
+    });
+  </script>
+</html>

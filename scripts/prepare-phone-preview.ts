@@ -1,0 +1,10 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { sampleState, STORAGE_KEY } from "../src/model";
+const root = resolve(process.argv[2] ?? ".qa/phone-preview");
+const bootstrap = `try { if (!localStorage.getItem(${JSON.stringify(STORAGE_KEY)})) localStorage.setItem(${JSON.stringify(STORAGE_KEY)}, ${JSON.stringify(JSON.stringify(sampleState()))}); } catch {}`;
+writeFileSync(resolve(root, "sample.js"), bootstrap);
+const file = resolve(root, "index.html");
+let html = readFileSync(file, "utf8");
+if (!html.includes('src="/sample.js"')) html = html.replace("<body>", '<body><script src="/sample.js"></script>');
+writeFileSync(file, html);

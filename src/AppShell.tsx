@@ -1,0 +1,688 @@
+import React, { createContext, useContext, useEffect, useState } from "react";
+import { router, usePathname } from "expo-router";
+import {
+  BackHandler,
+  Animated,
+  AppState as NativeAppState,
+  Platform,
+  Image,
+  Pressable,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { useFonts } from "expo-font";
+import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
+import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
+import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
+import {
+  Activity,
+  CalendarDays,
+  Dumbbell,
+  LayoutGrid,
+  UserRound,
+  Utensils,
+} from "lucide-react-native";
+import { StoreProvider, useStore } from "./store";
+import { activeSession, localDate, Tab } from "./model";
+import { Button, C, Row, T } from "./ui";
+import { Editor, EditorView } from "./editors";
+import { useReducedMotion } from "./motion";
+import { AccountProvider, useAccount } from "./account";
+import { HealthConnectProvider } from "./HealthConnect";
+import { GoogleHealthAuto } from "./GoogleHealthAuto";
+import { WebAppRuntime, WebUpdateNotice } from "./WebAppInstall";
+import { font } from "./typography";
+import { motionEase, motionTiming } from "./motion-tokens";
+
+const navigationMotionCss = `
+[data-motion-nav] { transition: background-color ${motionTiming.hover}ms ${motionEase}; }
+[data-motion-nav]:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -3px; }
+[data-motion-nav] [data-nav-content] { transform: scale(1); transition: transform ${motionTiming.hover}ms ${motionEase}; }
+[data-motion-nav] [data-nav-indicator] { transition: opacity ${motionTiming.page}ms ${motionEase}, transform ${motionTiming.page}ms ${motionEase}; }
+@media (hover: hover) and (pointer: fine) {
+  [data-motion-nav]:hover [data-nav-content] { transform: scale(1.015); }
+}
+[data-motion-nav]:active [data-nav-content] { transform: scale(.97); transition-duration: ${motionTiming.press}ms; }
+[data-motion-nav][data-motion-reduced="true"] *, [data-motion-nav][data-motion-reduced="true"] { transition: none !important; transform: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  [data-motion-nav], [data-motion-nav] * { transition: none !important; }
+  [data-motion-nav] [data-nav-content] { transform: none !important; }
+}
+`;
+const tabs: Tab[] = ["Today", "Training", "Muscle", "Nutrition", "Progress"];
+const navIcons = {
+  Today: LayoutGrid,
+  Training: Dumbbell,
+  Muscle: Activity,
+  Nutrition: Utensils,
+  Progress: CalendarDays,
+};
+const routes: Record<
+  Tab,
+  "/" | "/training" | "/muscle" | "/nutrition" | "/progress"
+> = {
+  Today: "/",
+  Training: "/training",
+  Muscle: "/muscle",
+  Nutrition: "/nutrition",
+  Progress: "/progress",
+};
+const PreviewContext = createContext<null | {
+  date: string;
+  setDate: React.Dispatch<React.SetStateAction<string>>;
+  editor: Editor | null;
+  setEditor: React.Dispatch<React.SetStateAction<Editor | null>>;
+}>(null);
+function navigateTab(tab: Tab) {
+  router.navigate(routes[tab]);
+}
+export function useAppNavigation() {
+  const ui = useContext(PreviewContext);
+  if (!ui) throw Error("Missing app navigation");
+  return {
+    date: ui.date,
+    setDate: ui.setDate,
+    open: ui.setEditor,
+    go: navigateTab,
+  };
+}
+export function AppRoot({ children }: { children: React.ReactNode }) {
+  const [date, setDate] = useState(localDate()),
+    [editor, setEditor] = useState<Editor | null>(null);
+  const [fonts, fontError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+  });
+  if (!fonts && !fontError)
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: C.bg,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <T>Opening Form & Fuel…</T>
+      </View>
+    );
+  return (
+    <SafeAreaProvider>
+      <WebAppRuntime />
+      <AccountProvider>
+        <AccountWorkspace>
+          <StatusBar style="light" />
+          <PreviewContext.Provider value={{ date, setDate, editor, setEditor }}>
+            {children}
+          </PreviewContext.Provider>
+        </AccountWorkspace>
+      </AccountProvider>
+    </SafeAreaProvider>
+  );
+}
+function AccountWorkspace({ children }: { children: React.ReactNode }) {
+  const { user, ready } = useAccount();
+  if (!ready)
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: C.bg,
+          padding: 24,
+          justifyContent: "center",
+        }}
+      >
+        <T>Opening your workspace…</T>
+      </View>
+    );
+  return (
+    <StoreProvider key={user?.uid ?? "guest"} accountId={user?.uid}>
+      <HealthConnectProvider>
+        <GoogleHealthAuto />
+        {children}
+      </HealthConnectProvider>
+    </StoreProvider>
+  );
+}
+export default function Shell({ children }: { children: React.ReactNode }) {
+  const ui = useContext(PreviewContext)!;
+  const { date, setDate, editor, setEditor } = ui;
+  const pathname = usePathname();
+  const tab = tabs.find((t) => routes[t] === pathname) ?? "Today",
+    setTab = navigateTab;
+  const { state, ready, error, saveStatus, cloudStatus, retry } = useStore(),
+    { width } = useWindowDimensions();
+  const desktop = width >= 1100;
+  const { user } = useAccount();
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (editor) {
+        // A native Modal receives the back event first and runs its form guard.
+        return true;
+      }
+      if (tab !== "Today") {
+        setTab("Today");
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [editor, tab, setEditor, setTab]);
+  useEffect(() => {
+    let previous = localDate();
+    const checkDay = () => {
+      const today = localDate();
+      if (today !== previous) {
+        const old = previous;
+        setDate((d) => (d === old ? today : d));
+        previous = today;
+      }
+    };
+    const id = setInterval(checkDay, 30000);
+    const sub = NativeAppState.addEventListener("change", (next) => {
+      if (next === "active") checkDay();
+    });
+    return () => {
+      clearInterval(id);
+      sub.remove();
+    };
+  }, [setDate]);
+  const avatar = state.profile.name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((x) => x[0])
+    .join("")
+    .toUpperCase();
+  return (
+    <SafeAreaView
+      style={{ flex: 1, backgroundColor: C.bg }}
+      edges={["top", "left", "right", "bottom"]}
+    >
+      {Platform.OS === "web" &&
+        React.createElement(
+          "style",
+          { "data-navigation-motion": true },
+          navigationMotionCss,
+        )}
+      <View style={{ flex: 1, flexDirection: desktop ? "row" : "column" }}>
+        {desktop && (
+          <View
+            style={{
+              width: 228,
+              padding: 24,
+              borderRightWidth: 1,
+              borderRightColor: C.line,
+              gap: 32,
+            }}
+          >
+            <Brand />
+            <View style={{ gap: 8 }}>
+              {tabs.map((t) => (
+                <NavItem
+                  key={t}
+                  tab={t}
+                  active={tab === t}
+                  onPress={() => setTab(t)}
+                  desktop
+                />
+              ))}
+            </View>
+            <View style={{ flex: 1 }} />
+            <T kind="small" style={{ color: C.muted }}>
+              Form & Fuel{"\n"}
+              {Platform.OS === "web" ? "Chrome app" : "Android preview"}
+            </T>
+          </View>
+        )}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Row
+            style={{
+              paddingHorizontal: desktop ? 36 : 20,
+              paddingVertical: 14,
+              borderBottomWidth: 1,
+              borderBottomColor: C.line,
+            }}
+          >
+            {desktop ? (
+              <T kind="small" style={{ color: C.muted }}>
+                {state.sample ? "Sample workspace" : "Personal workspace"} · on
+                this device
+              </T>
+            ) : (
+              <Brand />
+            )}
+            <Pressable
+              {...(Platform.OS === "web"
+                ? { dataSet: { motionControl: "row" } }
+                : {})}
+              accessibilityRole="button"
+              accessibilityLabel="Open your profile"
+              onPress={() => setEditor({ kind: "profile", date })}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                gap: 12,
+                alignItems: "center",
+                ...(Platform.OS === "web"
+                  ? {}
+                  : { opacity: pressed ? 0.7 : 1 }),
+                minHeight: 44,
+              })}
+            >
+              {desktop && (
+                <T kind="small" style={{ color: C.muted }}>
+                  {user?.displayName || state.profile.name || "Your profile"}
+                </T>
+              )}
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: "#262626",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {user?.photoURL ? (
+                  <Image
+                    source={{ uri: user.photoURL }}
+                    style={{ width: 40, height: 40, borderRadius: 20 }}
+                    accessibilityLabel="Your Google profile photo"
+                  />
+                ) : avatar ? (
+                  <T kind="small">{avatar}</T>
+                ) : (
+                  <UserRound size={18} color={C.ink} />
+                )}
+              </View>
+            </Pressable>
+          </Row>
+          <View
+            style={{
+              paddingHorizontal: desktop ? 36 : 20,
+              paddingVertical: 9,
+              backgroundColor: "#111111",
+            }}
+          >
+            <T kind="small" style={{ color: C.muted }}>
+              {state.sample
+                ? "Sample data · preview workspace"
+                : saveStatus === "saving"
+                  ? "Saving on this device…"
+                  : saveStatus === "error"
+                    ? "Device save needs attention"
+                    : user
+                      ? cloudStatus === "saved"
+                        ? "Saved to your account"
+                        : cloudStatus === "saving"
+                          ? "Device saved · syncing…"
+                          : cloudStatus === "conflict"
+                            ? "Device saved · review cloud copies in Profile"
+                            : "Device saved · cloud save pending"
+                      : "Saved on this device"}
+            </T>
+          </View>
+          {ready && (
+            <WebUpdateNotice disabled={!!editor || !!activeSession(state)} />
+          )}
+          {!!error && (
+            <Row style={{ padding: 16, backgroundColor: C.surface }}>
+              <T
+                accessibilityRole="alert"
+                kind="small"
+                style={{ color: C.error, flex: 1 }}
+              >
+                {error}
+              </T>
+              <Button label="Retry save" compact onPress={retry} />
+            </Row>
+          )}
+          {!ready ? (
+            <View style={{ padding: 24 }}>
+              <T>
+                {error
+                  ? "Saved data could not be opened. Retry to keep the original copy."
+                  : "Loading your local records…"}
+              </T>
+            </View>
+          ) : (
+            <View style={{ flex: 1, minHeight: 0 }}>
+              <ScreenErrorBoundary>{children}</ScreenErrorBoundary>
+            </View>
+          )}
+          {!desktop && (
+            <View
+              accessibilityRole="tablist"
+              testID="bottom-navigation-pill"
+              style={{
+                flexDirection: "row",
+                position: "absolute",
+                bottom: 10,
+                zIndex: 10,
+                alignSelf: "center",
+                width: "94%",
+                maxWidth: 520,
+                flexShrink: 0,
+                borderColor: C.line,
+                borderWidth: 1,
+                borderRadius: 999,
+                backgroundColor: "#191919",
+                paddingVertical: 6,
+                paddingHorizontal: 8,
+              }}
+            >
+              {tabs.map((t) => (
+                <NavItem
+                  key={t}
+                  tab={t}
+                  active={tab === t}
+                  onPress={() => setTab(t)}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+      </View>
+      {editor && (
+        <EditorView
+          key={`${editor.kind}:${editor.id ?? "new"}:${editor.date}`}
+          editor={editor}
+          onClose={() => setEditor(null)}
+          onOpen={setEditor}
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+function Brand() {
+  return (
+    <Row style={{ justifyContent: "flex-start", gap: 9 }}>
+      <View
+        style={{
+          width: 44,
+          height: 44,
+          overflow: "hidden",
+          backgroundColor: "#000000",
+        }}
+      >
+        <Image
+          source={require("../assets/branding/form-fuel-icon.png")}
+          accessible={false}
+          testID="brand-logo"
+          resizeMode="contain"
+          style={{
+            position: "absolute",
+            width: 70,
+            height: 70,
+            left: -13,
+            top: -13,
+          }}
+        />
+      </View>
+      <T
+        style={{
+          fontFamily: font.semibold,
+          fontSize: 18,
+          letterSpacing: -0.6,
+        }}
+      >
+        form & fuel.
+      </T>
+    </Row>
+  );
+}
+type NavItemProps = {
+  tab: Tab;
+  active: boolean;
+  onPress: () => void;
+  desktop?: boolean;
+};
+function NavItem(props: NavItemProps) {
+  return Platform.OS === "web" ? (
+    <WebNavItem {...props} />
+  ) : (
+    <NativeNavItem {...props} />
+  );
+}
+function WebNavItem({ tab, active, onPress, desktop = false }: NavItemProps) {
+  const Icon = navIcons[tab];
+  const reduced = useReducedMotion();
+  return React.createElement(
+    "button",
+    {
+      type: "button",
+      role: "tab",
+      "aria-label": tab,
+      "aria-selected": active,
+      "data-motion-nav": true,
+      "data-motion-reduced": reduced ? "true" : "false",
+      onClick: onPress,
+      style: {
+        appearance: "none",
+        border: 0,
+        font: "inherit",
+        color: "inherit",
+        cursor: "pointer",
+        WebkitTapHighlightColor: "transparent",
+        userSelect: "none",
+        touchAction: "manipulation",
+        display: "flex",
+        position: "relative",
+        boxSizing: "border-box",
+        flex: desktop ? undefined : 1,
+        flexDirection: desktop ? "row" : "column",
+        minHeight: desktop ? 50 : 60,
+        alignItems: "center",
+        justifyContent: desktop ? "flex-start" : "center",
+        gap: desktop ? 12 : 6,
+        padding: desktop ? "0 12px" : 0,
+        borderRadius: desktop ? 8 : 999,
+        backgroundColor: active && desktop ? "#1c1c1c" : "transparent",
+      },
+    },
+    <View
+      {...{ dataSet: { navContent: "true" } }}
+      style={{
+        zIndex: 1,
+        alignItems: "center",
+        gap: 6,
+        flexDirection: desktop ? "row" : "column",
+      }}
+    >
+      <Icon
+        size={21}
+        strokeWidth={active ? 2 : 1.6}
+        color={active ? C.ink : C.faint}
+      />
+      <T
+        kind={desktop ? "body" : "small"}
+        style={{
+          color: active ? C.ink : C.faint,
+          fontFamily: active ? font.semibold : font.regular,
+          fontSize: desktop ? 14 : 12,
+        }}
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.3}
+      >
+        {tab}
+      </T>
+    </View>,
+    !desktop && (
+      <View
+        {...{ dataSet: { navIndicator: "true" } }}
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          top: 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
+          borderRadius: 999,
+          backgroundColor: "#303030",
+          opacity: active ? 1 : 0,
+          transform: [{ scaleX: active ? 1 : 0.92 }],
+        }}
+      />
+    ),
+  );
+}
+function NativeNavItem({
+  tab,
+  active,
+  onPress,
+  desktop = false,
+}: {
+  tab: Tab;
+  active: boolean;
+  onPress: () => void;
+  desktop?: boolean;
+}) {
+  const Icon = navIcons[tab];
+  const reduced = useReducedMotion();
+  const [scale] = useState(() => new Animated.Value(1));
+  const [selection] = useState(() => new Animated.Value(active ? 1 : 0));
+  useEffect(
+    () => () => {
+      scale.stopAnimation();
+      selection.stopAnimation();
+    },
+    [scale, selection],
+  );
+  useEffect(() => {
+    if (reduced) {
+      scale.stopAnimation();
+      scale.setValue(1);
+    }
+  }, [reduced, scale]);
+  useEffect(() => {
+    const animation = Animated.timing(selection, {
+      toValue: active ? 1 : 0,
+      duration: reduced ? 0 : 200,
+      useNativeDriver: Platform.OS !== "web",
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [active, reduced, selection]);
+  function press(toValue: number) {
+    scale.stopAnimation();
+    if (reduced) {
+      scale.setValue(1);
+      return;
+    }
+    Animated.spring(scale, {
+      toValue,
+      speed: 35,
+      bounciness: 1,
+      useNativeDriver: Platform.OS !== "web",
+      isInteraction: false,
+    }).start();
+  }
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+      {...(Platform.OS === "web" ? { "aria-selected": active } : {})}
+      accessibilityLabel={tab}
+      onPress={onPress}
+      onPressIn={() => !reduced && press(0.94)}
+      onPressOut={() => press(1)}
+      style={({ pressed }) => ({
+        flex: desktop ? undefined : 1,
+        flexDirection: desktop ? "row" : "column",
+        minHeight: desktop ? 50 : 60,
+        alignItems: "center",
+        justifyContent: desktop ? "flex-start" : "center",
+        gap: desktop ? 12 : 6,
+        paddingHorizontal: desktop ? 12 : 0,
+        borderRadius: desktop ? 8 : 999,
+        backgroundColor: pressed
+          ? "#222222"
+          : active && desktop
+            ? "#1c1c1c"
+            : "transparent",
+      })}
+    >
+      <Animated.View
+        style={{
+          zIndex: 1,
+          alignItems: "center",
+          gap: 6,
+          flexDirection: desktop ? "row" : "column",
+          transform: [{ scale }],
+        }}
+      >
+        <Icon
+          size={21}
+          strokeWidth={active ? 2 : 1.6}
+          color={active ? C.ink : C.faint}
+        />
+        <T
+          kind={desktop ? "body" : "small"}
+          style={{
+            color: active ? C.ink : C.faint,
+            fontFamily: active ? font.semibold : font.regular,
+            fontSize: desktop ? 14 : 12,
+          }}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.3}
+        >
+          {tab}
+        </T>
+      </Animated.View>
+      {!desktop && (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            right: 0,
+            borderRadius: 999,
+            backgroundColor: "#303030",
+            opacity: selection,
+            transform: [{ scaleX: selection.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
+          }}
+        />
+      )}
+    </Pressable>
+  );
+}
+
+class ScreenErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { failed: boolean; revision: number }
+> {
+  state = { failed: false, revision: 0 };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (this.state.failed)
+      return (
+        <View style={{ padding: 24, gap: 16 }}>
+          <T kind="title">This view needs to reopen</T>
+          <T>Your saved records are still on this device.</T>
+          <Button
+            label="Reopen view"
+            onPress={() =>
+              this.setState(({ revision }) => ({
+                failed: false,
+                revision: revision + 1,
+              }))
+            }
+          />
+        </View>
+      );
+    return (
+      <React.Fragment key={this.state.revision}>
+        {this.props.children}
+      </React.Fragment>
+    );
+  }
+}

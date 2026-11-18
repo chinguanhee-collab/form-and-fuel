@@ -1,0 +1,958 @@
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Platform, View, type Text } from "react-native";
+import { useStore } from "./store";
+import { type LoggedSet, type Session, uid } from "./model";
+import {
+  createLoggedSet,
+  exerciseById,
+  findExercises,
+  motionIds,
+  trackingKind,
+} from "./library";
+import { initialSetAmount, parseSetEntry, type SetPatch } from "./editor-core";
+import { previousExercise, previousSetPatches } from "./progress-core";
+import { orderedSets, runnerFor, type WorkoutEvent } from "./workout-flow";
+import { MotionSurface } from "./MotionSurface";
+import { useWorkoutClock } from "./useWorkoutClock";
+import { WorkoutRestCue } from "./WorkoutRestCue";
+import { MotionSketch } from "./MotionSketch";
+import { Button, C, ErrorText, Field, Panel, Row, styles, T } from "./ui";
+
+const clock = (ms: number) => {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+function StageHeading({
+  label,
+  children,
+  title = false,
+  active = true,
+  focusOnLabelChange = true,
+}: {
+  label: string;
+  children: React.ReactNode;
+  title?: boolean;
+  active?: boolean;
+  focusOnLabelChange?: boolean;
+}) {
+  const ref = useRef<React.ComponentRef<typeof Text> | null>(null);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (
+      active &&
+      Platform.OS === "web" &&
+      (focusOnLabelChange || !focused.current)
+    ) {
+      (ref.current as unknown as HTMLElement | null)?.focus();
+      focused.current = true;
+    }
+    if (!active) focused.current = false;
+  }, [label, active, focusOnLabelChange]);
+  return (
+    <T
+      ref={ref}
+      accessibilityRole="header"
+      accessibilityLabel={label}
+      accessibilityLiveRegion="polite"
+      {...(Platform.OS === "web" ? { tabIndex: -1 } : {})}
+      kind={title ? "title" : "heading"}
+      style={title ? { fontSize: 30, lineHeight: 37 } : undefined}
+    >
+      {children}
+    </T>
+  );
+}
+
+function ElapsedLine({
+  session,
+  pausedAt,
+  pausedMs,
+  running,
+  done,
+  total,
+  summary = false,
+}: {
+  session: Session;
+  pausedAt: number | null;
+  pausedMs: number;
+  running: boolean;
+  done: number;
+  total: number;
+  summary?: boolean;
+}) {
+  const { now } = useWorkoutClock(running);
+  const elapsed = Math.max(
+    0,
+    (session.completedAt ?? pausedAt ?? now) - session.startedAt - pausedMs,
+  );
+  return (
+    <T kind={summary ? "body" : "small"} style={{ color: C.muted }}>
+      {summary
+        ? `${done} sets · ${clock(elapsed)}`
+        : `${clock(elapsed)} elapsed · ${done}/${total} sets`}
+    </T>
+  );
+}
+
+function RestStage({
+  session,
+  runner,
+  current,
+  exerciseName,
+  setIndex,
+  setCount,
+  event,
+}: {
+  session: Session;
+  runner: ReturnType<typeof runnerFor>;
+  current: LoggedSet | undefined;
+  exerciseName: string;
+  setIndex: number;
+  setCount: number;
+  event: (event: WorkoutEvent) => void;
+}) {
+  const { now, visible } = useWorkoutClock(
+    session.restUntil != null,
+    session.restUntil ?? null,
+  );
+  const remaining = Math.max(0, (session.restUntil ?? now) - now),
+    ready = remaining === 0;
+  return (
+    <MotionSurface
+      motionKey={`${session.id}:${session.restUntil}:${ready ? "ready" : "rest"}`}
+      active={visible}
+      style={{ minHeight: 360 }}
+    >
+      <WorkoutRestCue
+        ready={ready}
+        visible={visible}
+        alertKey={`${session.id}:${session.restUntil}`}
+      >
+        <StageHeading
+          label={ready ? "Rest complete" : "Rest"}
+          focusOnLabelChange={false}
+        >
+          {ready ? "Rest complete" : "Rest"}
+        </StageHeading>
+        <T
+          kind="number"
+          testID="workout-countdown"
+          style={{ fontSize: 56, lineHeight: 68, textAlign: "center" }}
+        >
+          {clock(remaining)}
+        </T>
+        {current && (
+          <View style={{ gap: 4 }}>
+            <T kind="small" style={{ color: C.muted }}>
+              Up next · Set {setIndex}/{setCount}
+            </T>
+            <T kind="heading">{exerciseName}</T>
+          </View>
+        )}
+        {ready ? (
+          <Button
+            primary
+            fullWidth
+            label="Start next"
+            onPress={() =>
+              current &&
+              event({ kind: "startNext", now: Date.now(), setId: current.id })
+            }
+          />
+        ) : (
+          <Button
+            fullWidth
+            label="Skip rest"
+            onPress={() => event({ kind: "skipRest", now: Date.now() })}
+          />
+        )}
+        <Row style={{ justifyContent: "center", flexWrap: "wrap" }}>
+          {([60, 90, 120] as const).map((seconds) => (
+            <Button
+              key={seconds}
+              compact
+              selected={seconds === runner.restSeconds}
+              label={`${seconds}s`}
+              accessibilityLabel={`${seconds} seconds`}
+              onPress={() =>
+                event({ kind: "restDuration", now: Date.now(), seconds })
+              }
+            />
+          ))}
+        </Row>
+      </WorkoutRestCue>
+    </MotionSurface>
+  );
+}
+
+function ActiveSet({
+  set,
+  paused,
+  onEntry,
+  onComplete,
+  onInvalid,
+}: {
+  set: LoggedSet;
+  paused: boolean;
+  onEntry: (patch: SetPatch) => void;
+  onComplete: (patch: SetPatch) => void;
+  onInvalid: (message: string | null) => void;
+}) {
+  const tracking = trackingKind(set.exerciseId);
+  const [weight, setWeight] = useState(String(set.weightKg)),
+    [amount, setAmount] = useState(initialSetAmount(set, tracking)),
+    [error, setError] = useState("");
+  let invalid: string | null = null;
+  try {
+    parseSetEntry(weight, amount, tracking);
+  } catch (e) {
+    invalid = (e as Error).message;
+  }
+  useEffect(() => {
+    onInvalid(invalid);
+    return () => onInvalid(null);
+  }, [invalid, onInvalid]);
+  function edit(nextWeight: string, nextAmount: string) {
+    setWeight(nextWeight);
+    setAmount(nextAmount);
+    try {
+      onEntry(parseSetEntry(nextWeight, nextAmount, tracking));
+      setError("");
+    } catch {
+      /* Keep the editable draft; completion/exit validates it. */
+    }
+  }
+  function step(value: string, delta: number, minimum: number) {
+    const n = Number(value);
+    return String(
+      Math.max(
+        minimum,
+        Math.round(((Number.isFinite(n) ? n : minimum) + delta) * 100) / 100,
+      ),
+    );
+  }
+  const label =
+    tracking === "reps"
+      ? "Reps"
+      : tracking === "duration"
+        ? "Seconds"
+        : "Metres";
+  const increment = tracking === "reps" ? 1 : tracking === "duration" ? 5 : 10;
+  return (
+    <View style={{ gap: 20, display: paused ? "none" : "flex" }}>
+      <Row style={{ alignItems: "flex-start" }}>
+        <View style={{ flex: 1, gap: 10 }}>
+          <Field
+            label="Weight (kg)"
+            value={weight}
+            editable={!paused}
+            keyboardType="decimal-pad"
+            onChangeText={(v) => edit(v, amount)}
+          />
+          <Row style={{ justifyContent: "flex-start" }}>
+            <Button
+              compact
+              label="−"
+              accessibilityLabel="Decrease weight by 0.5 kg"
+              onPress={() => edit(step(weight, -0.5, 0), amount)}
+            />
+            <Button
+              compact
+              label="+"
+              accessibilityLabel="Increase weight by 0.5 kg"
+              onPress={() => edit(step(weight, 0.5, 0), amount)}
+            />
+          </Row>
+        </View>
+        <View style={{ flex: 1, gap: 10 }}>
+          <Field
+            label={label}
+            value={amount}
+            editable={!paused}
+            keyboardType={
+              tracking === "distance" ? "decimal-pad" : "number-pad"
+            }
+            onChangeText={(v) => edit(weight, v)}
+          />
+          <Row style={{ justifyContent: "flex-start" }}>
+            <Button
+              compact
+              label="−"
+              accessibilityLabel={`Decrease ${label.toLowerCase()}`}
+              onPress={() => edit(weight, step(amount, -increment, 1))}
+            />
+            <Button
+              compact
+              label="+"
+              accessibilityLabel={`Increase ${label.toLowerCase()}`}
+              onPress={() => edit(weight, step(amount, increment, 1))}
+            />
+          </Row>
+        </View>
+      </Row>
+      <ErrorText message={error} />
+      <Button
+        primary
+        fullWidth
+        label="Complete set"
+        disabled={paused}
+        onPress={() => {
+          try {
+            onComplete(parseSetEntry(weight, amount, tracking));
+            setError("");
+          } catch (e) {
+            setError((e as Error).message);
+          }
+        }}
+      />
+    </View>
+  );
+}
+
+function LastSetEditor({
+  set,
+  paused,
+  onSave,
+  onCancel,
+  onInvalid,
+}: {
+  set: LoggedSet;
+  paused: boolean;
+  onSave: (entry: SetPatch) => void;
+  onCancel: () => void;
+  onInvalid: (message: string | null) => void;
+}) {
+  const tracking = trackingKind(set.exerciseId);
+  const [weight, setWeight] = useState(String(set.weightKg));
+  const [amount, setAmount] = useState(initialSetAmount(set, tracking));
+  const [error, setError] = useState("");
+  useEffect(() => {
+    onInvalid("Save or cancel the last-set edit before continuing.");
+    return () => onInvalid(null);
+  }, [onInvalid]);
+  const label =
+    tracking === "reps"
+      ? "reps"
+      : tracking === "duration"
+        ? "seconds"
+        : "metres";
+  return (
+    <Panel style={{ padding: 16, gap: 14 }}>
+      <T kind="heading">Edit last set</T>
+      <T kind="small" style={{ color: C.muted }}>
+        {exerciseById[set.exerciseId]?.name ?? set.exerciseId}
+      </T>
+      <Row style={{ alignItems: "flex-start" }}>
+        <Field
+          label="Last set weight (kg)"
+          value={weight}
+          editable={!paused}
+          keyboardType="decimal-pad"
+          onChangeText={setWeight}
+        />
+        <Field
+          label={`Last set ${label}`}
+          value={amount}
+          editable={!paused}
+          keyboardType={tracking === "distance" ? "decimal-pad" : "number-pad"}
+          onChangeText={setAmount}
+        />
+      </Row>
+      <ErrorText message={error} />
+      <View style={styles.wrap}>
+        <Button
+          primary
+          label="Save last set changes"
+          disabled={paused}
+          onPress={() => {
+            try {
+              onSave(parseSetEntry(weight, amount, tracking));
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
+        />
+        <Button
+          label="Cancel last set edit"
+          disabled={paused}
+          onPress={onCancel}
+        />
+      </View>
+    </Panel>
+  );
+}
+
+function LastSetActions({
+  set,
+  paused,
+  allowed,
+  event,
+  onInvalid,
+  clearError,
+}: {
+  set: LoggedSet;
+  paused: boolean;
+  allowed: boolean;
+  event: (event: WorkoutEvent) => void;
+  onInvalid: (message: string | null) => void;
+  clearError: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  if (!allowed && !editing) return null;
+  return (
+    <View style={{ gap: 12, display: paused ? "none" : "flex" }}>
+      {editing ? (
+        <LastSetEditor
+          set={set}
+          paused={paused}
+          onInvalid={onInvalid}
+          onCancel={() => {
+            setEditing(false);
+            clearError();
+          }}
+          onSave={(entry) => {
+            event({ kind: "editLast", now: Date.now(), setId: set.id, entry });
+            setEditing(false);
+          }}
+        />
+      ) : (
+        <View style={styles.wrap}>
+          <Button
+            compact
+            label="Edit last set"
+            disabled={paused}
+            onPress={() => {
+              clearError();
+              setEditing(true);
+            }}
+          />
+          <Button
+            compact
+            label="Undo last set"
+            disabled={paused}
+            onPress={() =>
+              event({ kind: "undoLast", now: Date.now(), setId: set.id })
+            }
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function WorkoutRunner({
+  session,
+  onClose,
+  onFinished,
+  onInvalid,
+  guardMessage,
+}: {
+  session: Session;
+  onClose: () => void;
+  onFinished: () => void;
+  onInvalid: (message: string | null) => void;
+  guardMessage: () => string | null;
+}) {
+  const { state, dispatch } = useStore();
+  const [options, setOptions] = useState(false),
+    [techniqueFor, setTechniqueFor] = useState<string | null>(null),
+    [previousFor, setPreviousFor] = useState<string | null>(null);
+  const [version, setVersion] = useState(0),
+    [query, setQuery] = useState("");
+  const [error, setError] = useState(""),
+    [confirmFinishFor, setConfirmFinishFor] = useState<string | null>(null),
+    [discard, setDiscard] = useState(false);
+  const [remove, setRemove] = useState<string | null>(null);
+  const runner = useMemo(() => runnerFor(session), [session]),
+    paused = runner.pausedAt !== null,
+    sets = useMemo(() => orderedSets(session), [session]);
+  const current = sets.find((set) => set.id === runner.currentSetId);
+  const lastCompleted = sets.find(
+    (set) => set.id === runner.lastCompletedSetId && set.complete,
+  );
+  const technique = techniqueFor === current?.id,
+    previousOpen = previousFor === current?.id;
+  const confirmFinish = confirmFinishFor === (current?.id ?? "complete");
+  const exercise = current ? exerciseById[current.exerciseId] : null;
+  const groups = useMemo(
+    () => [...new Set(sets.map((set) => set.exerciseId))],
+    [sets],
+  );
+  const exerciseSets = useMemo(
+    () =>
+      current
+        ? sets.filter((set) => set.exerciseId === current.exerciseId)
+        : [],
+    [sets, current],
+  );
+  const setIndex = exerciseSets.findIndex((set) => set.id === current?.id) + 1;
+  const done = useMemo(() => sets.filter((set) => set.complete).length, [sets]);
+  const previous = useMemo(
+    () =>
+      current ? previousExercise(state, current.exerciseId, session.id) : null,
+    [state, current, session.id],
+  );
+  const event = useCallback(
+    (event: WorkoutEvent) => {
+      if (event.kind === "startNext" || event.kind === "undoLast") {
+        const invalid = guardMessage();
+        if (invalid) {
+          setError(invalid);
+          return;
+        }
+      }
+      dispatch({ type: "workoutFlow", id: session.id, event });
+      setError("");
+    },
+    [dispatch, session.id, guardMessage],
+  );
+  useEffect(() => {
+    if (!session.runner)
+      dispatch({
+        type: "workoutFlow",
+        id: session.id,
+        event: { kind: "init", now: Date.now() },
+      });
+  }, [session.id, session.runner, dispatch]);
+  function finish() {
+    const invalid = guardMessage();
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    if (!done) {
+      setError("Complete at least one set before finishing.");
+      return;
+    }
+    dispatch({
+      type: "finishSession",
+      id: session.id,
+      completedAt: Date.now(),
+    });
+    onFinished();
+  }
+  function canChangePlan() {
+    const invalid = guardMessage();
+    if (invalid) {
+      setError(invalid);
+      return false;
+    }
+    return true;
+  }
+  return (
+    <View style={{ gap: 22 }}>
+      <Row style={{ alignItems: "flex-start" }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <T kind="heading">{session.name}</T>
+          <ElapsedLine
+            session={session}
+            pausedAt={runner.pausedAt}
+            pausedMs={runner.pausedMs}
+            running={!paused && runner.phase !== "complete"}
+            done={done}
+            total={sets.length}
+          />
+        </View>
+        {runner.phase !== "complete" && !paused && (
+          <Button
+            compact
+            label="Pause workout"
+            onPress={() =>
+              event({ kind: paused ? "resume" : "pause", now: Date.now() })
+            }
+          />
+        )}
+      </Row>
+      <View
+        accessibilityRole="progressbar"
+        accessibilityLabel="Workout sets"
+        accessibilityValue={{ min: 0, max: sets.length || 1, now: done }}
+        style={{
+          height: 4,
+          backgroundColor: C.line,
+          borderRadius: 2,
+          overflow: "hidden",
+        }}
+      >
+        <View
+          style={{
+            width: `${sets.length ? (done / sets.length) * 100 : 0}%`,
+            height: 4,
+            backgroundColor: C.accent,
+          }}
+        />
+      </View>
+      {paused && (
+        <MotionSurface
+          motionKey={`${session.id}:paused`}
+          style={{ minHeight: 360 }}
+        >
+          <Panel>
+            <StageHeading label="Workout paused">Workout paused</StageHeading>
+            {runner.phase === "rest" && (
+              <T style={{ color: C.muted }}>
+                {clock(runner.remainingRestMs ?? 0)} rest remaining
+              </T>
+            )}
+            <Button
+              primary
+              fullWidth
+              label="Resume workout"
+              onPress={() => event({ kind: "resume", now: Date.now() })}
+            />
+          </Panel>
+        </MotionSurface>
+      )}
+      {runner.phase === "exercise" && current && (
+        <View style={{ gap: 22 }}>
+          <MotionSurface
+            motionKey={`${current.id}:${paused ? "paused" : "exercise"}`}
+            active={!paused}
+            style={{
+              minHeight: 360,
+              gap: 22,
+              display: paused ? "none" : "flex",
+            }}
+          >
+            <View style={{ display: paused ? "none" : "flex", gap: 8 }}>
+              <T kind="small" style={{ color: C.muted }}>
+                Exercise {groups.indexOf(current.exerciseId) + 1}/
+                {groups.length} · Set {setIndex}/{exerciseSets.length}
+              </T>
+              <StageHeading
+                title
+                active={!paused}
+                label={`${exercise?.name ?? current.exerciseId}, exercise ${groups.indexOf(current.exerciseId) + 1} of ${groups.length}, set ${setIndex} of ${exerciseSets.length}`}
+              >
+                {exercise?.name ?? current.exerciseId}
+              </StageHeading>
+            </View>
+            <ActiveSet
+              key={`${current.id}:${version}`}
+              set={current}
+              paused={paused}
+              onInvalid={onInvalid}
+              onEntry={(patch) =>
+                dispatch({
+                  type: "sessionSet",
+                  sessionId: session.id,
+                  setId: current.id,
+                  patch,
+                })
+              }
+              onComplete={(entry) =>
+                event({
+                  kind: "complete",
+                  now: Date.now(),
+                  setId: current.id,
+                  entry,
+                })
+              }
+            />
+          </MotionSurface>
+          {!paused && (
+            <>
+              <View style={styles.wrap}>
+                {exercise && (
+                  <Button
+                    compact
+                    label={technique ? "Hide technique" : "View technique"}
+                    onPress={() =>
+                      setTechniqueFor((value) =>
+                        value === current.id ? null : current.id,
+                      )
+                    }
+                  />
+                )}
+                {previous && (
+                  <Button
+                    compact
+                    label={
+                      previousOpen ? "Hide previous values" : "Previous values"
+                    }
+                    onPress={() =>
+                      setPreviousFor((value) =>
+                        value === current.id ? null : current.id,
+                      )
+                    }
+                  />
+                )}
+              </View>
+              {previousOpen && previous && (
+                <Panel style={{ padding: 16, gap: 12 }}>
+                  <T kind="small">Last workout · {previous.session.date}</T>
+                  <T kind="small">
+                    {previous.sets
+                      .map(
+                        (set) =>
+                          `${set.weightKg} kg × ${trackingKind(current.exerciseId) === "duration" ? `${set.durationSeconds ?? 0}s` : trackingKind(current.exerciseId) === "distance" ? `${set.distanceMetres ?? 0}m` : set.reps}`,
+                      )
+                      .join(" · ")}
+                  </T>
+                  <Button
+                    compact
+                    label="Use previous values"
+                    onPress={() => {
+                      previousSetPatches(
+                        session.sets,
+                        previous.slots,
+                        current.exerciseId,
+                      ).forEach(({ id, patch }) =>
+                        dispatch({
+                          type: "sessionSet",
+                          sessionId: session.id,
+                          setId: id,
+                          patch,
+                        }),
+                      );
+                      setVersion((v) => v + 1);
+                    }}
+                  />
+                </Panel>
+              )}
+              {technique && exercise && (
+                <Panel>
+                  {motionIds.includes(exercise.id) && (
+                    <MotionSketch id={exercise.id} />
+                  )}
+                  {exercise.steps.map((step, i) => (
+                    <T key={i} kind="small">
+                      {i + 1}. {step}
+                    </T>
+                  ))}
+                  <T kind="small" style={{ color: C.muted }}>
+                    {exercise.tip}
+                  </T>
+                </Panel>
+              )}
+            </>
+          )}
+        </View>
+      )}
+      {runner.phase === "rest" && !paused && (
+        <RestStage
+          session={session}
+          runner={runner}
+          current={current}
+          exerciseName={exercise?.name ?? current?.exerciseId ?? ""}
+          setIndex={setIndex}
+          setCount={exerciseSets.length}
+          event={event}
+        />
+      )}
+      {runner.phase === "complete" && (
+        <MotionSurface
+          motionKey={`${session.id}:complete`}
+          style={{ minHeight: 360 }}
+        >
+          <Panel>
+            <StageHeading
+              label={done ? "All sets complete" : "No exercises yet"}
+            >
+              {done ? "All sets complete" : "No exercises yet"}
+            </StageHeading>
+            <ElapsedLine
+              session={session}
+              pausedAt={runner.pausedAt}
+              pausedMs={runner.pausedMs}
+              running={false}
+              done={done}
+              total={sets.length}
+              summary
+            />
+            {done > 0 && (
+              <Button
+                primary
+                fullWidth
+                label="Finish workout"
+                onPress={finish}
+              />
+            )}
+          </Panel>
+        </MotionSurface>
+      )}
+      {lastCompleted && (
+        <LastSetActions
+          key={lastCompleted.id}
+          set={lastCompleted}
+          paused={paused}
+          allowed={runner.phase === "rest" || runner.phase === "complete"}
+          event={event}
+          onInvalid={onInvalid}
+          clearError={() => setError("")}
+        />
+      )}
+      <ErrorText message={error} />
+      <Button
+        compact
+        label={options ? "Hide workout options" : "Workout options"}
+        onPress={() => setOptions((v) => !v)}
+      />
+      {options && (
+        <Panel style={{ padding: 16 }}>
+          <T kind="heading">Workout options</T>
+          {!paused &&
+            groups.map((key) => (
+              <View key={key} style={{ gap: 10 }}>
+                <T>{exerciseById[key]?.name ?? key}</T>
+                <T kind="small" style={{ color: C.muted }}>
+                  {
+                    sets.filter((set) => set.exerciseId === key && set.complete)
+                      .length
+                  }
+                  /{sets.filter((set) => set.exerciseId === key).length}{" "}
+                  complete
+                </T>
+                <View style={styles.wrap}>
+                  <Button
+                    compact
+                    label="Add set"
+                    accessibilityLabel={`Add set to ${exerciseById[key]?.name ?? key}`}
+                    onPress={() => {
+                      if (!canChangePlan()) return;
+                      const last = sets
+                        .filter((set) => set.exerciseId === key)
+                        .at(-1)!;
+                      dispatch({
+                        type: "addSessionSet",
+                        sessionId: session.id,
+                        set: { ...last, id: uid(), complete: false },
+                      });
+                    }}
+                  />
+                </View>
+                {sets
+                  .filter((set) => set.exerciseId === key && !set.complete)
+                  .map((set, i) => (
+                    <View key={set.id}>
+                      {remove === set.id ? (
+                        <Row>
+                          <T kind="small">Remove set?</T>
+                          <Button
+                            compact
+                            label="Keep set"
+                            onPress={() => setRemove(null)}
+                          />
+                          <Button
+                            compact
+                            label="Confirm remove set"
+                            onPress={() => {
+                              if (!canChangePlan()) return;
+                              dispatch({
+                                type: "removeSessionSet",
+                                sessionId: session.id,
+                                setId: set.id,
+                              });
+                              setRemove(null);
+                            }}
+                          />
+                        </Row>
+                      ) : (
+                        <Button
+                          compact
+                          label={`Remove pending set ${i + 1}`}
+                          accessibilityLabel={`Remove pending set ${i + 1} of ${exerciseById[key]?.name ?? key}`}
+                          onPress={() => setRemove(set.id)}
+                        />
+                      )}
+                    </View>
+                  ))}
+              </View>
+            ))}
+          {!paused && (
+            <>
+              <Field
+                label="Add an exercise"
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search name, equipment or muscle"
+              />
+              {query.trim() &&
+                findExercises(query)
+                  .filter((e) => !groups.includes(e.id))
+                  .slice(0, 6)
+                  .map((e) => (
+                    <Button
+                      key={e.id}
+                      compact
+                      label={`Add ${e.name}`}
+                      onPress={() => {
+                        if (!canChangePlan()) return;
+                        dispatch({
+                          type: "addSessionSet",
+                          sessionId: session.id,
+                          set: createLoggedSet(e.id),
+                        });
+                        setQuery("");
+                      }}
+                    />
+                  ))}
+            </>
+          )}
+          {runner.phase === "exercise" && (
+            <View style={{ gap: 8 }}>
+              <T kind="small" style={{ color: C.muted }}>
+                Rest duration
+              </T>
+              <View style={styles.wrap}>
+                {([60, 90, 120] as const).map((seconds) => (
+                  <Button
+                    key={seconds}
+                    compact
+                    disabled={paused}
+                    selected={runner.restSeconds === seconds}
+                    label={`${seconds}s`}
+                    accessibilityLabel={`${seconds} seconds`}
+                    onPress={() =>
+                      event({ kind: "restDuration", now: Date.now(), seconds })
+                    }
+                  />
+                ))}
+              </View>
+            </View>
+          )}
+          {done > 0 &&
+            runner.phase !== "complete" &&
+            (confirmFinish ? (
+              <>
+                <T>Finish with {sets.length - done} sets remaining?</T>
+                <Button
+                  label="Keep working out"
+                  onPress={() => setConfirmFinishFor(null)}
+                />
+                <Button label="Confirm finish workout" onPress={finish} />
+              </>
+            ) : (
+              <Button
+                label="Finish early"
+                onPress={() => setConfirmFinishFor(current?.id ?? "complete")}
+              />
+            ))}
+          <Button label="Save & close" onPress={onClose} />
+          {discard ? (
+            <>
+              <T>Discard this unfinished workout?</T>
+              <Button label="Keep workout" onPress={() => setDiscard(false)} />
+              <Button
+                label="Confirm discard"
+                onPress={() => {
+                  dispatch({ type: "removeSession", id: session.id });
+                  onFinished();
+                }}
+              />
+            </>
+          ) : (
+            <Button label="Discard session" onPress={() => setDiscard(true)} />
+          )}
+        </Panel>
+      )}
+    </View>
+  );
+}

@@ -1,0 +1,231 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { decodeBackup, emptyState, reducer, type Session } from "../src/model";
+import {
+  finishRunner,
+  orderedSets,
+  restRemaining,
+  runnerFor,
+  transitionWorkout,
+  workoutElapsed,
+} from "../src/workout-flow";
+
+function fixture(): Session {
+  return {
+    id: "workout",
+    routineId: "routine",
+    name: "Sample workout",
+    date: "2026-11-16",
+    startedAt: 1000,
+    completedAt: null,
+    sets: [
+      { id: "a1", exerciseId: "bench", weightKg: 20, reps: 8, complete: false },
+      {
+        id: "b1",
+        exerciseId: "pulldown",
+        weightKg: 30,
+        reps: 10,
+        complete: false,
+      },
+      { id: "a2", exerciseId: "bench", weightKg: 20, reps: 8, complete: false },
+    ],
+  };
+}
+const complete = (session: Session, setId: string, now = 2000) =>
+  transitionWorkout(session, {
+    kind: "complete",
+    setId,
+    now,
+    entry: { weightKg: 25, reps: 9 },
+  });
+
+test("guided sets follow exercise groups, complete atomically, and reject duplicate taps", () => {
+  const old = fixture();
+  assert.deepEqual(
+    orderedSets(old).map((s) => s.id),
+    ["a1", "a2", "b1"],
+  );
+  const rest = complete(old, "a1");
+  assert.equal(rest.sets[0].complete, true);
+  assert.equal(rest.sets[0].weightKg, 25);
+  assert.equal(rest.runner?.currentSetId, "a2");
+  assert.equal(rest.runner?.phase, "rest");
+  assert.equal(rest.restUntil, 92000);
+  assert.equal(complete(rest, "a1", 3000), rest);
+  assert.equal(
+    transitionWorkout(rest, { kind: "startNext", setId: "a2", now: 3000 }),
+    rest,
+  );
+  const ready = transitionWorkout(rest, {
+    kind: "startNext",
+    setId: "a2",
+    now: 92000,
+  });
+  assert.equal(ready.runner?.phase, "exercise");
+  assert.equal(ready.restUntil, null);
+  assert.equal(
+    transitionWorkout(ready, { kind: "startNext", setId: "a2", now: 93000 }),
+    ready,
+  );
+});
+test("rest stays ready at zero, skips require Start next, and selected duration persists", () => {
+  let session = transitionWorkout(fixture(), {
+    kind: "restDuration",
+    now: 1500,
+    seconds: 60,
+  });
+  session = complete(session, "a1");
+  assert.equal(session.restUntil, 62000);
+  assert.equal(restRemaining(session, 999999), 0);
+  assert.equal(runnerFor(session).phase, "rest");
+  session = transitionWorkout(session, {
+    kind: "restDuration",
+    now: 4000,
+    seconds: 120,
+  });
+  assert.equal(session.restUntil, 124000);
+  session = transitionWorkout(session, { kind: "skipRest", now: 5000 });
+  assert.equal(runnerFor(session).phase, "rest");
+  assert.equal(restRemaining(session, 5000), 0);
+  session = transitionWorkout(session, {
+    kind: "startNext",
+    now: 5000,
+    setId: "a2",
+  });
+  session = complete(session, "a2", 6000);
+  assert.equal(session.restUntil, 126000);
+});
+test("pause freezes rest and elapsed time across reload; resume reconstructs deadline", () => {
+  let session = complete(fixture(), "a1");
+  session = transitionWorkout(session, { kind: "pause", now: 12000 });
+  assert.equal(session.restUntil, null);
+  assert.equal(restRemaining(session, 999999), 80000);
+  assert.equal(workoutElapsed(session, 999999), 11000);
+  assert.equal(
+    transitionWorkout(session, { kind: "pause", now: 13000 }),
+    session,
+  );
+  session = JSON.parse(JSON.stringify(session));
+  session = transitionWorkout(session, { kind: "resume", now: 112000 });
+  assert.equal(session.restUntil, 192000);
+  assert.equal(session.runner?.pausedMs, 100000);
+  assert.equal(workoutElapsed(session, 113000), 12000);
+  assert.equal(
+    transitionWorkout(session, { kind: "resume", now: 114000 }),
+    session,
+  );
+});
+test("pause at ready does not reset rest, exercise pause blocks completion, finishing excludes pause", () => {
+  let session = transitionWorkout(fixture(), { kind: "pause", now: 2000 });
+  assert.equal(complete(session, "a1", 3000), session);
+  session = transitionWorkout(session, { kind: "resume", now: 12000 });
+  session = complete(session, "a1", 13000);
+  session = transitionWorkout(session, { kind: "pause", now: 104000 });
+  assert.equal(restRemaining(session, 105000), 0);
+  const finished = finishRunner(session, 114000);
+  assert.equal(finished.restUntil, null);
+  assert.equal(finished.runner?.pausedAt, null);
+  assert.equal(workoutElapsed(finished, 999999), 93000);
+  session = transitionWorkout(session, { kind: "resume", now: 115000 });
+  assert.equal(restRemaining(session, 115000), 0);
+});
+test("last set completes without rest and unfinished legacy sessions recover their next set", () => {
+  const session = fixture();
+  session.sets[0].complete = true;
+  session.sets[2].complete = true;
+  const finished = complete(session, "b1");
+  assert.equal(finished.runner?.phase, "complete");
+  assert.equal(finished.runner?.currentSetId, null);
+  assert.equal(finished.restUntil, null);
+  assert.equal(session.completedAt, null);
+  assert.equal(runnerFor({ ...session, restUntil: 50000 }).phase, "rest");
+  assert.equal(runnerFor(session).currentSetId, "b1");
+});
+test("invalid quantities and out-of-order set IDs cannot advance the workout", () => {
+  const session = fixture();
+  assert.equal(complete(session, "b1"), session);
+  for (const entry of [{ reps: 0 }, { weightKg: NaN }, { weightKg: -1 }]) {
+    assert.equal(
+      transitionWorkout(session, {
+        kind: "complete",
+        now: 2000,
+        setId: "a1",
+        entry,
+      }),
+      session,
+    );
+  }
+  assert.equal(transitionWorkout(session, { kind: "pause", now: 0 }), session);
+});
+test("reducer reconciles added/removed sets, retains completed history and round trips runner state", () => {
+  let state = { ...emptyState(), sessions: [fixture()] };
+  state = reducer(state, {
+    type: "workoutFlow",
+    id: "workout",
+    event: { kind: "init", now: 2000 },
+  });
+  state = reducer(state, {
+    type: "removeSessionSet",
+    sessionId: "workout",
+    setId: "a1",
+  });
+  assert.equal(state.sessions[0].runner?.currentSetId, "a2"); // retain the established exercise order
+  state = reducer(state, {
+    type: "workoutFlow",
+    id: "workout",
+    event: { kind: "complete", setId: "a2", now: 3000, entry: { reps: 10 } },
+  });
+  state = reducer(state, {
+    type: "workoutFlow",
+    id: "workout",
+    event: { kind: "pause", now: 4000 },
+  });
+  assert.deepEqual(
+    decodeBackup(JSON.stringify(state)).sessions[0],
+    state.sessions[0],
+  );
+  assert.throws(() =>
+    decodeBackup(
+      JSON.stringify({
+        ...state,
+        sessions: [
+          {
+            ...state.sessions[0],
+            runner: { ...state.sessions[0].runner, pausedMs: -1 },
+          },
+        ],
+      }),
+    ),
+  );
+  state = reducer(state, {
+    type: "finishSession",
+    id: "workout",
+    completedAt: 5000,
+  });
+  assert.equal(state.sessions[0].runner?.pausedAt, null);
+  const saved = state.sessions[0];
+  state = reducer(state, {
+    type: "workoutFlow",
+    id: "workout",
+    event: { kind: "resume", now: 6000 },
+  });
+  assert.deepEqual(state.sessions[0], saved);
+});
+test("duration and distance sets retain their recorded metric", () => {
+  for (const entry of [{ durationSeconds: 45 }, { distanceMetres: 500 }]) {
+    const session = fixture();
+    const result = transitionWorkout(session, {
+      kind: "complete",
+      now: 2000,
+      setId: "a1",
+      entry,
+    });
+    assert.equal(result.sets[0].complete, true);
+    assert.equal(result.sets[0].reps, 8);
+    for (const [key, value] of Object.entries(entry))
+      assert.equal(
+        result.sets[0][key as "durationSeconds" | "distanceMetres"],
+        value,
+      );
+  }
+});

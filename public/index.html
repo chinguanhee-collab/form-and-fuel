@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#080808" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <title>%WEB_TITLE%</title>
+    <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
+    <style id="expo-reset">
+      [role="button"] {
+        transition:
+          opacity var(--motion-press, 100ms) ease-out,
+          background-color var(--motion-hover, 140ms) ease-out;
+      }
+      [data-motion-control="button"] {
+        transition:
+          transform var(--motion-hover, 140ms)
+            var(--motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+          opacity var(--motion-press, 100ms) ease-out,
+          background-color var(--motion-hover, 140ms) ease-out;
+        transform: scale(1);
+      }
+      @media (hover: hover) {
+        [role="button"]:not([data-motion-control="button"]):not(
+            [aria-disabled="true"]
+          ):hover {
+          opacity: 0.94;
+        }
+        [data-motion-control="button"]:not([aria-disabled="true"]):hover {
+          transform: scale(1.02);
+        }
+        [data-motion-control="row"]:not([aria-disabled="true"]):hover {
+          opacity: 0.92;
+        }
+      }
+      [data-motion-control="button"]:not([aria-disabled="true"]):active {
+        transform: scale(0.98);
+        transition-duration: var(--motion-press, 100ms);
+      }
+      [data-motion-control="row"]:not([aria-disabled="true"]):active {
+        opacity: 0.8;
+      }
+      [role="button"]:not([data-motion-control="button"]):not(
+          [aria-disabled="true"]
+        ):active {
+        opacity: 0.85;
+      }
+      [data-motion-fill] {
+        transform-origin: left center;
+        transition: transform var(--motion-data, 180ms)
+          var(--motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+      }
+      @media (prefers-reduced-motion: reduce) {
+        [role="button"],
+        [data-motion-control],
+        [data-motion-fill] {
+          transition: none !important;
+        }
+        [data-motion-control="button"] {
+          transform: none !important;
+        }
+      }
+      /* These styles make the body full-height */
+      html,
+      body {
+        height: 100%;
+        font-family: Inter_400Regular, system-ui, sans-serif;
+      }
+      /* These styles disable body scrolling if you are using <ScrollView> */
+      body {
+        overflow: hidden;
+        margin: 0;
+        background: #080808;
+        color: #f4f4f2;
+      }
+      /* These styles make the root element full-height */
+      #root {
+        display: flex;
+        height: 100%;
+        flex: 1;
+      }
+    </style>
+  </head>
+
+  <body>
+    <!-- Use static rendering with Expo Router to support running without JavaScript. -->
+    <noscript> You need to enable JavaScript to run this app. </noscript>
+    <!-- The root element for your Expo app. -->
+    <div id="root"></div>
+    <aside id="startup-recovery" hidden style="position:fixed;inset:0;z-index:99999;background:#080808;color:#f4f4f2;padding:32px;font:16px/1.6 system-ui,sans-serif">
+      <h1 style="font-size:26px">The app couldn’t open</h1>
+      <p>Your saved records are still on this device.</p>
+      <a href="/repair.html" style="color:#f4f4f2">Repair and reopen Form &amp; Fuel →</a>
+    </aside>
+    <script src="/boot-check.js"></script>
+    <script>
+      (function () {
+        var started = Date.now();
+        var check = setInterval(function () {
+          var ready = document.querySelector('#root [data-testid="bottom-navigation-pill"], #root [data-motion-nav], #root [role="button"]');
+          var recovery = document.getElementById('startup-recovery');
+          if (ready) { recovery.hidden = true; clearInterval(check); }
+          else if (Date.now() - started >= 20000) recovery.hidden = false;
+        }, 1000);
+      })();
+    </script>
+  </body>
+</html>

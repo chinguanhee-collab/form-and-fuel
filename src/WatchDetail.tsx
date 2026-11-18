@@ -1,0 +1,381 @@
+import React, { useEffect, useState } from "react";
+import { View } from "react-native";
+import Svg, { Line, Rect, Text as SvgText } from "react-native-svg";
+import { useAccount } from "./account";
+import type { HeartSample } from "./heart-rate-detail";
+import {
+  peekChart,
+  readChartCache,
+  workoutChartKey,
+} from "./heart-chart-cache";
+import type { WatchWorkout } from "./health-workouts";
+import { heartRangeBars } from "./heart-trend";
+import { heartBands, bandColors, bandNames } from "./heart-bands";
+import { healthSourceName } from "./health-core";
+import { Button, C, ErrorText, Field, Row, Sheet, T } from "./ui";
+import { font } from "./typography";
+
+const shortClock = (time: number) =>
+  new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+const clock = (time: number | string) =>
+  new Date(time).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+
+export function HeartTimeline({ samples }: { samples: HeartSample[] }) {
+  const low = samples.reduce((n, p) => Math.min(n, p.bpm), 300),
+    high = samples.reduce((n, p) => Math.max(n, p.bpm), 1);
+  const bottom = Math.floor((low - 5) / 10) * 10,
+    top = Math.ceil((high + 5) / 10) * 10;
+  const first = samples[0].time,
+    last = samples[samples.length - 1].time;
+  const [marker, setMarker] = useState("");
+  const [middle, setMiddle] = useState("");
+  const [editing, setEditing] = useState(false);
+  const suggested = Math.min(
+    300,
+    Math.max(2, Math.ceil(low + ((high - low) * 2) / 3)),
+  );
+  const suggestedMiddle = Math.min(
+    suggested - 1,
+    Math.max(1, Math.ceil(low + (high - low) / 3)),
+  );
+  const medium = middle === "" ? suggestedMiddle : Number(middle);
+  const threshold = marker === "" ? suggested : Number(marker);
+  const validMarker =
+    Number.isInteger(threshold) &&
+    Number.isInteger(medium) &&
+    medium >= 1 &&
+    threshold > medium &&
+    threshold <= 300;
+  const x = (time: number) =>
+    last === first ? 252 : 36 + ((time - first) / (last - first)) * 432;
+  const y = (bpm: number) => 155 - ((bpm - bottom) / (top - bottom)) * 135;
+  const limits = validMarker
+    ? [medium, threshold]
+    : [suggestedMiddle, suggested];
+  const { spans, durations } = heartBands(samples, limits[0], limits[1]);
+  const timeline: typeof spans = [];
+  for (const span of spans) {
+    const previous = timeline[timeline.length - 1];
+    if (
+      previous &&
+      previous.band === span.band &&
+      Math.abs(previous.end - span.start) < 1
+    )
+      previous.end = span.end;
+    else timeline.push({ ...span });
+  }
+  const bars = heartRangeBars(samples);
+  const average = Math.round(
+    samples.reduce((sum, p) => sum + p.bpm, 0) / samples.length,
+  );
+  const ranges = [
+    `< ${limits[0]} bpm`,
+    `${limits[0]}–${limits[1] - 1} bpm`,
+    `≥ ${limits[1]} bpm`,
+    "Missing readings",
+  ];
+  return (
+    <View style={{ gap: 16 }}>
+      <Row>
+        <T kind="heading">Heart rate</T>
+        <T style={{ color: C.muted }}>Avg. {average} bpm</T>
+      </Row>
+      <Svg
+        width="100%"
+        height={240}
+        viewBox="0 0 480 210"
+        accessibilityLabel={`Heart-rate range bars; recorded range ${low} to ${high} beats per minute`}
+      >
+        {[bottom, (top + bottom) / 2, top].map((value) => {
+          const y = 155 - ((value - bottom) / (top - bottom)) * 135;
+          return (
+            <React.Fragment key={value}>
+              <Line x1={36} x2={468} y1={y} y2={y} stroke={C.line} />
+              <SvgText
+                fontFamily={font.regular}
+                x={0}
+                y={y + 4}
+                fill={C.muted}
+                fontSize={17}
+              >
+                {value}
+              </SvgText>
+            </React.Fragment>
+          );
+        })}
+        {[first, (first + last) / 2, last].map((time) => (
+          <Line
+            key={time}
+            x1={x(time)}
+            x2={x(time)}
+            y1={20}
+            y2={155}
+            stroke={C.line}
+            strokeDasharray="3 5"
+          />
+        ))}
+        {bars.map((bar, i) => {
+          const cx = x((bar.start + bar.end) / 2);
+          const barWidth = Math.max(3, Math.min(10, 432 / 36 - 4));
+          const height = Math.max(8, y(bar.low) - y(bar.high));
+          const centerY = (y(bar.low) + y(bar.high)) / 2;
+          return (
+            <Rect
+              key={i}
+              x={Math.min(463, cx) - barWidth / 2}
+              y={centerY - height / 2}
+              width={barWidth}
+              height={height}
+              rx={barWidth / 2}
+              fill={
+                bandColors[
+                  bar.average < limits[0] ? 0 : bar.average < limits[1] ? 1 : 2
+                ]
+              }
+            />
+          );
+        })}
+        <SvgText
+          fontFamily={font.regular}
+          x={36}
+          y={194}
+          fill={C.muted}
+          fontSize={17}
+        >
+          {shortClock(first)}
+        </SvgText>
+        <SvgText
+          fontFamily={font.regular}
+          x={252}
+          y={194}
+          textAnchor="middle"
+          fill={C.muted}
+          fontSize={17}
+        >
+          {shortClock((first + last) / 2)}
+        </SvgText>
+        <SvgText
+          fontFamily={font.regular}
+          x={468}
+          y={194}
+          textAnchor="end"
+          fill={C.muted}
+          fontSize={17}
+        >
+          {shortClock(last)}
+        </SvgText>
+      </Svg>
+      <T kind="small" style={{ color: C.muted }}>
+        Bars show recorded min–max · Colour shows average
+      </T>
+      <Row>
+        <T kind="heading">Intensity over time</T>
+        <Button
+          compact
+          label={editing ? "Done" : "Edit ranges"}
+          onPress={() => setEditing(!editing)}
+        />
+      </Row>
+      <Svg
+        width="100%"
+        height={28}
+        viewBox="0 0 480 28"
+        preserveAspectRatio="none"
+        accessibilityLabel="Heart-rate ranges over time: blue low, amber medium, red high, grey missing"
+      >
+        <Rect x={0} y={0} width={480} height={28} fill={bandColors[3]} />
+        {timeline.map((span, i) => (
+          <Rect
+            key={i}
+            x={((span.start - first) / Math.max(1, last - first)) * 480}
+            y={0}
+            width={((span.end - span.start) / Math.max(1, last - first)) * 480}
+            height={28}
+            fill={bandColors[span.band]}
+          />
+        ))}
+      </Svg>
+      <Row>
+        <T kind="small">{shortClock(first)}</T>
+        <T kind="small">{shortClock(last)}</T>
+      </Row>
+      {bandNames.map((name, i) =>
+        i === 3 && !durations[3] ? null : (
+          <View key={name} style={{ gap: 6 }}>
+            <Row>
+              <T style={{ color: i === 3 ? C.muted : bandColors[i] }}>{name}</T>
+              <T kind="small">
+                {ranges[i]} · {(durations[i] / 60000).toFixed(1)} min
+              </T>
+            </Row>
+            <View
+              style={{
+                height: 6,
+                backgroundColor: C.line,
+                borderRadius: 3,
+                overflow: "hidden",
+              }}
+            >
+              <View
+                style={{
+                  height: 6,
+                  width: `${(durations[i] / Math.max(1, last - first)) * 100}%`,
+                  backgroundColor: bandColors[i],
+                }}
+              />
+            </View>
+          </View>
+        ),
+      )}
+      {editing && (
+        <Row style={{ gap: 12, alignItems: "flex-start" }}>
+          <Field
+            label="Medium from (bpm)"
+            keyboardType="numeric"
+            value={middle}
+            placeholder={String(suggestedMiddle)}
+            onChangeText={setMiddle}
+          />
+          <Field
+            label="High from (bpm)"
+            keyboardType="numeric"
+            value={marker}
+            placeholder={String(suggested)}
+            onChangeText={setMarker}
+          />
+        </Row>
+      )}
+      {!validMarker && (
+        <ErrorText message="Use 1–300 bpm. High must exceed Medium." />
+      )}
+      <T kind="small" style={{ color: C.muted }}>
+        Estimated time · Chart ranges, not medical zones.
+      </T>
+    </View>
+  );
+}
+
+export function WatchDetail({
+  date,
+  workout,
+  resting,
+  onClose,
+}: {
+  date: string;
+  workout?: WatchWorkout;
+  resting?: number;
+  onClose: () => void;
+}) {
+  const { user } = useAccount();
+  const chartKey = workout
+    ? workoutChartKey(workout.startTime, workout.endTime)
+    : date;
+  const [cached, setCached] = useState(() =>
+    user ? peekChart(user.uid, chartKey) : null,
+  );
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (!user) return;
+    void readChartCache(user.uid).then((charts) => {
+      if (active) {
+        setCached(charts[chartKey] ?? null);
+        setLoaded(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [user, chartKey]);
+  const samples = cached?.samples;
+  return (
+    <Sheet title={workout?.title ?? "Heart rate"} onClose={onClose}>
+      <T style={{ color: C.muted }}>
+        {date} ·{" "}
+        {workout ? healthSourceName(workout.source) : "From your watch"}
+      </T>
+      {workout ? (
+        <View style={{ gap: 14 }}>
+          <Row>
+            <T>Duration</T>
+            <T>{workout.durationMinutes} min</T>
+          </Row>
+          <Row>
+            <T>Started</T>
+            <T>{clock(workout.startTime)}</T>
+          </Row>
+          <Row>
+            <T>Finished</T>
+            <T>{clock(workout.endTime)}</T>
+          </Row>
+          <Row>
+            <T>Calories</T>
+            <T>
+              {workout.caloriesKcal == null
+                ? "Not available"
+                : `${Math.round(workout.caloriesKcal)} kcal`}
+            </T>
+          </Row>
+          <Row>
+            <T>Average heart rate</T>
+            <T>
+              {workout.averageHeartRate ?? workout.heartRate?.average ?? "—"}{" "}
+              bpm
+            </T>
+          </Row>
+          {workout.heartRate && (
+            <Row>
+              <T>Recorded peak</T>
+              <T>{workout.heartRate.peak} bpm</T>
+            </Row>
+          )}
+        </View>
+      ) : (
+        <View style={{ gap: 10 }}>
+          <Row>
+            <T>Resting heart rate</T>
+            <T kind="heading">
+              {resting == null ? "Not available" : `${resting} bpm`}
+            </T>
+          </Row>
+          <T kind="small" style={{ color: C.muted }}>
+            Daily summary.
+          </T>
+        </View>
+      )}
+      <T kind="heading">Heart rate over time</T>
+      {!cached && (
+        <T kind="small" style={{ color: C.muted }}>
+          {!user
+            ? "Sign in to view synced charts."
+            : !loaded
+              ? "Opening chart…"
+              : "Sync Google Health once to save this chart."}
+        </T>
+      )}
+      {cached && (
+        <T kind="small" style={{ color: C.muted }}>
+          Synced{" "}
+          {new Date(cached.syncedAt).toLocaleString([], {
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })}
+        </T>
+      )}
+      {samples?.length === 0 && <T>No readings for this period.</T>}
+      {!!samples?.length && (
+        <HeartTimeline
+          key={samples[0].time + ":" + samples.length}
+          samples={samples}
+        />
+      )}
+    </Sheet>
+  );
+}

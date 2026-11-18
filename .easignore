@@ -1,0 +1,24 @@
+# Only app source, configuration, package lock and bundled assets belong in the build.
+node_modules/
+.git/
+.expo/
+.claude/
+.taste-skill/
+.artifacts/
+.qa/
+dist/
+test-results/
+tests/
+scripts/
+*.log
+*.apk
+*.aab
+*.tar.gz
+.env
+.env.*
+README.md
+DESIGN-NOTES.md
+IMPLEMENTATION-STATUS.md
+VERIFICATION.md
+BUILD-INFO.md
+preview.cjs

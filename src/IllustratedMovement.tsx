@@ -1,0 +1,156 @@
+import React, { useEffect, useState } from "react";
+import { AppState, Image, Platform, View } from "react-native";
+import { useEvent } from "expo";
+import { useVideoPlayer, VideoView } from "expo-video";
+import { Pause, Play } from "lucide-react-native";
+import { Button, C, Row, T } from "./ui";
+import { useReducedMotion } from "./motion";
+import { useStore } from "./store";
+
+// Bundled once for offline playback in every matching exercise context.
+const pushUpClip = require("../assets/exercises/pushup-illustrated.mp4");
+const pushUpPoster = require("../assets/exercises/pushup-poster.jpg");
+
+export function IllustratedMovement({
+  fallback,
+}: {
+  fallback: React.ReactNode;
+}) {
+  const reduce = useReducedMotion();
+  const { state } = useStore();
+  const autoplay = state.preferences?.autoplayDemos ?? true;
+  const [playback, setPlayback] = useState<"auto" | "play" | "pause">("auto");
+  const [rate, setRate] = useState(1);
+  const [firstFrame, setFirstFrame] = useState(false);
+  const player = useVideoPlayer(pushUpClip, (video) => {
+    video.loop = true;
+    video.muted = true;
+  });
+  const { isPlaying } = useEvent(player, "playingChange", {
+    isPlaying: player.playing,
+  });
+  const { status } = useEvent(player, "statusChange", {
+    status: player.status,
+  });
+  const playing =
+    playback === "play" || (playback === "auto" && !reduce && autoplay);
+
+  useEffect(() => {
+    if (playing) player.play();
+    else player.pause();
+  }, [player, playing]);
+  useEffect(() => {
+    // expo-video exposes playback speed through a documented mutable native setter.
+    // eslint-disable-next-line react-hooks/immutability
+    player.playbackRate = rate;
+  }, [player, rate]);
+  useEffect(() => {
+    const pause = () => setPlayback("pause");
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") pause();
+    });
+    const hidden = () => {
+      if (document.hidden) pause();
+    };
+    if (Platform.OS === "web")
+      document.addEventListener("visibilitychange", hidden);
+    return () => {
+      subscription.remove();
+      if (Platform.OS === "web")
+        document.removeEventListener("visibilitychange", hidden);
+    };
+  }, []);
+
+  if (status === "error")
+    return (
+      <View style={{ gap: 12 }}>
+        <T kind="small" style={{ color: C.muted }}>
+          Video unavailable. Showing the anatomy guide instead.
+        </T>
+        {fallback}
+      </View>
+    );
+
+  return (
+    <View style={{ gap: 14 }} testID="illustrated-pushup">
+      <View
+        style={{
+          width: "100%",
+          aspectRatio: 854 / 480,
+          backgroundColor: "#d7d7d2",
+        }}
+      >
+        <VideoView
+          player={player}
+          onFirstFrameRender={() => setFirstFrame(true)}
+          nativeControls={false}
+          contentFit="contain"
+          accessibilityLabel="Push-up illustrated demonstration"
+          style={{
+            width: "100%",
+            height: "100%",
+            backgroundColor: "#d7d7d2",
+          }}
+        />
+        {!firstFrame && (
+          <Image
+            testID="pushup-poster"
+            source={pushUpPoster}
+            accessible={false}
+            pointerEvents="none"
+            resizeMode="contain"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+            }}
+          />
+        )}
+      </View>
+      <Row style={{ flexWrap: "wrap", gap: 10, justifyContent: "flex-start" }}>
+        <Button
+          label={isPlaying ? "Pause" : "Play"}
+          icon={
+            isPlaying ? (
+              <Pause size={16} color={C.ink} />
+            ) : (
+              <Play size={16} color={C.ink} />
+            )
+          }
+          onPress={() => setPlayback(isPlaying ? "pause" : "play")}
+          compact
+        />
+        <Button
+          label="0.5×"
+          selected={rate === 0.5}
+          onPress={() => setRate(0.5)}
+          compact
+        />
+        <Button
+          label="1×"
+          selected={rate === 1}
+          onPress={() => setRate(1)}
+          compact
+        />
+      </Row>
+      {reduce && playback === "auto" && (
+        <T kind="small" style={{ color: C.muted }}>
+          Reduced motion is on. Press Play to watch.
+        </T>
+      )}
+      {!reduce && !autoplay && playback === "auto" && (
+        <T kind="small" style={{ color: C.muted }}>
+          Press Play to watch.
+        </T>
+      )}
+      <T kind="small" style={{ color: C.muted }}>
+        Chest · Triceps · Front shoulders
+      </T>
+      <T kind="small" style={{ color: C.muted }}>
+        AI-generated movement study. Follow the technique steps below.
+      </T>
+    </View>
+  );
+}

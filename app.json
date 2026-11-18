@@ -1,0 +1,72 @@
+{
+  "expo": {
+    "name": "Form & Fuel Preview",
+    "slug": "formandfuel",
+    "version": "0.2.4",
+    "scheme": "formfuelpreview",
+    "orientation": "default",
+    "icon": "./assets/branding/form-fuel-icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "versionCode": 15,
+      "package": "com.formandfuel.preview",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "backgroundColor": "#000000",
+        "foregroundImage": "./assets/branding/form-fuel-icon.png"
+      },
+      "predictiveBackGestureEnabled": true,
+      "permissions": [
+        "android.permission.health.READ_SLEEP",
+        "android.permission.health.READ_TOTAL_CALORIES_BURNED",
+        "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
+        "android.permission.health.READ_RESTING_HEART_RATE",
+        "android.permission.health.READ_HEART_RATE",
+        "android.permission.health.READ_EXERCISE"
+      ]
+    },
+    "web": {
+      "output": "single",
+      "name": "Form & Fuel \u2014 App Preview",
+      "favicon": "./assets/branding/form-fuel-icon.png"
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
+      ],
+      "expo-font",
+      [
+        "expo-video",
+        {
+          "supportsBackgroundPlayback": false,
+          "supportsPictureInPicture": false
+        }
+      ],
+      "expo-sharing",
+      "expo-router",
+      "expo-document-picker",
+      "@react-native-community/datetimepicker",
+      "./plugins/with-health-rationale.cjs",
+      "react-native-health-connect"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "e055de94-d1ab-4013-8657-23d96f58203b"
+      }
+    },
+    "owner": "potato0s-team"
+  }
+}

@@ -1,0 +1,93 @@
+const { chromium, expect } = require('@playwright/test');
+const fs = require('node:fs');
+const url = process.env.FF_TEST_URL || 'http://localhost:4205';
+const key = 'form-fuel-mobile-preview-v1';
+const b = (p, name) => p.getByRole('button', {name, exact:true});
+const field = (p, name) => p.getByRole('textbox', {name, exact:true});
+async function close(p) {await b(p,'Close window').click();await expect(p.getByRole('dialog')).toHaveCount(0)}
+async function state(p) {return p.evaluate(k=>JSON.parse(localStorage.getItem(k)),key)}
+(async()=>{
+  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+  fs.mkdirSync('.qa/all-review',{recursive:true});
+  try {
+    for(const width of [390,768,1440]) {
+      const context=await browser.newContext({viewport:{width,height:950},timezoneId:'Asia/Singapore'}), p=await context.newPage(), errors=[];
+      p.on('pageerror',e=>errors.push(e.message));
+      await p.goto(url,{waitUntil:'networkidle'});
+      await b(p,'Open your profile').click();
+      await b(p,'Personal details').click();
+      await field(p,'Name').fill('Sample review tester');
+      await field(p,'Weight (kg)').fill('70');
+      await field(p,'Height (cm)').fill('175');
+      await b(p,'Save profile').click();
+      await expect(b(p,'Personal details')).toBeVisible();
+      await expect(b(p,'Review updated targets')).toBeVisible();
+      expect((await state(p)).profile.weightKg).toBe(70);
+      expect((await state(p)).targets).toEqual({});
+      await b(p,'Preferences').click();
+      await b(p,'Autoplay exercise demos').click();
+      expect((await state(p)).preferences.autoplayDemos).toBe(false);
+      await close(p);
+      await b(p,'Log a meal').click();
+      await field(p,'Dish name').fill('Sample single-save meal');
+      for(const [name,value] of [['Calories (kcal)','500'],['Protein (g)','30'],['Carbs (g)','60'],['Fat (g)','15']]) await field(p,name).fill(value);
+      // Same-tick repeated activation and keyboard input during the exit must save once.
+      await b(p,'Save meal').evaluate(e=>{e.click();e.click();e.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))});
+      await expect(p.getByRole('dialog')).toHaveCount(0);
+      expect((await state(p)).meals.length).toBe(1);
+      await p.getByRole('tab',{name:'Nutrition',exact:true}).click();
+      const journal=await p.getByText('Sample single-save meal',{exact:true}).first().boundingBox();
+      const details=await b(p,'Detailed targets').boundingBox();
+      if(width<768) expect(journal.y).toBeLessThan(details.y);
+      await b(p,'Detailed targets').click();
+      await expect(p.getByRole('progressbar').first()).toBeVisible();
+      await p.getByRole('tab',{name:'Progress',exact:true}).click();
+      await b(p,'Show nutrition logged trend').click();
+      await b(p,'30 days').click();
+      let points=p.locator('g[data-chart-day]');
+      await expect(points).toHaveCount(30);
+      await expect(p.locator('g[data-chart-day][tabindex="0"]')).toHaveCount(1);
+      const last=points.last(); await last.focus(); await last.press('Home');
+      await expect(points.first()).toBeFocused();
+      await points.first().press('ArrowRight');await expect(points.nth(1)).toBeFocused();
+      await points.nth(1).press('End');await expect(last).toBeFocused();
+      await expect(p.locator('g[data-chart-day][tabindex="0"]')).toHaveCount(1);
+      await b(p,'All trends').click();
+      await expect(p.locator('g[data-chart-day][tabindex="0"]')).toHaveCount(3);
+      await b(p,'Hide all trends').click();
+      await b(p,'Show body weight trend').click();
+      await b(p,'Update weight').click();
+      await field(p,'Weight (kg)').fill('71'); await b(p,'Save weight').click();
+      await expect(p.getByText('Weight saved',{exact:true})).toBeVisible();
+      await expect(b(p,'Review updated targets')).toBeVisible();
+      expect((await state(p)).profile.weightKg).toBe(71);
+      await b(p,'Done').click();
+      await expect(p.getByRole('dialog')).toHaveCount(0);
+      await b(p,'7 days').click();
+      await p.waitForTimeout(250);
+      await p.screenshot({path:`.qa/all-review/progress-${width}.png`});
+      await p.getByRole('tab',{name:'Muscle',exact:true}).click();
+      await field(p,'Search exercises').fill('Push-up'); await b(p,'Learn Push-up').click();
+      const video=p.locator('video');await expect(video).toBeVisible();
+      await p.waitForFunction(()=>document.querySelector('video')?.readyState>=2);
+      expect(await video.evaluate(v=>v.paused)).toBe(true);
+      await b(p,'Play').click();await expect.poll(()=>video.evaluate(v=>v.paused)).toBe(false);
+      await b(p,'Muscle view').click();await expect(b(p,'Play')).toBeVisible();
+      await close(p);
+      await field(p,'Search exercises').fill('');
+      await p.getByRole('heading',{name:'Muscle explorer',exact:true}).scrollIntoViewIfNeeded();
+      await p.waitForTimeout(250);
+      await p.screenshot({path:`.qa/all-review/muscle-${width}.png`});
+      await p.getByRole('tab',{name:'Today',exact:true}).click();
+      await p.getByRole('heading',{name:'Today',exact:true}).scrollIntoViewIfNeeded();
+      await p.waitForTimeout(250);
+      await p.screenshot({path:`.qa/all-review/today-${width}.png`});
+      expect(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+      await p.reload({waitUntil:'networkidle'});
+      expect((await state(p)).preferences.autoplayDemos).toBe(false);
+      await context.close();
+    }
+    console.log('Profile groups, target-review safety, one-save meal, nutrition ordering, chart keyboard navigation, dated weight and autoplay preference passed at390/768/1440px.');
+  } finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

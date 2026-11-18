@@ -1,0 +1,20 @@
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+(async () => {
+  const version = process.argv[2] || '0.1.1';
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Expected a release version');
+  const build = JSON.parse(fs.readFileSync(`.artifacts/build-status-${version}.json`, 'utf8').replace(/^\uFEFF/, ''));
+  if (build.appVersion !== version || build.appIdentifier !== 'com.formandfuel.preview') throw Error('Unexpected app release');
+  if (build.status !== 'FINISHED') throw Error(`Build is ${build.status}; no finished APK to download.`);
+  const url = build.artifacts.applicationArchiveUrl || build.artifacts.buildUrl;
+  if (!url || !url.startsWith('https://')) throw Error('Missing HTTPS build artifact');
+  const response = await fetch(url);
+  if (!response.ok) throw Error(`APK download HTTP ${response.status}`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length < 1000000 || bytes.subarray(0, 2).toString() !== 'PK') throw Error('Artifact is not an APK/ZIP archive');
+  const file = `.artifacts/Form-Fuel-Preview-${version}.apk`;
+  fs.writeFileSync(file, bytes);
+  const result = { buildId: build.id, version: build.appVersion, versionCode: build.appBuildVersion, url, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), localFile: file, httpStatus: response.status };
+  fs.writeFileSync(`.artifacts/apk-verification-${version}.json`, JSON.stringify(result, null, 2));
+  console.log(result);
+})().catch(e => { console.error(e.message); process.exit(1); });

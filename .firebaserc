@@ -1,0 +1,13 @@
+{
+  "projects": {},
+  "targets": {
+    "form-and-fuel": {
+      "hosting": {
+        "mobile-app": [
+          "form-and-fuel-mobile"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

@@ -1,0 +1,96 @@
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { AppState as NativeAppState } from "react-native";
+import { STORAGE_KEY } from "./model";
+import { createWorkspace, WorkspaceSnapshot } from "./workspace";
+import { readMobileCloud, writeMobileCloud } from "./cloud-storage";
+
+type Store = WorkspaceSnapshot & {
+  dispatch: ReturnType<typeof createWorkspace>["dispatch"];
+  retry: () => void;
+  storageKey: string;
+  flush: () => Promise<boolean>;
+  retryCloud: () => Promise<void>;
+  resolveCloud: (choice: "local" | "remote") => Promise<void>;
+  importGuest: () => Promise<void>;
+};
+const Context = createContext<Store | null>(null);
+export function StoreProvider({
+  children,
+  accountId,
+}: {
+  children: React.ReactNode;
+  accountId?: string;
+}) {
+  const storageKey = accountId
+    ? `${STORAGE_KEY}:account:${accountId}`
+    : STORAGE_KEY;
+  const [workspace] = useState(() =>
+    createWorkspace({
+      readLocal: () => AsyncStorage.getItem(storageKey),
+      writeLocal: (raw) => AsyncStorage.setItem(storageKey, raw),
+      backupBeforeCloud: (raw) =>
+        AsyncStorage.setItem(`${storageKey}:before-cloud`, raw),
+      ...(accountId
+        ? {
+            readGuest: () => AsyncStorage.getItem(STORAGE_KEY),
+            remote: {
+              read: () => readMobileCloud(accountId),
+              write: (
+                revision: number,
+                state: Parameters<typeof writeMobileCloud>[2],
+              ) => writeMobileCloud(accountId, revision, state),
+            },
+          }
+        : {}),
+    }),
+  );
+  const snapshot = useSyncExternalStore(
+    workspace.subscribe,
+    workspace.getSnapshot,
+    workspace.getSnapshot,
+  );
+  useEffect(() => {
+    void workspace.start();
+    return () => {
+      void workspace.flush();
+      workspace.dispose();
+    };
+  }, [workspace]);
+  useEffect(() => {
+    const sub = NativeAppState.addEventListener("change", (next) => {
+      if (next === "active") {
+        workspace.retry();
+        if (accountId) void workspace.retryCloud();
+      } else void workspace.flush();
+    });
+    return () => sub.remove();
+  }, [workspace, accountId]);
+  return (
+    <Context.Provider
+      value={{
+        ...snapshot,
+        dispatch: workspace.dispatch,
+        retry: workspace.retry,
+        storageKey,
+        flush: workspace.flush,
+        retryCloud: workspace.retryCloud,
+        resolveCloud: workspace.resolveCloud,
+        importGuest: workspace.importGuest,
+      }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}
+export function useStore() {
+  const value = useContext(Context);
+  if (!value) throw Error("Missing StoreProvider");
+  return value;
+}

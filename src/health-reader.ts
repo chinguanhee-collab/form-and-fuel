@@ -1,0 +1,262 @@
+import { restingHeartRateForDay, workoutsForDay } from "./health-workouts";
+import type {
+  Permission,
+  RecordType,
+  RecordResult,
+} from "react-native-health-connect";
+import { healthDates, healthDayRange, sleepForDay } from "./health-core";
+import { shiftDate } from "./model";
+import type {
+  HealthAdapter,
+  HealthDay,
+  HealthPermission,
+  HealthValue,
+} from "./health-types";
+
+export type HealthClient = Pick<
+  typeof import("react-native-health-connect"),
+  | "aggregateRecord"
+  | "getGrantedPermissions"
+  | "getSdkStatus"
+  | "initialize"
+  | "openHealthConnectSettings"
+  | "readRecords"
+  | "requestPermission"
+  | "SdkAvailabilityStatus"
+>;
+
+export function createHealthAdapter(client: HealthClient): HealthAdapter {
+  const {
+    aggregateRecord,
+    getGrantedPermissions,
+    getSdkStatus,
+    initialize,
+    openHealthConnectSettings,
+    readRecords,
+    requestPermission,
+    SdkAvailabilityStatus,
+  } = client;
+  const requested: Record<HealthPermission, Permission> = {
+    restingHeartRate: { accessType: "read", recordType: "RestingHeartRate" },
+    workouts: { accessType: "read", recordType: "ExerciseSession" },
+    heartRate: { accessType: "read", recordType: "HeartRate" },
+    sleep: { accessType: "read", recordType: "SleepSession" },
+    totalCalories: { accessType: "read", recordType: "TotalCaloriesBurned" },
+    activeCalories: { accessType: "read", recordType: "ActiveCaloriesBurned" },
+  };
+
+  async function ensureReady() {
+    if (
+      (await getSdkStatus()) !== SdkAvailabilityStatus.SDK_AVAILABLE ||
+      !(await initialize())
+    ) {
+      throw Error(
+        "Health Connect needs to be installed or updated before you can connect.",
+      );
+    }
+  }
+
+  async function permissions(request = false): Promise<HealthPermission[]> {
+    await ensureReady();
+    const granted = request
+      ? await requestPermission(Object.values(requested))
+      : await getGrantedPermissions();
+    return (Object.keys(requested) as HealthPermission[]).filter((metric) =>
+      granted.some(
+        (permission) =>
+          "recordType" in permission &&
+          permission.recordType === requested[metric].recordType &&
+          permission.accessType === "read",
+      ),
+    );
+  }
+
+  async function readAll<T extends RecordType>(
+    type: T,
+    range: ReturnType<typeof healthDayRange>,
+    source?: string,
+  ): Promise<RecordResult<T>[]> {
+    const records: RecordResult<T>[] = [];
+    const tokens = new Set<string>();
+    let pageToken: string | undefined;
+    do {
+      const result = await readRecords(type, {
+        timeRangeFilter: range,
+        ...(source ? { dataOriginFilter: [source] } : {}),
+        pageSize: 500,
+        ascendingOrder: true,
+        ...(pageToken ? { pageToken } : {}),
+      });
+      records.push(...result.records);
+      pageToken = result.pageToken;
+      if (pageToken) {
+        if (tokens.has(pageToken) || tokens.size >= 100) {
+          throw Error(
+            "Health Connect returned an incomplete record list. Try syncing again.",
+          );
+        }
+        tokens.add(pageToken);
+      }
+    } while (pageToken);
+    return records;
+  }
+
+  return {
+    async status() {
+      const status = await getSdkStatus();
+      return status === SdkAvailabilityStatus.SDK_AVAILABLE
+        ? "available"
+        : status ===
+            SdkAvailabilityStatus.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
+          ? "updateRequired"
+          : "unavailable";
+    },
+    permissions,
+    async sources(granted) {
+      const now = new Date();
+      const range = healthDayRange(healthDates()[0], now);
+      const packages = new Set<string>();
+      if (granted.includes("sleep")) {
+        const records = await readAll("SleepSession", range);
+        for (const record of records)
+          if (record.metadata?.dataOrigin)
+            packages.add(record.metadata.dataOrigin);
+      }
+      for (const type of [
+        "TotalCaloriesBurned",
+        "ActiveCaloriesBurned",
+      ] as const) {
+        const metric =
+          type === "TotalCaloriesBurned" ? "totalCalories" : "activeCalories";
+        if (!granted.includes(metric)) continue;
+        const result = await aggregateRecord({
+          recordType: type,
+          timeRangeFilter: range,
+        });
+        for (const source of result.dataOrigins ?? []) packages.add(source);
+      }
+      for (const [metric, type] of [
+        ["restingHeartRate", "RestingHeartRate"],
+        ["workouts", "ExerciseSession"],
+        ["heartRate", "HeartRate"],
+      ] as const) {
+        if (!granted.includes(metric)) continue;
+        for (const record of await readAll(type, range))
+          if (record.metadata?.dataOrigin)
+            packages.add(record.metadata.dataOrigin);
+      }
+      return [...packages].sort();
+    },
+    async read(dates, source, requestedMetrics) {
+      if (!source || !dates.length)
+        throw Error("Choose a data source before syncing.");
+      const granted = (await permissions()).filter((metric) =>
+        requestedMetrics.includes(metric),
+      );
+      if (!granted.length)
+        throw Error(
+          "Health Connect permission is off. Open permissions to reconnect.",
+        );
+      const now = new Date();
+      const syncedAt = now.getTime();
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const ordered = [...new Set(dates)].sort();
+      ordered.forEach((date) => healthDayRange(date, now));
+      const range = {
+        ...healthDayRange(shiftDate(ordered[0], -1), now, 29),
+        endTime: healthDayRange(ordered[ordered.length - 1], now).endTime,
+      };
+      const sleep = granted.includes("sleep")
+        ? await readAll("SleepSession", range, source)
+        : [];
+      const resting = granted.includes("restingHeartRate")
+        ? await readAll("RestingHeartRate", range, source)
+        : [];
+      const workouts = granted.includes("workouts")
+        ? await readAll("ExerciseSession", range, source)
+        : [];
+      // A session starting on the selected day may finish after midnight.
+      const heartRange = {
+        ...range,
+        endTime: new Date(
+          workouts.reduce((end, workout) => {
+            const finish = Date.parse(workout.endTime);
+            return Number.isFinite(finish) && finish <= syncedAt
+              ? Math.max(end, finish)
+              : end;
+          }, Date.parse(range.endTime)),
+        ).toISOString(),
+      };
+      const hearts =
+        granted.includes("workouts") && granted.includes("heartRate")
+          ? await readAll("HeartRate", heartRange, source)
+          : [];
+      const days: Record<string, HealthDay> = {};
+      for (const date of ordered) {
+        const day: HealthDay = {};
+        if (granted.includes("restingHeartRate"))
+          day.restingHeartRate = restingHeartRateForDay(
+            resting,
+            date,
+            source,
+            syncedAt,
+            timeZone,
+          );
+        if (granted.includes("workouts"))
+          day.workouts = workoutsForDay(
+            workouts,
+            hearts,
+            date,
+            source,
+            syncedAt,
+          );
+        if (granted.includes("sleep"))
+          day.sleep = sleepForDay(sleep, date, source, syncedAt, timeZone);
+        const timeRangeFilter = healthDayRange(date, now);
+        for (const metric of ["totalCalories", "activeCalories"] as const) {
+          if (!granted.includes(metric)) continue;
+          const result =
+            metric === "totalCalories"
+              ? await aggregateRecord({
+                  recordType: "TotalCaloriesBurned",
+                  timeRangeFilter,
+                  dataOriginFilter: [source],
+                })
+              : await aggregateRecord({
+                  recordType: "ActiveCaloriesBurned",
+                  timeRangeFilter,
+                  dataOriginFilter: [source],
+                });
+          const value =
+            "ENERGY_TOTAL" in result
+              ? result.ENERGY_TOTAL?.inKilocalories
+              : result.ACTIVE_CALORIES_TOTAL?.inKilocalories;
+          if (value == null || !(result.dataOrigins ?? []).includes(source)) {
+            day[metric] = null;
+            continue;
+          }
+          if (!Number.isFinite(value) || value < 0 || value > 30000) {
+            throw Error(
+              "The source returned an unexpected calorie value. Check Health Connect and try again.",
+            );
+          }
+          const entry: HealthValue = {
+            value: Math.round(value),
+            source,
+            syncedAt,
+            timeZone,
+            recordIds: [],
+            estimated: false,
+          };
+          day[metric] = entry;
+        }
+        days[date] = day;
+      }
+      if (Intl.DateTimeFormat().resolvedOptions().timeZone !== timeZone) {
+        throw Error("Your time zone changed during sync. Try syncing again.");
+      }
+      return { days, syncedAt };
+    },
+    settings: openHealthConnectSettings,
+  };
+}

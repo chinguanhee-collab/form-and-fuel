@@ -1,0 +1,138 @@
+import React from "react";
+import { Platform } from "react-native";
+import Svg, { G, Path } from "react-native-svg";
+import { muscles } from "./library";
+import { muscleIllustration } from "./muscle-illustration";
+import { C } from "./ui";
+import { useReducedMotion } from "./motion";
+import { motionEase, motionTiming } from "./motion-tokens";
+export function MuscleMap({
+  side,
+  selected,
+  onSelect,
+}: {
+  side: "front" | "back";
+  selected: string;
+  onSelect: (id: string) => void;
+}) {
+  const map = muscleIllustration[side];
+  return (
+    <Svg
+      viewBox="20 0 300 525"
+      width="100%"
+      height={430}
+      {...(Platform.OS === "web"
+        ? { "aria-label": `${side} muscle map`, role: "group" }
+        : { accessibilityLabel: `${side} muscle map` })}
+    >
+      {Platform.OS === "web" &&
+        React.createElement(
+          "style",
+          null,
+          `
+        .ff-muscle-region:focus { outline: none; }
+        .ff-muscle-region:focus-visible { outline: none; stroke: #ffffff; stroke-width: 4; }
+        .ff-muscle-region { -webkit-tap-highlight-color: transparent; }
+      `,
+        )}
+      <G stroke="#181818" strokeWidth={1.2} strokeLinejoin="round">
+        <Path d={map.base} fill="#383838" />
+        <Path
+          d={map.base}
+          fill="#383838"
+          transform="translate(340 0) scale(-1 1)"
+        />
+        {map.regions.map((r, i) => (
+          <Region
+            key={i}
+            d={r.d}
+            transform={r.mirror ? "translate(340 0) scale(-1 1)" : undefined}
+            fill={
+              selected === r.muscle
+                ? C.accent
+                : i % 4 < 2
+                  ? "#525252"
+                  : "#444444"
+            }
+            stroke={selected === r.muscle ? "#ffc3c7" : "#242424"}
+            strokeWidth={selected === r.muscle ? 2.4 : 1.6}
+            label={(muscles as any)[r.muscle].name}
+            selected={selected === r.muscle}
+            activate={() => onSelect(r.muscle)}
+          />
+        ))}
+      </G>
+      <Path d={map.head} fill="#383838" stroke="#5c5c5c" strokeWidth={1.2} />
+      <Path
+        d={map.detail}
+        transform="translate(340 0) scale(-1 1)"
+        fill="none"
+        stroke="#636363"
+        strokeWidth={0.9}
+        pointerEvents="none"
+      />
+      <Path
+        d={map.detail}
+        fill="none"
+        stroke="#636363"
+        strokeWidth={0.9}
+        pointerEvents="none"
+      />
+    </Svg>
+  );
+}
+
+function Region({
+  label,
+  selected,
+  activate,
+  ...props
+}: {
+  label: string;
+  selected: boolean;
+  activate: () => void;
+  d: string;
+  transform?: string;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+}) {
+  const reduced = useReducedMotion();
+  // RN Web maps role=button onto an HTML button. An actual SVG path must retain
+  // its SVG tag, so render it directly on web and use native Path on devices.
+  return Platform.OS === "web" ? (
+    React.createElement("path", {
+      ...props,
+      className: "ff-muscle-region",
+      role: "button",
+      tabIndex: 0,
+      "aria-label": label,
+      "aria-pressed": selected,
+      onClick: (event: React.MouseEvent<SVGPathElement>) => {
+        activate();
+        if (event.detail > 0) event.currentTarget.blur();
+      },
+      onKeyDown: (event: React.KeyboardEvent) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          activate();
+        }
+      },
+      style: {
+        outline: "none",
+        WebkitTapHighlightColor: "transparent",
+        cursor: "pointer",
+        transition: reduced
+          ? "none"
+          : `fill ${motionTiming.hover}ms ${motionEase}, stroke ${motionTiming.hover}ms ${motionEase}`,
+      },
+    })
+  ) : (
+    <Path
+      {...props}
+      onPress={activate}
+      accessible={false}
+      accessibilityLabel={`${label}${selected ? ", selected" : ""}`}
+    />
+  );
+}
