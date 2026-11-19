@@ -52,6 +52,10 @@ const types: Record<number, string> = {
   83: "Yoga",
 };
 
+export function watchExerciseTypeName(type: number) {
+  return types[type];
+}
+
 /** Use an explicitly recorded resting measurement, never the minimum of regular HR. */
 export function restingHeartRateForDay(
   records: RestRecord[],
@@ -139,7 +143,7 @@ export function workoutsForDay(
         source,
         title:
           record.title?.trim().slice(0, 120) ||
-          types[record.exerciseType] ||
+          watchExerciseTypeName(record.exerciseType) ||
           "Workout",
         exerciseType: record.exerciseType,
         startTime: record.startTime,

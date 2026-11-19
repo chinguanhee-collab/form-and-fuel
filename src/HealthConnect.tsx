@@ -19,6 +19,7 @@ import {
 import { localDate, sleepLabel } from "./model";
 import { useStore } from "./store";
 import { Button, C, ErrorText, Panel, Row, styles, T } from "./ui";
+import { WatchActivityIcon } from "./WatchActivityIcon";
 import { WatchDetail } from "./WatchDetail";
 import type { WatchWorkout } from "./health-workouts";
 import { GoogleHealthPanel } from "./GoogleHealthPanel";
@@ -606,8 +607,9 @@ function WatchSummaryContent({ date }: { date: string }) {
             paddingTop: 16,
           }}
         >
-          <Row style={{ flexWrap: "wrap" }}>
-            <T style={{ flexShrink: 1 }}>{workout.title}</T>
+          <Row>
+            <WatchActivityIcon workout={workout} />
+            <T style={{ flex: 1 }}>{workout.title}</T>
             <T style={styles.numeric}>{workout.durationMinutes} min</T>
           </Row>
           <T kind="small" style={{ color: C.muted }}>
