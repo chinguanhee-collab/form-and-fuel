@@ -19,7 +19,10 @@ import {
 import { localDate, sleepLabel } from "./model";
 import { useStore } from "./store";
 import { Button, C, ErrorText, Panel, Row, styles, T } from "./ui";
-import { WatchActivityIcon } from "./WatchActivityIcon";
+import {
+  WatchActivityIcon,
+  WatchRestingHeartIcon,
+} from "./WatchActivityIcon";
 import { WatchDetail } from "./WatchDetail";
 import type { WatchWorkout } from "./health-workouts";
 import { GoogleHealthPanel } from "./GoogleHealthPanel";
@@ -572,7 +575,8 @@ function WatchSummaryContent({ date }: { date: string }) {
         style={{ gap: 8, minHeight: 48 }}
       >
         <Row style={{ flexWrap: "wrap" }}>
-          <T style={{ color: C.muted }}>Resting heart rate</T>
+          <WatchRestingHeartIcon />
+          <T style={{ color: C.muted, flex: 1 }}>Resting heart rate</T>
           <T style={styles.numeric}>
             {resting ? `${resting.value} bpm` : "Not available"}
           </T>

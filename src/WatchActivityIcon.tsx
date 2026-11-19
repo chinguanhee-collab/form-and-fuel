@@ -6,6 +6,7 @@ import {
   Dumbbell,
   Footprints,
   Goal,
+  HeartPulse,
   Kayak,
   Mountain,
   PersonStanding,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react-native";
 import Svg, { Circle, Ellipse, G, Path } from "react-native-svg";
 import { watchExerciseTypeName, type WatchWorkout } from "./health-workouts";
+import { metricPalette } from "./metric-palette";
 import { C } from "./ui";
 
 function Shuttlecock() {
@@ -98,6 +100,26 @@ export function WatchActivityIcon({ workout }: { workout: WatchWorkout }) {
       }}
     >
       <Icon size={20} color={C.ink} strokeWidth={1.8} />
+    </View>
+  );
+}
+
+export function WatchRestingHeartIcon() {
+  return (
+    <View
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: C.raised,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <HeartPulse size={20} color={metricPalette.heartRate} strokeWidth={1.8} />
     </View>
   );
 }
