@@ -1,8 +1,10 @@
 import React, { useRef, useState } from "react";
+import { useReducedMotion } from "./motion";
 import { font } from "./typography";
 import { dailyTraining } from "./daily-training";
 import { StrengthProgress } from "./StrengthProgress";
 import {
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -996,15 +998,12 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
                 </Pressable>
               ))}
             </ScrollView>
-            <Section title="Exercises for this muscle">
-              {[...new Set<string>(p.moves)].map((id) => (
-                <ExerciseRow
-                  key={id}
-                  id={id}
-                  onPress={() => open({ kind: "exercise", date, id })}
-                />
-              ))}
-            </Section>
+            <MuscleExerciseStrip
+              key={selected + ":" + part}
+              ids={[...new Set<string>(p.moves)]}
+              chest={selected === "chest"}
+              onOpen={(id) => open({ kind: "exercise", date, id })}
+            />
             <Button
               compact
               label={muscleDetails ? "Hide muscle details" : "Muscle details"}
@@ -1102,6 +1101,117 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
         </Sheet>
       )}
     </>
+  );
+}
+const chestPictures: Record<string, number> = {
+  pushUp: require("../assets/exercises/pushup-poster.jpg"),
+  inclinePress: require("../assets/exercises/chest/inclinePress.jpg"),
+  flatPress: require("../assets/exercises/chest/flatPress.jpg"),
+  dumbbellFloorPress: require("../assets/exercises/chest/dumbbellFloorPress.jpg"),
+  inclinePushup: require("../assets/exercises/chest/inclinePushup.jpg"),
+  machineChestPress: require("../assets/exercises/chest/machineChestPress.jpg"),
+  cableChestFly: require("../assets/exercises/chest/cableChestFly.jpg"),
+};
+function MuscleExerciseStrip({
+  ids,
+  chest,
+  onOpen,
+}: {
+  ids: string[];
+  chest: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const reduced = useReducedMotion();
+  const [offset, setOffset] = useState(0);
+  const [viewport, setViewport] = useState(0);
+  const [content, setContent] = useState(0);
+  const limit = Math.max(0, content - viewport);
+  const cardWidth = Math.min(220, Math.max(160, viewport * 0.76));
+  const step = cardWidth + 12;
+  function move(direction: number) {
+    scroll.current?.scrollTo({
+      x: Math.max(0, Math.min(limit, offset + direction * step)),
+      animated: !reduced,
+    });
+  }
+  return (
+    <Section
+      title="Exercises for this muscle"
+      action={
+        limit > 1 && viewport > 0 ? (
+          <Row>
+            <IconButton
+              label="Previous exercise card"
+              disabled={offset < 1}
+              onPress={() => move(-1)}
+            >
+              <ChevronLeft size={18} color={C.ink} />
+            </IconButton>
+            <IconButton
+              label="Next exercise card"
+              disabled={offset >= limit - 1}
+              onPress={() => move(1)}
+            >
+              <ChevronRight size={18} color={C.ink} />
+            </IconButton>
+          </Row>
+        ) : undefined
+      }
+    >
+      <ScrollView
+        horizontal
+        ref={scroll}
+        nestedScrollEnabled
+        showsHorizontalScrollIndicator
+        onLayout={(e) => setViewport(e.nativeEvent.layout.width)}
+        onContentSizeChange={(width) => setContent(width)}
+        scrollEventThrottle={32}
+        onScroll={(e) => setOffset(e.nativeEvent.contentOffset.x)}
+        contentContainerStyle={{ gap: 12, paddingBottom: 8 }}
+      >
+        {ids.map((id) => {
+          const exercise = exerciseById[id];
+          if (!exercise) return null;
+          const picture = chest && chestPictures[id];
+          return (
+            <Pressable
+              key={id}
+              accessibilityRole="button"
+              accessibilityLabel={`Learn ${exercise.name}`}
+              onPress={() => onOpen(id)}
+              style={({ pressed }) => ({
+                width: cardWidth,
+                borderWidth: 1,
+                borderColor: C.line,
+                borderRadius: 12,
+                overflow: "hidden",
+                backgroundColor: pressed ? C.raised : C.surface,
+              })}
+            >
+              {!!picture && (
+                <Image
+                  accessible={false}
+                  source={picture}
+                  resizeMode="contain"
+                  style={{
+                    width: "100%",
+                    height: 160,
+                    backgroundColor: "#d6d6d2",
+                  }}
+                />
+              )}
+              <View style={{ gap: 4, padding: 12 }}>
+                <T>{exercise.name}</T>
+                <T kind="small" style={{ color: C.muted }}>
+                  {exercise.equipment}
+                </T>
+              </View>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </Section>
   );
 }
 function ExerciseRow({ id, onPress }: { id: string; onPress: () => void }) {
