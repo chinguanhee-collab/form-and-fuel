@@ -536,10 +536,6 @@ function MealForm({
         label={saveDish ? "Save to my dishes: on" : "Also save to my dishes"}
         onPress={() => setSaveDish((v) => !v)}
       />
-      <T kind="small" style={{ color: C.muted }}>
-        Enter values from a food label or your own estimate. Photo analysis is
-        not connected in this preview.
-      </T>
       <ErrorText message={error} />
       <Button
         primary

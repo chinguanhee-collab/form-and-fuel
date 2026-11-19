@@ -222,10 +222,11 @@ export function Section({
 export function Field({
   label,
   grid = false,
+  hideLabel = false,
   onFocus,
   onBlur,
   ...props
-}: TextInputProps & { label: string; grid?: boolean }) {
+}: TextInputProps & { label: string; grid?: boolean; hideLabel?: boolean }) {
   const [focused, setFocused] = useState(false);
   return (
     <View
@@ -237,9 +238,11 @@ export function Field({
         minWidth: 0,
       }}
     >
-      <T kind="small" style={{ color: focused ? C.ink : C.muted }}>
-        {label}
-      </T>
+      {!hideLabel && (
+        <T kind="small" style={{ color: focused ? C.ink : C.muted }}>
+          {label}
+        </T>
+      )}
       <TextInput
         {...props}
         accessibilityLabel={label}
