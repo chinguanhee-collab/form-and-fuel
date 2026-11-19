@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState as NativeAppState, View, Pressable } from "react-native";
+import { ChevronRight } from "lucide-react-native";
 import { healthAdapter, healthSupported } from "./health-api";
 import { healthDates, healthSourceName } from "./health-core";
 import {
@@ -572,74 +573,76 @@ function WatchSummaryContent({ date }: { date: string }) {
         accessibilityRole="button"
         accessibilityLabel="View heart-rate details"
         onPress={() => showDetail("heart")}
-        style={{ gap: 8, minHeight: 48 }}
+        style={({ pressed }) => ({
+          minHeight: 48,
+          opacity: pressed ? 0.75 : 1,
+        })}
       >
-        <Row style={{ flexWrap: "wrap" }}>
+        <Row>
           <WatchRestingHeartIcon />
-          <T style={{ color: C.muted, flex: 1 }}>Resting heart rate</T>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T>Resting heart rate</T>
+            <T kind="small" style={{ color: C.muted }}>
+              {resting
+                ? direct
+                  ? "Google Health"
+                  : "Health Connect"
+                : "Tap for daily chart"}
+            </T>
+          </View>
           <T style={styles.numeric}>
-            {resting ? `${resting.value} bpm` : "Not available"}
+            {resting ? `${resting.value} bpm` : "—"}
           </T>
+          <ChevronRight size={16} color={C.muted} />
         </Row>
-        {resting && (
-          <T kind="small" style={{ color: C.muted }}>
-            {direct ? "Google Health · direct" : "Health Connect"} · {date}
-          </T>
-        )}
-        <T kind="small" style={{ color: C.muted }}>
-          View heart-rate details →
-        </T>
       </Pressable>
-      <T kind="small" style={{ color: C.muted }}>
-        Workouts · {date}
-      </T>
-      {!day?.workouts?.length && (
+      {day?.workouts?.length ? (
+        day.workouts.map((workout) => {
+          const avgHr = workout.averageHeartRate ?? workout.heartRate?.average;
+          const meta = [
+            new Date(workout.startTime).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+            avgHr != null ? `${avgHr} bpm` : null,
+            workout.caloriesKcal != null
+              ? `${Math.round(workout.caloriesKcal)} kcal`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View ${workout.title} details at ${new Date(workout.startTime).toLocaleTimeString()}`}
+              onPress={() => showDetail(workout)}
+              key={workout.id}
+              style={({ pressed }) => ({
+                borderTopWidth: 1,
+                borderTopColor: C.line,
+                paddingTop: 14,
+                opacity: pressed ? 0.75 : 1,
+              })}
+            >
+              <Row>
+                <WatchActivityIcon workout={workout} />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T>{workout.title}</T>
+                  <T kind="small" style={{ color: C.muted }}>
+                    {meta}
+                  </T>
+                </View>
+                <T style={styles.numeric}>{workout.durationMinutes} min</T>
+                <ChevronRight size={16} color={C.muted} />
+              </Row>
+            </Pressable>
+          );
+        })
+      ) : (
         <T kind="small" style={{ color: C.muted }}>
           No synced workouts
         </T>
       )}
-      {day?.workouts?.map((workout) => (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`View ${workout.title} details at ${new Date(workout.startTime).toLocaleTimeString()}`}
-          onPress={() => showDetail(workout)}
-          key={workout.id}
-          style={{
-            gap: 8,
-            borderTopWidth: 1,
-            borderTopColor: C.line,
-            paddingTop: 16,
-          }}
-        >
-          <Row>
-            <WatchActivityIcon workout={workout} />
-            <T style={{ flex: 1 }}>{workout.title}</T>
-            <T style={styles.numeric}>{workout.durationMinutes} min</T>
-          </Row>
-          <T kind="small" style={{ color: C.muted }}>
-            {new Date(workout.startTime).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}{" "}
-            · {healthSourceName(workout.source)}
-          </T>
-          <T kind="small">
-            {workout.averageHeartRate
-              ? `Average heart rate · ${workout.averageHeartRate} bpm`
-              : workout.heartRate
-                ? `HR samples · ${workout.heartRate.average} avg / ${workout.heartRate.peak} peak bpm`
-                : "Heart rate not available"}
-          </T>
-          {workout.caloriesKcal != null && (
-            <T kind="small">
-              {Math.round(workout.caloriesKcal)} kcal recorded for this workout
-            </T>
-          )}
-          <T kind="small" style={{ color: C.muted }}>
-            View workout details →
-          </T>
-        </Pressable>
-      ))}
     </Panel>
   );
 }

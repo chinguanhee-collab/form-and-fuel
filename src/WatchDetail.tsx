@@ -12,18 +12,16 @@ import type { WatchWorkout } from "./health-workouts";
 import { heartRangeBars } from "./heart-trend";
 import { heartBands, bandColors, bandNames } from "./heart-bands";
 import { healthSourceName } from "./health-core";
+import { metricPalette } from "./metric-palette";
 import { Button, C, ErrorText, Field, Row, Sheet, T } from "./ui";
 import { font } from "./typography";
+import {
+  WatchActivityIcon,
+  WatchRestingHeartIcon,
+} from "./WatchActivityIcon";
 
-const shortClock = (time: number) =>
+const shortClock = (time: number | string) =>
   new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-const clock = (time: number | string) =>
-  new Date(time).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
 
 export function HeartTimeline({ samples }: { samples: HeartSample[] }) {
   const low = samples.reduce((n, p) => Math.min(n, p.bpm), 300),
@@ -81,9 +79,11 @@ export function HeartTimeline({ samples }: { samples: HeartSample[] }) {
   ];
   return (
     <View style={{ gap: 16 }}>
-      <Row>
+      <Row style={{ flexWrap: "wrap" }}>
         <T kind="heading">Heart rate</T>
-        <T style={{ color: C.muted }}>Avg. {average} bpm</T>
+        <T kind="small" style={{ color: C.muted }}>
+          Low {low} · Avg {average} · Peak {high} bpm
+        </T>
       </Row>
       <Svg
         width="100%"
@@ -170,9 +170,6 @@ export function HeartTimeline({ samples }: { samples: HeartSample[] }) {
           {shortClock(last)}
         </SvgText>
       </Svg>
-      <T kind="small" style={{ color: C.muted }}>
-        Bars show recorded min–max · Colour shows average
-      </T>
       <Row>
         <T kind="heading">Intensity over time</T>
         <Button
@@ -293,62 +290,128 @@ export function WatchDetail({
     };
   }, [user, chartKey]);
   const samples = cached?.samples;
+  const dateLabel = new Date(date + "T12:00:00").toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+  });
+  const avgHr = workout?.averageHeartRate ?? workout?.heartRate?.average ?? null;
+  const peakHr =
+    workout?.heartRate?.peak ??
+    (samples?.length
+      ? samples.reduce((n, p) => Math.max(n, p.bpm), 0)
+      : null);
+  const statCard = {
+    flexBasis: "47%" as const,
+    flexGrow: 1,
+    minWidth: 120,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: "#2d2d2d",
+    borderRadius: 20,
+    padding: 14,
+    gap: 6,
+  };
   return (
-    <Sheet title={workout?.title ?? "Heart rate"} onClose={onClose}>
-      <T style={{ color: C.muted }}>
-        {date} ·{" "}
-        {workout ? healthSourceName(workout.source) : "From your watch"}
-      </T>
-      {workout ? (
-        <View style={{ gap: 14 }}>
-          <Row>
-            <T>Duration</T>
-            <T>{workout.durationMinutes} min</T>
-          </Row>
-          <Row>
-            <T>Started</T>
-            <T>{clock(workout.startTime)}</T>
-          </Row>
-          <Row>
-            <T>Finished</T>
-            <T>{clock(workout.endTime)}</T>
-          </Row>
-          <Row>
-            <T>Calories</T>
-            <T>
-              {workout.caloriesKcal == null
-                ? "Not available"
-                : `${Math.round(workout.caloriesKcal)} kcal`}
+    <Sheet
+      title={workout?.title ?? "Heart rate"}
+      onClose={onClose}
+      bottomSheet
+    >
+      <Row style={{ justifyContent: "flex-start" }}>
+        {workout ? (
+          <WatchActivityIcon workout={workout} />
+        ) : (
+          <WatchRestingHeartIcon />
+        )}
+        <View style={{ flex: 1, gap: 2 }}>
+          <T kind="small" style={{ color: C.muted }}>
+            {workout
+              ? `${dateLabel} · ${shortClock(workout.startTime)}–${shortClock(workout.endTime)} · ${healthSourceName(workout.source)}`
+              : `${dateLabel} · From your watch`}
+          </T>
+          {cached && (
+            <T kind="small" style={{ color: C.faint }}>
+              Synced{" "}
+              {new Date(cached.syncedAt).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
             </T>
-          </Row>
-          <Row>
-            <T>Average heart rate</T>
-            <T>
-              {workout.averageHeartRate ?? workout.heartRate?.average ?? "—"}{" "}
-              bpm
-            </T>
-          </Row>
-          {workout.heartRate && (
-            <Row>
-              <T>Recorded peak</T>
-              <T>{workout.heartRate.peak} bpm</T>
-            </Row>
           )}
         </View>
+      </Row>
+      {workout ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+          {[
+            {
+              label: "Duration",
+              value: `${workout.durationMinutes} min`,
+              dot: metricPalette.training,
+            },
+            {
+              label: "Calories",
+              value:
+                workout.caloriesKcal == null
+                  ? "—"
+                  : `${Math.round(workout.caloriesKcal)} kcal`,
+              dot: metricPalette.workoutBurn,
+            },
+            {
+              label: "Avg HR",
+              value: avgHr == null ? "—" : `${avgHr} bpm`,
+              dot: metricPalette.heartRate,
+            },
+            {
+              label: "Peak HR",
+              value: peakHr == null ? "—" : `${peakHr} bpm`,
+              dot: metricPalette.nutrition,
+            },
+          ].map((stat) => (
+            <View key={stat.label} style={statCard}>
+              <Row>
+                <T kind="small" style={{ color: C.muted }}>
+                  {stat.label}
+                </T>
+                <View
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 4,
+                    backgroundColor: stat.dot,
+                  }}
+                />
+              </Row>
+              <T kind="heading" style={{ fontSize: 22, lineHeight: 28 }}>
+                {stat.value}
+              </T>
+            </View>
+          ))}
+        </View>
       ) : (
-        <View style={{ gap: 10 }}>
-          <Row>
-            <T>Resting heart rate</T>
-            <T kind="heading">
-              {resting == null ? "Not available" : `${resting} bpm`}
-            </T>
-          </Row>
+        <View
+          style={{
+            backgroundColor: C.surface,
+            borderWidth: 1,
+            borderColor: "#2d2d2d",
+            borderRadius: 24,
+            padding: 18,
+            gap: 4,
+          }}
+        >
           <T kind="small" style={{ color: C.muted }}>
-            Daily summary.
+            Resting heart rate
+          </T>
+          <T kind="number">
+            {resting == null ? "—" : resting}
+            {resting != null && (
+              <T kind="small" style={{ color: C.muted }}>
+                {" "}
+                bpm
+              </T>
+            )}
           </T>
         </View>
       )}
-      <T kind="heading">Heart rate over time</T>
       {!cached && (
         <T kind="small" style={{ color: C.muted }}>
           {!user
@@ -358,18 +421,11 @@ export function WatchDetail({
               : "Sync Google Health once to save this chart."}
         </T>
       )}
-      {cached && (
+      {samples?.length === 0 && (
         <T kind="small" style={{ color: C.muted }}>
-          Synced{" "}
-          {new Date(cached.syncedAt).toLocaleString([], {
-            month: "short",
-            day: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
+          No readings for this period.
         </T>
       )}
-      {samples?.length === 0 && <T>No readings for this period.</T>}
       {!!samples?.length && (
         <HeartTimeline
           key={samples[0].time + ":" + samples.length}
