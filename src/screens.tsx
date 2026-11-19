@@ -1001,7 +1001,6 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
             <MuscleExerciseStrip
               key={selected + ":" + part}
               ids={[...new Set<string>(p.moves)]}
-              chest={selected === "chest"}
               onOpen={(id) => open({ kind: "exercise", date, id })}
             />
             <Button
@@ -1103,7 +1102,7 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
     </>
   );
 }
-const chestPictures: Record<string, number> = {
+const exercisePictures: Partial<Record<string, number>> = {
   pushUp: require("../assets/exercises/pushup-poster.jpg"),
   inclinePress: require("../assets/exercises/chest/inclinePress.jpg"),
   flatPress: require("../assets/exercises/chest/flatPress.jpg"),
@@ -1111,14 +1110,28 @@ const chestPictures: Record<string, number> = {
   inclinePushup: require("../assets/exercises/chest/inclinePushup.jpg"),
   machineChestPress: require("../assets/exercises/chest/machineChestPress.jpg"),
   cableChestFly: require("../assets/exercises/chest/cableChestFly.jpg"),
+  cableCurl: require("../assets/exercises/upper-body/cableCurl.jpg"),
+  chinUp: require("../assets/exercises/upper-body/chinUp.jpg"),
+  closePushup: require("../assets/exercises/upper-body/closePushup.jpg"),
+  dbOverheadTriceps: require("../assets/exercises/upper-body/dbOverheadTriceps.jpg"),
+  dbReverseCurl: require("../assets/exercises/upper-body/dbReverseCurl.jpg"),
+  ezBarCurl: require("../assets/exercises/upper-body/ezBarCurl.jpg"),
+  hammerCurl: require("../assets/exercises/upper-body/hammerCurl.jpg"),
+  inclineCurl: require("../assets/exercises/upper-body/inclineCurl.jpg"),
+  lyingDbTriceps: require("../assets/exercises/upper-body/lyingDbTriceps.jpg"),
+  overheadExtension: require("../assets/exercises/upper-body/overheadExtension.jpg"),
+  preacherCurl: require("../assets/exercises/upper-body/preacherCurl.jpg"),
+  pushdown: require("../assets/exercises/upper-body/pushdown.jpg"),
+  reverseWrist: require("../assets/exercises/upper-body/reverseWrist.jpg"),
+  shrug: require("../assets/exercises/upper-body/shrug.jpg"),
+  suitcaseCarry: require("../assets/exercises/upper-body/suitcaseCarry.jpg"),
+  wristCurl: require("../assets/exercises/upper-body/wristCurl.jpg"),
 };
 function MuscleExerciseStrip({
   ids,
-  chest,
   onOpen,
 }: {
   ids: string[];
-  chest: boolean;
   onOpen: (id: string) => void;
 }) {
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -1173,7 +1186,7 @@ function MuscleExerciseStrip({
         {ids.map((id) => {
           const exercise = exerciseById[id];
           if (!exercise) return null;
-          const picture = chest && chestPictures[id];
+          const picture = exercisePictures[id];
           return (
             <Pressable
               key={id}
