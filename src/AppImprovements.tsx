@@ -18,10 +18,11 @@ import type { Editor } from "./editors";
 import { progressDays } from "./progress-core";
 import { Button, C, IconButton, Panel, Row, T } from "./ui";
 import { scaleMeal } from "./quick-meal-core";
-import { dailyTraining } from "./daily-training";
 
 export function DailyOverview({
   date,
+  open,
+  go,
 }: {
   date: string;
   open: (editor: Editor) => void;
@@ -30,53 +31,189 @@ export function DailyOverview({
   const { state } = useStore(),
     target = targetsFor(state, date),
     total = totalsFor(state, date),
-    recovery = recoveryFor(state, date),
-    training = dailyTraining(state, date);
-  const trainingLabel =
-    training.status === "active"
-      ? "In progress"
-      : training.status === "complete"
-        ? "Complete"
-        : training.status === "scheduled"
-          ? "Scheduled"
-          : training.status === "empty"
-            ? "Not planned"
-            : "Rest day";
+    recovery = recoveryFor(state, date);
+  const calRatio = target?.calories
+    ? Math.min(1, total.calories / target.calories)
+    : 0;
+  const proRatio = target?.protein
+    ? Math.min(1, total.protein / target.protein)
+    : 0;
+  const rhr =
+    state.googleHealth?.days[date]?.restingHeartRate?.value ??
+    state.healthConnect?.days[date]?.restingHeartRate?.value ??
+    null;
   const over = !!target && total.calories > target.calories;
+  const cardStyle = {
+    flexBasis: "47%" as const,
+    flexGrow: 1,
+    minWidth: 140,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: "#2d2d2d",
+    borderRadius: 24,
+    padding: 16,
+    gap: 8,
+  };
   return (
     <View
       accessibilityLabel="Daily summary"
       style={{
         flexDirection: "row",
-        gap: 14,
-        borderTopWidth: 1,
-        borderBottomWidth: 1,
-        borderColor: C.line,
-        paddingVertical: 14,
+        flexWrap: "wrap",
+        gap: 12,
       }}
     >
-      {[
-        ["Training", trainingLabel],
-        [
-          over ? "Over goal" : target ? "Calories left" : "Calories logged",
-          target
-            ? `${Math.abs(target.calories - total.calories).toLocaleString()} kcal`
-            : `${total.calories.toLocaleString()} kcal`,
-        ],
-        [
-          "Sleep",
-          recovery.sleepMinutes === null
-            ? "—"
-            : sleepLabel(recovery.sleepMinutes),
-        ],
-      ].map(([label, value]) => (
-        <View key={label} style={{ flex: 1, gap: 5, minWidth: 0 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open nutrition"
+        onPress={() => go("Nutrition")}
+        style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
+      >
+        <Row>
           <T kind="small" style={{ color: C.muted }}>
-            {label}
+            {over ? "Over goal" : "Calories"}
           </T>
-          <T style={{ fontSize: 15 }}>{value}</T>
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: metricPalette.nutrition,
+            }}
+          />
+        </Row>
+        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+          {total.calories.toLocaleString()}
+        </T>
+        <View
+          style={{
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: "#2a2a2a",
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              height: 6,
+              width: `${Math.round(calRatio * 100)}%`,
+              backgroundColor: metricPalette.nutrition,
+              borderRadius: 3,
+            }}
+          />
         </View>
-      ))}
+        <T kind="small" style={{ color: C.faint }}>
+          {target
+            ? `of ${target.calories.toLocaleString()} kcal`
+            : "Set target"}
+        </T>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Log a meal"
+        onPress={() => open({ kind: "meal", date })}
+        style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
+      >
+        <Row>
+          <T kind="small" style={{ color: C.muted }}>
+            Protein
+          </T>
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: metricPalette.protein,
+            }}
+          />
+        </Row>
+        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+          {Math.round(total.protein)}g
+        </T>
+        <View
+          style={{
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: "#2a2a2a",
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              height: 6,
+              width: `${Math.round(proRatio * 100)}%`,
+              backgroundColor: metricPalette.protein,
+              borderRadius: 3,
+            }}
+          />
+        </View>
+        <T kind="small" style={{ color: C.faint }}>
+          {target ? `of ${target.protein}g target` : "Tap to log"}
+        </T>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Log sleep"
+        onPress={() => open({ kind: "recovery", date })}
+        style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
+      >
+        <Row>
+          <T kind="small" style={{ color: C.muted }}>
+            Sleep
+          </T>
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: metricPalette.sleep,
+            }}
+          />
+        </Row>
+        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+          {recovery.sleepMinutes === null
+            ? "—"
+            : sleepLabel(recovery.sleepMinutes)}
+        </T>
+        <T kind="small" style={{ color: C.faint }}>
+          {state.googleHealth?.days[date]?.sleep
+            ? "Google Health"
+            : state.healthConnect?.days[date]?.sleep
+              ? "Health Connect"
+              : target?.sleepMinutes
+                ? `Goal ${sleepLabel(target.sleepMinutes)}`
+                : "Tap to log"}
+        </T>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Connected services"
+        onPress={() => open({ kind: "services", date })}
+        style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
+      >
+        <Row>
+          <T kind="small" style={{ color: C.muted }}>
+            Resting HR
+          </T>
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: metricPalette.heartRate,
+            }}
+          />
+        </Row>
+        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+          {rhr !== null ? `${Math.round(rhr)} bpm` : "—"}
+        </T>
+        <T kind="small" style={{ color: C.faint }}>
+          {rhr !== null ? "Watch synced" : "Connect watch"}
+        </T>
+      </Pressable>
     </View>
   );
 }

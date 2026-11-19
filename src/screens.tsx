@@ -24,6 +24,7 @@ import {
   recoveryFor,
   Routine,
   Session,
+  shiftDate,
   sleepLabel,
   Tab,
   targetsFor,
@@ -164,40 +165,106 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
     if (pending.length === 1) return start(pending[0].id);
     go("Training");
   };
+  const dateLabel = new Date(date + "T12:00:00").toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
   return (
     <>
-      <Heading
-        title={date === localDate() ? "Today" : "Your day"}
-        sub={new Date(date + "T12:00:00").toLocaleDateString("en-SG", {
-          weekday: "long",
-          day: "numeric",
-          month: "long",
-        })}
-        action={
-          <Button
-            primary
-            label={
-              active
-                ? "Resume workout"
-                : status === "scheduled" && pending.length === 1
-                  ? "Start workout"
-                  : status === "scheduled" || status === "rest"
-                    ? "Choose workout"
-                    : status === "empty"
-                      ? "Try a starter routine"
-                      : "View workout"
-            }
-            onPress={() =>
-              status === "empty"
-                ? open({ kind: "suggestRoutine", date })
-                : status === "complete" && latestCompleted
-                  ? open({ kind: "session", date, id: latestCompleted.id })
-                  : trainingAction()
-            }
-          />
-        }
-      />
-      <DateRow date={date} setDate={setDate} />
+      <Row style={{ alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 170, gap: 6 }}>
+          <T accessibilityRole="header" kind="title">
+            {date === localDate() ? "Today" : "Your day"}
+          </T>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                backgroundColor: "#161616",
+                borderWidth: 1,
+                borderColor: "#2a2a2a",
+                borderRadius: 999,
+                paddingHorizontal: 4,
+                paddingVertical: 2,
+                gap: 6,
+              }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Previous day"
+                onPress={() => setDate(shiftDate(date, -1))}
+                style={{
+                  minWidth: 32,
+                  minHeight: 32,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 16,
+                }}
+              >
+                <T kind="small" style={{ color: C.muted }}>
+                  ‹
+                </T>
+              </Pressable>
+              <T kind="small" style={{ color: C.ink }}>
+                {dateLabel}
+              </T>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Next day"
+                onPress={() => setDate(shiftDate(date, 1))}
+                style={{
+                  minWidth: 32,
+                  minHeight: 32,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 16,
+                }}
+              >
+                <T kind="small" style={{ color: C.muted }}>
+                  ›
+                </T>
+              </Pressable>
+            </View>
+            {date !== localDate() && (
+              <Button
+                compact
+                label="Today"
+                onPress={() => setDate(localDate())}
+              />
+            )}
+          </View>
+        </View>
+        <Button
+          primary
+          label={
+            active
+              ? "Resume workout"
+              : status === "scheduled" && pending.length === 1
+                ? "Start workout"
+                : status === "scheduled" || status === "rest"
+                  ? "Choose workout"
+                  : status === "empty"
+                    ? "Try a starter routine"
+                    : "View workout"
+          }
+          onPress={() =>
+            status === "empty"
+              ? open({ kind: "suggestRoutine", date })
+              : status === "complete" && latestCompleted
+                ? open({ kind: "session", date, id: latestCompleted.id })
+                : trainingAction()
+          }
+        />
+      </Row>
       {chooser}
       <DailyOverview date={date} open={open} go={go} />
       <View
@@ -1341,9 +1408,9 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
         }
       />
       <DateRow date={date} setDate={setDate} />
-      <Panel style={{ padding: 16, gap: 14 }}>
-        <Row>
-          <View style={{ flex: 1, gap: 4 }}>
+      <Panel style={{ padding: 20, gap: 16 }}>
+        <Row style={{ alignItems: "flex-end" }}>
+          <View style={{ flex: 1, gap: 2 }}>
             <T kind="small" style={{ color: C.muted }}>
               {target
                 ? total.calories > target.calories
@@ -1351,26 +1418,35 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
                   : "Calories remaining"
                 : "Calories logged"}
             </T>
-            <T kind="heading">
+            <T kind="number">
               {(target
                 ? Math.abs(target.calories - total.calories)
                 : total.calories
-              ).toLocaleString()}{" "}
-              kcal
+              ).toLocaleString()}
+              <T kind="small" style={{ color: C.muted }}>
+                {" "}
+                kcal
+              </T>
             </T>
           </View>
-          <Button
-            compact
-            label="Targets"
-            onPress={() => open({ kind: "targets", date })}
-          />
+          <View style={{ alignItems: "flex-end", gap: 6 }}>
+            {target && (
+              <View style={{ alignItems: "flex-end" }}>
+                <T kind="small" style={{ color: C.ink }}>
+                  {total.calories.toLocaleString()} eaten
+                </T>
+                <T kind="small" style={{ color: C.muted }}>
+                  {target.calories.toLocaleString()} target
+                </T>
+              </View>
+            )}
+            <Button
+              compact
+              label="Targets"
+              onPress={() => open({ kind: "targets", date })}
+            />
+          </View>
         </Row>
-        {target && (
-          <T kind="small" style={{ color: C.muted }}>
-            {total.calories.toLocaleString()} of{" "}
-            {target.calories.toLocaleString()} kcal logged
-          </T>
-        )}
         <View style={{ flexDirection: wide ? "row" : "column", gap: 16 }}>
           {(["protein", "carbs", "fat"] as const).map((key) => {
             const label = { protein: "Protein", carbs: "Carbs", fat: "Fat" }[

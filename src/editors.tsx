@@ -61,6 +61,7 @@ import {
   T,
 } from "./ui";
 import { previousExercise, previousSetPatches } from "./progress-core";
+import { metricPalette } from "./metric-palette";
 import { cleanRoutineChoices } from "./routine-alternatives";
 import { MotionSketch } from "./MotionSketch";
 import { WorkoutRunner } from "./WorkoutRunner";
@@ -210,6 +211,13 @@ function EditorContent({
       title={title}
       onClose={() => requestLeave(onClose)}
       wide={editor.kind === "session"}
+      bottomSheet={[
+        "meal",
+        "weighIn",
+        "recovery",
+        "confirmReset",
+        "confirmSample",
+      ].includes(editor.kind)}
       closing={closing}
       onExited={onExited}
     >
@@ -462,6 +470,62 @@ function MealForm({
           />
         ))}
       </View>
+      {(() => {
+        const p = Math.max(0, Number(values.protein) || 0) * 4;
+        const c = Math.max(0, Number(values.carbs) || 0) * 4;
+        const f = Math.max(0, Number(values.fat) || 0) * 9;
+        const sum = p + c + f;
+        if (sum <= 0) return null;
+        const pp = Math.round((p / sum) * 100);
+        const cp = Math.round((c / sum) * 100);
+        const fp = Math.max(0, 100 - pp - cp);
+        return (
+          <View style={{ gap: 6 }}>
+            <Row>
+              <T kind="small" style={{ color: C.muted }}>
+                Macro energy split
+              </T>
+              <T kind="small" style={{ color: C.muted }}>
+                {pp}% P · {cp}% C · {fp}% F
+              </T>
+            </Row>
+            <View
+              style={{
+                height: 7,
+                borderRadius: 4,
+                backgroundColor: "#262626",
+                overflow: "hidden",
+                flexDirection: "row",
+              }}
+            >
+              {pp > 0 && (
+                <View
+                  style={{
+                    flex: pp,
+                    backgroundColor: metricPalette.protein,
+                  }}
+                />
+              )}
+              {cp > 0 && (
+                <View
+                  style={{
+                    flex: cp,
+                    backgroundColor: metricPalette.workoutBurn,
+                  }}
+                />
+              )}
+              {fp > 0 && (
+                <View
+                  style={{
+                    flex: fp,
+                    backgroundColor: metricPalette.weight,
+                  }}
+                />
+              )}
+            </View>
+          </View>
+        );
+      })()}
       <Field
         label="Meal date (YYYY-MM-DD)"
         value={day}
