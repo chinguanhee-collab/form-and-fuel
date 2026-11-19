@@ -286,6 +286,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                   backgroundColor: "#262626",
                   alignItems: "center",
                   justifyContent: "center",
+                  position: "relative",
                 }}
               >
                 {user?.photoURL ? (
@@ -299,34 +300,58 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 ) : (
                   <UserRound size={18} color={C.ink} />
                 )}
+                <View
+                  pointerEvents="none"
+                  testID="sync-status-dot"
+                  style={{
+                    position: "absolute",
+                    right: -1,
+                    bottom: -1,
+                    width: 11,
+                    height: 11,
+                    borderRadius: 6,
+                    borderWidth: 2,
+                    borderColor: C.bg,
+                    backgroundColor:
+                      saveStatus === "error" || cloudStatus === "conflict"
+                        ? C.error
+                        : state.sample ||
+                            saveStatus === "saving" ||
+                            (user && cloudStatus !== "saved")
+                          ? "#e6bc72"
+                          : "#8dcfa5",
+                  }}
+                />
               </View>
             </Pressable>
           </Row>
-          <View
-            style={{
-              paddingHorizontal: desktop ? 36 : 20,
-              paddingVertical: 9,
-              backgroundColor: "#111111",
-            }}
-          >
-            <T kind="small" style={{ color: C.muted }}>
-              {state.sample
-                ? "Sample data · preview workspace"
-                : saveStatus === "saving"
-                  ? "Saving on this device…"
-                  : saveStatus === "error"
-                    ? "Device save needs attention"
-                    : user
-                      ? cloudStatus === "saved"
-                        ? "Saved to your account"
-                        : cloudStatus === "saving"
+          {(state.sample ||
+            saveStatus !== "saved" ||
+            (user && cloudStatus !== "saved")) && (
+            <View
+              style={{
+                paddingHorizontal: desktop ? 36 : 20,
+                paddingVertical: 9,
+                backgroundColor: "#111111",
+              }}
+            >
+              <T kind="small" style={{ color: C.muted }}>
+                {state.sample
+                  ? "Sample data · preview workspace"
+                  : saveStatus === "saving"
+                    ? "Saving on this device…"
+                    : saveStatus === "error"
+                      ? "Device save needs attention"
+                      : user
+                        ? cloudStatus === "saving"
                           ? "Device saved · syncing…"
                           : cloudStatus === "conflict"
                             ? "Device saved · review cloud copies in Profile"
                             : "Device saved · cloud save pending"
-                      : "Saved on this device"}
-            </T>
-          </View>
+                        : "Saved on this device"}
+              </T>
+            </View>
+          )}
           {ready && (
             <WebUpdateNotice disabled={!!editor || !!activeSession(state)} />
           )}

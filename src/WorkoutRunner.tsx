@@ -6,6 +6,7 @@ import React, {
   useState,
 } from "react";
 import { Platform, View, type Text } from "react-native";
+import Svg, { Circle } from "react-native-svg";
 import { useStore } from "./store";
 import { type LoggedSet, type Session, uid } from "./model";
 import {
@@ -124,6 +125,10 @@ function RestStage({
   );
   const remaining = Math.max(0, (session.restUntil ?? now) - now),
     ready = remaining === 0;
+  const totalMs = Math.max(1000, runner.restSeconds * 1000);
+  const progress = Math.min(1, Math.max(0, (totalMs - remaining) / totalMs));
+  const ringRadius = 70;
+  const ringCircumference = 2 * Math.PI * ringRadius;
   return (
     <MotionSurface
       motionKey={`${session.id}:${session.restUntil}:${ready ? "ready" : "rest"}`}
@@ -141,13 +146,50 @@ function RestStage({
         >
           {ready ? "Rest complete" : "Rest"}
         </StageHeading>
-        <T
-          kind="number"
-          testID="workout-countdown"
-          style={{ fontSize: 56, lineHeight: 68, textAlign: "center" }}
+        <View
+          style={{
+            alignItems: "center",
+            justifyContent: "center",
+            height: 168,
+            position: "relative",
+          }}
         >
-          {clock(remaining)}
-        </T>
+          <Svg
+            width={168}
+            height={168}
+            viewBox="0 0 168 168"
+            style={{ position: "absolute" }}
+          >
+            <Circle
+              cx={84}
+              cy={84}
+              r={ringRadius}
+              stroke="#2a2a2a"
+              strokeWidth={8}
+              fill="none"
+            />
+            <Circle
+              cx={84}
+              cy={84}
+              r={ringRadius}
+              stroke={C.accent}
+              strokeWidth={8}
+              strokeLinecap="round"
+              fill="none"
+              strokeDasharray={`${ringCircumference}`}
+              strokeDashoffset={ringCircumference * progress}
+              rotation={-90}
+              origin="84, 84"
+            />
+          </Svg>
+          <T
+            kind="number"
+            testID="workout-countdown"
+            style={{ fontSize: 46, lineHeight: 54, textAlign: "center" }}
+          >
+            {clock(remaining)}
+          </T>
+        </View>
         {current && (
           <View style={{ gap: 4 }}>
             <T kind="small" style={{ color: C.muted }}>

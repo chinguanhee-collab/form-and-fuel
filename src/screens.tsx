@@ -184,7 +184,7 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
     <>
       <Heading
         title={date === localDate() ? "Today" : "Your day"}
-        sub={new Date(date + "T12:00:00").toLocaleDateString("en-SG", {
+        sub={new Date(date + "T12:00:00").toLocaleDateString(undefined, {
           weekday: "long",
           day: "numeric",
           month: "long",
@@ -1171,12 +1171,18 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
             onPress={() => open({ kind: "targets", date })}
           />
         </Row>
-        <ProgressBar
-          label="Protein"
-          value={total.protein}
-          target={target?.protein ?? null}
-          unit="g"
-        />
+        <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap" }}>
+          {(["protein", "carbs", "fat"] as const).map((key) => (
+            <View key={key} style={{ flex: 1, minWidth: 96 }}>
+              <ProgressBar
+                label={key[0].toUpperCase() + key.slice(1)}
+                value={total[key]}
+                target={target?.[key] ?? null}
+                unit="g"
+              />
+            </View>
+          ))}
+        </View>
         {!target && (
           <Button
             compact

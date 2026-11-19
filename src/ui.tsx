@@ -222,8 +222,11 @@ export function Section({
 export function Field({
   label,
   grid = false,
+  onFocus,
+  onBlur,
   ...props
 }: TextInputProps & { label: string; grid?: boolean }) {
+  const [focused, setFocused] = useState(false);
   return (
     <View
       style={{
@@ -234,7 +237,7 @@ export function Field({
         minWidth: 0,
       }}
     >
-      <T kind="small" style={{ color: C.muted }}>
+      <T kind="small" style={{ color: focused ? C.ink : C.muted }}>
         {label}
       </T>
       <TextInput
@@ -243,7 +246,19 @@ export function Field({
         keyboardAppearance="dark"
         selectionColor={C.accent}
         placeholderTextColor={C.faint}
-        style={[styles.input, props.style]}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
+        style={[
+          styles.input,
+          focused && { borderColor: C.ink, backgroundColor: "#2a2a2a" },
+          props.style,
+        ]}
       />
     </View>
   );
@@ -274,6 +289,7 @@ export function Sheet({
   onClose,
   children,
   wide = false,
+  bottomSheet = false,
   closing,
   onExited,
 }: {
@@ -281,6 +297,7 @@ export function Sheet({
   onClose: () => void;
   children: React.ReactNode;
   wide?: boolean;
+  bottomSheet?: boolean;
   closing?: boolean;
   onExited?: () => void;
 }) {
@@ -343,7 +360,8 @@ export function Sheet({
               flex: 1,
               width: "100%",
               alignItems: "center",
-              justifyContent: "center",
+              justifyContent:
+                bottomSheet && width < 600 ? "flex-end" : "center",
             }}
           >
             <Animated.View
@@ -354,12 +372,23 @@ export function Sheet({
               style={[
                 styles.sheet,
                 { maxWidth: wide ? 880 : 600 },
-                width < 600 && {
-                  flex: 1,
-                  minHeight: 0,
-                  maxHeight: "100%",
-                  borderRadius: 0,
-                },
+                width < 600 &&
+                  (bottomSheet
+                    ? {
+                        maxHeight: "92%",
+                        borderTopLeftRadius: 28,
+                        borderTopRightRadius: 28,
+                        borderBottomLeftRadius: 0,
+                        borderBottomRightRadius: 0,
+                        borderTopWidth: 1,
+                        borderColor: "#2f2f2f",
+                      }
+                    : {
+                        flex: 1,
+                        minHeight: 0,
+                        maxHeight: "100%",
+                        borderRadius: 0,
+                      }),
                 Platform.OS === "web"
                   ? {}
                   : {
@@ -375,6 +404,18 @@ export function Sheet({
                     },
               ]}
             >
+              {bottomSheet && width < 600 && (
+                <View style={{ alignItems: "center", paddingTop: 10 }}>
+                  <View
+                    style={{
+                      width: 40,
+                      height: 4,
+                      borderRadius: 2,
+                      backgroundColor: "#3f3f3f",
+                    }}
+                  />
+                </View>
+              )}
               <Row
                 style={{
                   padding: 20,
@@ -682,12 +723,13 @@ export const styles = StyleSheet.create({
     flexShrink: 0,
   },
   input: {
-    backgroundColor: C.raised,
+    backgroundColor: "#242424",
     borderWidth: 1,
-    borderColor: "#494949",
-    borderRadius: 8,
+    borderColor: "#383838",
+    borderRadius: 14,
     minHeight: 48,
-    padding: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     color: C.ink,
     fontFamily: font.regular,
     fontSize: 15,
