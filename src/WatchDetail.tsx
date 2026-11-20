@@ -378,6 +378,7 @@ export function WatchDetail({
     };
   }, [user, chartKey]);
   const samples = cached?.samples;
+  const routePoints = route ?? cached?.route;
   const dateLabel = new Date(date + "T12:00:00").toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",
@@ -635,9 +636,9 @@ export function WatchDetail({
       </Row>
       {workout ? (
         <>
-          {!!route?.length && (
+          {!!routePoints?.length && (
             <RouteMap
-              points={route}
+              points={routePoints}
               color={
                 category === "walk"
                   ? metricPalette.protein

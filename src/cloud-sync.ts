@@ -180,8 +180,24 @@ export function createCloudSync(options: CloudSyncOptions) {
               throw Error("Invalid cloud write revision.");
             meta({ revision: nextRevision, dirty: !equal(current, sent) });
             if (!metadata.dirty) report("saved");
-          } catch {
+          } catch (writeError) {
             if (disposed) break;
+            const code = (writeError as { code?: string })?.code ?? "";
+            const msg = (writeError as Error)?.message ?? "";
+            if (msg === "CLOUD_COPY_TOO_LARGE") {
+              report(
+                "offline",
+                "Cloud backup reached its size limit. Your device copy is safe; export a JSON backup in Profile.",
+              );
+              break;
+            }
+            if (code === "permission-denied" || code === "unauthenticated") {
+              report(
+                "offline",
+                "Cloud access was denied. Sign out and sign back in to resume syncing.",
+              );
+              break;
+            }
             // A response can be lost after a successful write. Read before retrying.
             try {
               const remote = await read();

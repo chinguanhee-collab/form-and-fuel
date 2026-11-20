@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { decodeState, emptyState } from "../src/model";
 import { parseGoogleSessions } from "../src/google-health-sync";
+import { packCharts, unpackCharts } from "../src/chart-cache-core";
 import {
   formatBurnRate,
   formatDistance,
@@ -167,4 +168,22 @@ test("parseGoogleSessions extracts optional distance, steps, elevation, and elap
   state.googleHealth = history;
   const decoded = decodeState(JSON.stringify(state));
   assert.deepEqual(decoded.googleHealth?.days["2026-11-20"].workouts?.[0], workout);
+});
+
+test("chart cache packs and unpacks optional GPS route points safely", () => {
+  const packed = packCharts({
+    "run-1": {
+      syncedAt: 5000,
+      samples: [{ time: 1000, bpm: 145 }],
+      route: [
+        { lat: 1.3001, lng: 103.8501 },
+        { lat: 1.3052, lng: 103.8554 },
+      ],
+    },
+  });
+  const unpacked = unpackCharts(packed);
+  assert.deepEqual(unpacked["run-1"]?.route, [
+    { lat: 1.3001, lng: 103.8501 },
+    { lat: 1.3052, lng: 103.8554 },
+  ]);
 });
