@@ -2,6 +2,7 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -21,6 +22,9 @@ type Store = WorkspaceSnapshot & {
   importGuest: () => Promise<void>;
 };
 const Context = createContext<Store | null>(null);
+const WorkspaceContext = createContext<ReturnType<typeof createWorkspace> | null>(
+  null,
+);
 export function StoreProvider({
   children,
   accountId,
@@ -72,25 +76,38 @@ export function StoreProvider({
     });
     return () => sub.remove();
   }, [workspace, accountId]);
+  const value = useMemo<Store>(
+    () => ({
+      ...snapshot,
+      dispatch: workspace.dispatch,
+      retry: workspace.retry,
+      storageKey,
+      flush: workspace.flush,
+      retryCloud: workspace.retryCloud,
+      resolveCloud: workspace.resolveCloud,
+      importGuest: workspace.importGuest,
+    }),
+    [snapshot, workspace, storageKey],
+  );
   return (
-    <Context.Provider
-      value={{
-        ...snapshot,
-        dispatch: workspace.dispatch,
-        retry: workspace.retry,
-        storageKey,
-        flush: workspace.flush,
-        retryCloud: workspace.retryCloud,
-        resolveCloud: workspace.resolveCloud,
-        importGuest: workspace.importGuest,
-      }}
-    >
-      {children}
-    </Context.Provider>
+    <WorkspaceContext.Provider value={workspace}>
+      <Context.Provider value={value}>{children}</Context.Provider>
+    </WorkspaceContext.Provider>
   );
 }
 export function useStore() {
   const value = useContext(Context);
   if (!value) throw Error("Missing StoreProvider");
   return value;
+}
+export function useStoreSelector<T>(
+  selector: (snapshot: WorkspaceSnapshot) => T,
+): T {
+  const workspace = useContext(WorkspaceContext);
+  if (!workspace) throw Error("Missing StoreProvider");
+  return useSyncExternalStore(
+    workspace.subscribe,
+    () => selector(workspace.getSnapshot()),
+    () => selector(workspace.getSnapshot()),
+  );
 }

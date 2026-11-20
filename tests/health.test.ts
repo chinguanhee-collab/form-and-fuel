@@ -215,7 +215,7 @@ function fakeClient(overrides: Partial<HealthClient> = {}): HealthClient {
   };
 }
 
-test("connection requests six read permissions without write access", async () => {
+test("connection requests read-only permissions without write access", async () => {
   let requested: unknown;
   const adapter = createHealthAdapter(
     fakeClient({
@@ -229,6 +229,9 @@ test("connection requests six read permissions without write access", async () =
     "restingHeartRate",
     "workouts",
     "heartRate",
+    "distance",
+    "steps",
+    "elevation",
     "sleep",
     "totalCalories",
     "activeCalories",
@@ -237,6 +240,9 @@ test("connection requests six read permissions without write access", async () =
     { accessType: "read", recordType: "RestingHeartRate" },
     { accessType: "read", recordType: "ExerciseSession" },
     { accessType: "read", recordType: "HeartRate" },
+    { accessType: "read", recordType: "Distance" },
+    { accessType: "read", recordType: "Steps" },
+    { accessType: "read", recordType: "ElevationGained" },
     { accessType: "read", recordType: "SleepSession" },
     { accessType: "read", recordType: "TotalCaloriesBurned" },
     { accessType: "read", recordType: "ActiveCaloriesBurned" },

@@ -3,6 +3,7 @@ import test from "node:test";
 import { decodeState, emptyState } from "../src/model";
 import { parseGoogleSessions } from "../src/google-health-sync";
 import { packCharts, unpackCharts } from "../src/chart-cache-core";
+import { workoutsForDay } from "../src/health-workouts";
 import {
   formatBurnRate,
   formatDistance,
@@ -186,4 +187,72 @@ test("chart cache packs and unpacks optional GPS route points safely", () => {
     { lat: 1.3001, lng: 103.8501 },
     { lat: 1.3052, lng: 103.8554 },
   ]);
+});
+
+test("workoutsForDay aggregates Health Connect distance, steps, and elevation within the session window", () => {
+  const syncedAt = Date.parse("2026-11-20T12:00:00Z");
+  const list = workoutsForDay(
+    [
+      {
+        startTime: "2026-11-20T07:00:00Z",
+        endTime: "2026-11-20T07:30:00Z",
+        exerciseType: 56,
+        title: "Morning Run",
+        metadata: { id: "ex-1", dataOrigin: "com.watch" },
+      },
+    ],
+    [],
+    "2026-11-20",
+    "com.watch",
+    syncedAt,
+    {
+      distances: [
+        {
+          startTime: "2026-11-20T07:00:00Z",
+          endTime: "2026-11-20T07:15:00Z",
+          distance: { inMeters: 2500 },
+          metadata: { dataOrigin: "com.watch" },
+        },
+        {
+          startTime: "2026-11-20T07:15:00Z",
+          endTime: "2026-11-20T07:30:00Z",
+          distance: { inMeters: 2650 },
+          metadata: { dataOrigin: "com.watch" },
+        },
+        // Outside window & wrong source should be ignored
+        {
+          startTime: "2026-11-20T08:00:00Z",
+          endTime: "2026-11-20T08:10:00Z",
+          distance: { inMeters: 999 },
+          metadata: { dataOrigin: "com.watch" },
+        },
+        {
+          startTime: "2026-11-20T07:05:00Z",
+          endTime: "2026-11-20T07:10:00Z",
+          distance: { inMeters: 500 },
+          metadata: { dataOrigin: "com.other" },
+        },
+      ],
+      steps: [
+        {
+          startTime: "2026-11-20T07:00:00Z",
+          endTime: "2026-11-20T07:30:00Z",
+          count: 4820,
+          metadata: { dataOrigin: "com.watch" },
+        },
+      ],
+      elevations: [
+        {
+          startTime: "2026-11-20T07:00:00Z",
+          endTime: "2026-11-20T07:30:00Z",
+          elevation: { inMeters: 42.4 },
+          metadata: { dataOrigin: "com.watch" },
+        },
+      ],
+    },
+  );
+  assert.equal(list.length, 1);
+  assert.equal(list[0].distanceMeters, 5150);
+  assert.equal(list[0].steps, 4820);
+  assert.equal(list[0].elevationGainMeters, 42);
 });

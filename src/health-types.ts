@@ -6,7 +6,13 @@ export const healthMetrics = [
   "restingHeartRate",
 ] as const;
 export type HealthMetric = (typeof healthMetrics)[number];
-export type HealthPermission = HealthMetric | "workouts" | "heartRate";
+export type HealthPermission =
+  | HealthMetric
+  | "workouts"
+  | "heartRate"
+  | "distance"
+  | "steps"
+  | "elevation";
 export type HealthValue = {
   value: number;
   source: string;
