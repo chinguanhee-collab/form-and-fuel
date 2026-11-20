@@ -1,0 +1,225 @@
+import { localDate, shiftDate, type AppState, type Session } from "./model";
+import { watchExerciseTypeName, type WatchWorkout } from "./health-workouts";
+import type { HeartSample } from "./heart-rate-detail";
+
+export type WatchCategory =
+  | "run"
+  | "walk"
+  | "cycle"
+  | "swim"
+  | "strength"
+  | "racket"
+  | "hiit"
+  | "mind"
+  | "other";
+
+export type RoutePoint = { lat: number; lng: number };
+
+export function watchCategory(workout: WatchWorkout): WatchCategory {
+  const name = (watchExerciseTypeName(workout.exerciseType) || workout.title)
+    .toLowerCase()
+    .replace(/[_-]/g, " ");
+  if (/\b(?:run|running|jog|jogging|treadmill|sprint)\b/.test(name))
+    return "run";
+  if (/\b(?:walk|walking|steps|hike|hiking|climb|climbing|trail)\b/.test(name))
+    return "walk";
+  if (/\b(?:bike|biking|bicycle|cycling|spinning)\b/.test(name))
+    return "cycle";
+  if (/\b(?:swim|swimming|pool)\b/.test(name)) return "swim";
+  if (
+    /\b(?:strength|weights?|weightlifting|lifting|calisthenics|resistance|bodybuilding|gym|functional)\b/.test(
+      name,
+    )
+  )
+    return "strength";
+  if (
+    /\b(?:badminton|tennis|pickleball|squash|racquetball|padel|ping pong|table tennis|football|soccer|volleyball|basketball)\b/.test(
+      name,
+    )
+  )
+    return "racket";
+  if (/\b(?:hiit|intervals?|circuit|crossfit|boot ?camp|boxing|mma)\b/.test(name))
+    return "hiit";
+  if (/\b(?:yoga|pilates|stretch|stretching|mobility|recovery)\b/.test(name))
+    return "mind";
+  return "other";
+}
+
+export function formatDistance(meters: number, swim = false): string {
+  if (!Number.isFinite(meters) || meters <= 0) return "—";
+  if (swim || meters < 1000) return `${Math.round(meters).toLocaleString()} m`;
+  return `${(meters / 1000).toFixed(2)} km`;
+}
+
+export function formatPace(
+  durationMinutes: number,
+  distanceMeters: number,
+  swim = false,
+): string | null {
+  if (
+    !Number.isFinite(durationMinutes) ||
+    !Number.isFinite(distanceMeters) ||
+    durationMinutes <= 0 ||
+    distanceMeters <= 0
+  )
+    return null;
+  const unitMeters = swim ? 100 : 1000;
+  const totalSeconds = Math.round(
+    (durationMinutes * 60) / (distanceMeters / unitMeters),
+  );
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0 || totalSeconds > 3600)
+    return null;
+  const min = Math.floor(totalSeconds / 60);
+  const sec = String(totalSeconds % 60).padStart(2, "0");
+  return `${min}:${sec} ${swim ? "/100m" : "/km"}`;
+}
+
+export function formatSpeed(
+  durationMinutes: number,
+  distanceMeters: number,
+): string | null {
+  if (
+    !Number.isFinite(durationMinutes) ||
+    !Number.isFinite(distanceMeters) ||
+    durationMinutes <= 0 ||
+    distanceMeters <= 0
+  )
+    return null;
+  const kmh = distanceMeters / 1000 / (durationMinutes / 60);
+  if (!Number.isFinite(kmh) || kmh <= 0 || kmh > 120) return null;
+  return `${kmh.toFixed(1)} km/h`;
+}
+
+export function formatBurnRate(
+  caloriesKcal: number | undefined,
+  durationMinutes: number,
+): string | null {
+  if (
+    caloriesKcal == null ||
+    !Number.isFinite(caloriesKcal) ||
+    caloriesKcal <= 0 ||
+    durationMinutes <= 0
+  )
+    return null;
+  return `${(caloriesKcal / durationMinutes).toFixed(1)} kcal/min`;
+}
+
+/** Compares a day's resting HR against the prior 7-day average of synced values. */
+export function restingHeartDelta(
+  state: AppState,
+  date: string,
+  resting?: number,
+): { average: number; delta: number; label: string } | null {
+  if (resting == null || !Number.isFinite(resting)) return null;
+  const values: number[] = [];
+  for (let i = 1; i <= 7; i++) {
+    const day = shiftDate(date, -i);
+    const val =
+      state.googleHealth?.days[day]?.restingHeartRate?.value ??
+      state.healthConnect?.days[day]?.restingHeartRate?.value;
+    if (typeof val === "number" && Number.isFinite(val)) values.push(val);
+  }
+  if (!values.length) return null;
+  const average = Math.round(
+    values.reduce((sum, v) => sum + v, 0) / values.length,
+  );
+  const delta = Math.round(resting - average);
+  const label =
+    delta === 0
+      ? "On 7d avg"
+      : `${delta > 0 ? "+" : ""}${delta} vs 7d avg`;
+  return { average, delta, label };
+}
+
+/** Matches a watch strength session to a completed Form & Fuel session on the same day. */
+export function matchedStrengthSession(
+  state: AppState,
+  workout: WatchWorkout,
+): Session | null {
+  if (watchCategory(workout) !== "strength") return null;
+  const day = localDate(new Date(workout.startTime));
+  const candidates = state.sessions.filter(
+    (s) => s.completedAt !== null && s.date === day,
+  );
+  if (!candidates.length) return null;
+  const watchMid =
+    (Date.parse(workout.startTime) + Date.parse(workout.endTime)) / 2;
+  return candidates.sort((a, b) => {
+    const midA = (a.startedAt + (a.completedAt ?? a.startedAt)) / 2;
+    const midB = (b.startedAt + (b.completedAt ?? b.startedAt)) / 2;
+    return Math.abs(midA - watchMid) - Math.abs(midB - watchMid);
+  })[0];
+}
+
+/** Drop from peak in the final 3 minutes to the last reading (useful for HIIT/cardio). */
+export function heartRateRecovery(samples?: HeartSample[]): number | null {
+  if (!samples || samples.length < 4) return null;
+  const last = samples[samples.length - 1];
+  const windowStart = last.time - 3 * 60 * 1000;
+  const tail = samples.filter((s) => s.time >= windowStart);
+  if (tail.length < 2) return null;
+  const peak = tail.reduce((max, s) => Math.max(max, s.bpm), 0);
+  const drop = Math.round(peak - last.bpm);
+  return drop > 0 ? drop : null;
+}
+
+/** Net HR change from start to finish (useful for yoga/stretching/recovery). */
+export function sessionHeartChange(samples?: HeartSample[]): number | null {
+  if (!samples || samples.length < 4) return null;
+  const first = samples[0].bpm;
+  const last = samples[samples.length - 1].bpm;
+  return Math.round(last - first);
+}
+
+/** Projects lat/lng route points into an SVG polyline with aspect-ratio correction. */
+export function projectRoutePoints(
+  points: RoutePoint[],
+  width: number,
+  height: number,
+  pad = 16,
+): { polyline: string; start: { x: number; y: number }; end: { x: number; y: number } } | null {
+  const valid = points.filter(
+    (p) =>
+      Number.isFinite(p.lat) &&
+      Number.isFinite(p.lng) &&
+      Math.abs(p.lat) <= 90 &&
+      Math.abs(p.lng) <= 180,
+  );
+  if (valid.length < 2) return null;
+  const avgLat =
+    valid.reduce((sum, p) => sum + p.lat, 0) / valid.length;
+  const cosLat = Math.max(0.15, Math.cos((avgLat * Math.PI) / 180));
+  const projected = valid.map((p) => ({ x: p.lng * cosLat, y: -p.lat }));
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  for (const p of projected) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const innerW = Math.max(1, width - pad * 2);
+  const innerH = Math.max(1, height - pad * 2);
+  const scale =
+    spanX === 0 && spanY === 0
+      ? 1
+      : Math.min(
+          spanX > 0 ? innerW / spanX : innerH / spanY,
+          spanY > 0 ? innerH / spanY : innerW / spanX,
+        );
+  const offsetX = pad + (innerW - spanX * scale) / 2;
+  const offsetY = pad + (innerH - spanY * scale) / 2;
+  const coords = projected.map((p) => ({
+    x: Number((offsetX + (p.x - minX) * scale).toFixed(1)),
+    y: Number((offsetY + (p.y - minY) * scale).toFixed(1)),
+  }));
+  return {
+    polyline: coords.map((p) => `${p.x},${p.y}`).join(" "),
+    start: coords[0],
+    end: coords[coords.length - 1],
+  };
+}

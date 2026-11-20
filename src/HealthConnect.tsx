@@ -26,6 +26,7 @@ import {
 } from "./WatchActivityIcon";
 import { WatchDetail } from "./WatchDetail";
 import type { WatchWorkout } from "./health-workouts";
+import { formatDistance, watchCategory } from "./watch-insights";
 import { GoogleHealthPanel } from "./GoogleHealthPanel";
 
 const disabledSettings: HealthSettings = { enabled: false, source: null };
@@ -599,11 +600,15 @@ function WatchSummaryContent({ date }: { date: string }) {
       {day?.workouts?.length ? (
         day.workouts.map((workout) => {
           const avgHr = workout.averageHeartRate ?? workout.heartRate?.average;
+          const cat = watchCategory(workout);
           const meta = [
             new Date(workout.startTime).toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",
             }),
+            workout.distanceMeters
+              ? formatDistance(workout.distanceMeters, cat === "swim")
+              : null,
             avgHr != null ? `${avgHr} bpm` : null,
             workout.caloriesKcal != null
               ? `${Math.round(workout.caloriesKcal)} kcal`

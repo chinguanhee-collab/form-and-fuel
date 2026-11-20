@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { decodeState, emptyState } from "../src/model";
+import { parseGoogleSessions } from "../src/google-health-sync";
+import {
+  formatBurnRate,
+  formatDistance,
+  formatPace,
+  formatSpeed,
+  heartRateRecovery,
+  matchedStrengthSession,
+  projectRoutePoints,
+  restingHeartDelta,
+  sessionHeartChange,
+  watchCategory,
+} from "../src/watch-insights";
+
+test("watchCategory classifies activities accurately", () => {
+  const base = {
+    id: "1",
+    source: "google-health-api",
+    startTime: "2026-11-20T08:00:00Z",
+    endTime: "2026-11-20T08:30:00Z",
+    durationMinutes: 30,
+    heartRate: null,
+  };
+  assert.equal(watchCategory({ ...base, title: "Morning Run", exerciseType: 0 }), "run");
+  assert.equal(watchCategory({ ...base, title: "Walk", exerciseType: 79 }), "walk");
+  assert.equal(watchCategory({ ...base, title: "Outdoor Cycling", exerciseType: 8 }), "cycle");
+  assert.equal(watchCategory({ ...base, title: "Pool Swim", exerciseType: 74 }), "swim");
+  assert.equal(watchCategory({ ...base, title: "Strength Training", exerciseType: 70 }), "strength");
+  assert.equal(watchCategory({ ...base, title: "Badminton", exerciseType: 2 }), "racket");
+  assert.equal(watchCategory({ ...base, title: "HIIT", exerciseType: 36 }), "hiit");
+  assert.equal(watchCategory({ ...base, title: "Yoga", exerciseType: 83 }), "mind");
+});
+
+test("distance, pace, speed, and burn rate formatters handle valid and edge values", () => {
+  assert.equal(formatDistance(5420), "5.42 km");
+  assert.equal(formatDistance(850), "850 m");
+  assert.equal(formatDistance(1500, true), "1,500 m");
+  assert.equal(formatPace(25, 5000), "5:00 /km");
+  assert.equal(formatPace(30, 1500, true), "2:00 /100m");
+  assert.equal(formatSpeed(60, 22400), "22.4 km/h");
+  assert.equal(formatBurnRate(360, 40), "9.0 kcal/min");
+  assert.equal(formatPace(0, 5000), null);
+});
+
+test("restingHeartDelta compares against prior 7-day average", () => {
+  const state = emptyState();
+  state.googleHealth = {
+    syncedAt: 1000,
+    days: {
+      "2026-11-18": {
+        restingHeartRate: {
+          value: 56,
+          source: "google-health-api",
+          syncedAt: 1000,
+          timeZone: "UTC",
+          recordIds: ["a"],
+          estimated: false,
+        },
+      },
+      "2026-11-19": {
+        restingHeartRate: {
+          value: 58,
+          source: "google-health-api",
+          syncedAt: 1000,
+          timeZone: "UTC",
+          recordIds: ["b"],
+          estimated: false,
+        },
+      },
+    },
+  };
+  const delta = restingHeartDelta(state, "2026-11-20", 54);
+  assert.deepEqual(delta, { average: 57, delta: -3, label: "-3 vs 7d avg" });
+});
+
+test("matchedStrengthSession links a watch strength session to same-day logged workout", () => {
+  const state = emptyState();
+  const start = Date.parse("2026-11-20T09:00:00Z");
+  state.sessions.push({
+    id: "s1",
+    routineId: "r1",
+    name: "Upper A",
+    date: "2026-11-20",
+    startedAt: start,
+    completedAt: start + 45 * 60000,
+    sets: [
+      { id: "set1", exerciseId: "pushup", reps: 12, weightKg: 0, complete: true },
+    ],
+  });
+  const match = matchedStrengthSession(state, {
+    id: "w1",
+    source: "google-health-api",
+    title: "Strength training",
+    exerciseType: 70,
+    startTime: "2026-11-20T09:05:00Z",
+    endTime: "2026-11-20T09:50:00Z",
+    durationMinutes: 45,
+    heartRate: null,
+  });
+  assert.equal(match?.name, "Upper A");
+});
+
+test("HR recovery, session change, and SVG route projection work cleanly", () => {
+  const t0 = Date.parse("2026-11-20T09:00:00Z");
+  const samples = [
+    { time: t0, bpm: 120 },
+    { time: t0 + 60_000, bpm: 155 },
+    { time: t0 + 120_000, bpm: 162 },
+    { time: t0 + 180_000, bpm: 138 },
+  ];
+  assert.equal(heartRateRecovery(samples), 24);
+  assert.equal(sessionHeartChange(samples), 18);
+
+  const route = projectRoutePoints(
+    [
+      { lat: 1.300, lng: 103.850 },
+      { lat: 1.305, lng: 103.855 },
+      { lat: 1.308, lng: 103.852 },
+    ],
+    320,
+    148,
+  );
+  assert.ok(route);
+  assert.equal(route.polyline.split(" ").length, 3);
+});
+
+test("parseGoogleSessions extracts optional distance, steps, elevation, and elapsed time and round-trips through decodeState", () => {
+  const syncedAt = Date.parse("2026-11-20T12:00:00Z");
+  const history = parseGoogleSessions(
+    [
+      {
+        dataPointName: "ex-run-1",
+        exercise: {
+          displayName: "Outdoor Run",
+          activeDuration: "1800s",
+          interval: {
+            startTime: "2026-11-20T07:00:00Z",
+            endTime: "2026-11-20T07:35:00Z",
+            civilStartTime: { date: { year: 2026, month: 11, day: 20 } },
+          },
+          metricsSummary: {
+            caloriesKcal: 340,
+            averageHeartRateBeatsPerMinute: 152,
+            distanceMillimeters: 5420000,
+            steps: 5120,
+            elevationGainMillimeters: 48000,
+          },
+        },
+      },
+    ],
+    "exercise",
+    ["2026-11-20"],
+    syncedAt,
+  );
+  const workout = history.days["2026-11-20"].workouts?.[0];
+  assert.ok(workout);
+  assert.equal(workout.durationMinutes, 30);
+  assert.equal(workout.elapsedMinutes, 35);
+  assert.equal(workout.distanceMeters, 5420);
+  assert.equal(workout.steps, 5120);
+  assert.equal(workout.elevationGainMeters, 48);
+
+  const state = emptyState();
+  state.googleHealth = history;
+  const decoded = decodeState(JSON.stringify(state));
+  assert.deepEqual(decoded.googleHealth?.days["2026-11-20"].workouts?.[0], workout);
+});

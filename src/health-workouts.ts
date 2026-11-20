@@ -23,9 +23,13 @@ export type WatchWorkout = {
   startTime: string;
   endTime: string;
   durationMinutes: number;
+  elapsedMinutes?: number;
   heartRate: { average: number; peak: number; samples: number } | null;
   caloriesKcal?: number;
   averageHeartRate?: number;
+  distanceMeters?: number;
+  steps?: number;
+  elevationGainMeters?: number;
 };
 
 const validBpm = (value: number) =>

@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import Svg, { Line, Rect, Text as SvgText } from "react-native-svg";
+import Svg, {
+  Circle,
+  Line,
+  Polyline,
+  Rect,
+  Text as SvgText,
+} from "react-native-svg";
 import { useAccount } from "./account";
+import { useStore } from "./store";
 import type { HeartSample } from "./heart-rate-detail";
 import {
   peekChart,
@@ -19,6 +26,19 @@ import {
   WatchActivityIcon,
   WatchRestingHeartIcon,
 } from "./WatchActivityIcon";
+import {
+  formatBurnRate,
+  formatDistance,
+  formatPace,
+  formatSpeed,
+  heartRateRecovery,
+  matchedStrengthSession,
+  projectRoutePoints,
+  restingHeartDelta,
+  sessionHeartChange,
+  watchCategory,
+  type RoutePoint,
+} from "./watch-insights";
 
 const shortClock = (time: number | string) =>
   new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -257,18 +277,86 @@ export function HeartTimeline({ samples }: { samples: HeartSample[] }) {
   );
 }
 
+export function RouteMap({
+  points,
+  color = metricPalette.training,
+  distanceLabel,
+}: {
+  points: RoutePoint[];
+  color?: string;
+  distanceLabel?: string;
+}) {
+  const projected = projectRoutePoints(points, 320, 148, 18);
+  if (!projected) return null;
+  return (
+    <View
+      style={{
+        backgroundColor: "#141414",
+        borderWidth: 1,
+        borderColor: "#2a2a2a",
+        borderRadius: 20,
+        padding: 12,
+        gap: 8,
+      }}
+    >
+      <Row>
+        <T kind="small" style={{ color: C.muted }}>
+          Route
+        </T>
+        {distanceLabel && (
+          <T kind="small" style={{ color: C.ink }}>
+            {distanceLabel}
+          </T>
+        )}
+      </Row>
+      <Svg
+        width="100%"
+        height={148}
+        viewBox="0 0 320 148"
+        accessibilityLabel="Recorded workout route map"
+      >
+        <Polyline
+          points={projected.polyline}
+          fill="none"
+          stroke={color}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <Circle
+          cx={projected.start.x}
+          cy={projected.start.y}
+          r={4.5}
+          fill={metricPalette.protein}
+        />
+        <Circle
+          cx={projected.end.x}
+          cy={projected.end.y}
+          r={4.5}
+          fill={color}
+          stroke="#141414"
+          strokeWidth={1.5}
+        />
+      </Svg>
+    </View>
+  );
+}
+
 export function WatchDetail({
   date,
   workout,
   resting,
+  route,
   onClose,
 }: {
   date: string;
   workout?: WatchWorkout;
   resting?: number;
+  route?: RoutePoint[];
   onClose: () => void;
 }) {
   const { user } = useAccount();
+  const { state } = useStore();
   const chartKey = workout
     ? workoutChartKey(workout.startTime, workout.endTime)
     : date;
@@ -300,6 +388,211 @@ export function WatchDetail({
     (samples?.length
       ? samples.reduce((n, p) => Math.max(n, p.bpm), 0)
       : null);
+  const lowHr = samples?.length
+    ? samples.reduce((n, p) => Math.min(n, p.bpm), 300)
+    : null;
+  const category = workout ? watchCategory(workout) : null;
+  const matchedSession = workout ? matchedStrengthSession(state, workout) : null;
+  const rhrDelta = !workout ? restingHeartDelta(state, date, resting) : null;
+  const burnRate = workout
+    ? formatBurnRate(workout.caloriesKcal, workout.durationMinutes)
+    : null;
+  const hrRecovery = heartRateRecovery(samples);
+  const hrChange = sessionHeartChange(samples);
+
+  const stats: { label: string; value: string; sub?: string; dot: string }[] =
+    [];
+  if (workout && category) {
+    const durationSub =
+      workout.elapsedMinutes && workout.elapsedMinutes > workout.durationMinutes
+        ? `${workout.elapsedMinutes} min total`
+        : undefined;
+    const distance =
+      workout.distanceMeters && workout.distanceMeters > 0
+        ? formatDistance(workout.distanceMeters, category === "swim")
+        : null;
+    const pace =
+      workout.distanceMeters && workout.distanceMeters > 0
+        ? formatPace(
+            workout.durationMinutes,
+            workout.distanceMeters,
+            category === "swim",
+          )
+        : null;
+    const speed =
+      workout.distanceMeters && workout.distanceMeters > 0
+        ? formatSpeed(workout.durationMinutes, workout.distanceMeters)
+        : null;
+
+    if (category === "run" || category === "walk") {
+      if (distance)
+        stats.push({
+          label: "Distance",
+          value: distance,
+          sub:
+            workout.elevationGainMeters != null
+              ? `+${workout.elevationGainMeters} m elev`
+              : undefined,
+          dot:
+            category === "run"
+              ? metricPalette.workoutBurn
+              : metricPalette.protein,
+        });
+      if (pace)
+        stats.push({
+          label: "Avg pace",
+          value: pace,
+          dot: metricPalette.nutrition,
+        });
+      stats.push({
+        label: "Duration",
+        value: `${workout.durationMinutes} min`,
+        sub: durationSub,
+        dot: metricPalette.training,
+      });
+      if (workout.steps)
+        stats.push({
+          label: "Steps",
+          value: workout.steps.toLocaleString(),
+          dot: metricPalette.protein,
+        });
+      stats.push({
+        label: "Avg HR",
+        value: avgHr == null ? "—" : `${avgHr} bpm`,
+        sub: peakHr != null ? `Peak ${peakHr}` : undefined,
+        dot: metricPalette.heartRate,
+      });
+      if (workout.caloriesKcal != null)
+        stats.push({
+          label: "Calories",
+          value: `${Math.round(workout.caloriesKcal)} kcal`,
+          dot: metricPalette.workoutBurn,
+        });
+    } else if (category === "cycle") {
+      if (distance)
+        stats.push({
+          label: "Distance",
+          value: distance,
+          sub:
+            workout.elevationGainMeters != null
+              ? `+${workout.elevationGainMeters} m elev`
+              : undefined,
+          dot: metricPalette.weight,
+        });
+      if (speed)
+        stats.push({
+          label: "Avg speed",
+          value: speed,
+          dot: metricPalette.nutrition,
+        });
+      stats.push({
+        label: "Duration",
+        value: `${workout.durationMinutes} min`,
+        sub: durationSub,
+        dot: metricPalette.training,
+      });
+      stats.push({
+        label: "Avg HR",
+        value: avgHr == null ? "—" : `${avgHr} bpm`,
+        sub: peakHr != null ? `Peak ${peakHr}` : undefined,
+        dot: metricPalette.heartRate,
+      });
+      if (workout.caloriesKcal != null)
+        stats.push({
+          label: "Calories",
+          value: `${Math.round(workout.caloriesKcal)} kcal`,
+          dot: metricPalette.workoutBurn,
+        });
+    } else if (category === "swim") {
+      if (distance)
+        stats.push({
+          label: "Distance",
+          value: distance,
+          dot: metricPalette.heartRate,
+        });
+      if (pace)
+        stats.push({
+          label: "Avg pace",
+          value: pace,
+          dot: metricPalette.nutrition,
+        });
+      stats.push({
+        label: "Duration",
+        value: `${workout.durationMinutes} min`,
+        sub: durationSub,
+        dot: metricPalette.training,
+      });
+      stats.push({
+        label: "Calories",
+        value:
+          workout.caloriesKcal == null
+            ? "—"
+            : `${Math.round(workout.caloriesKcal)} kcal`,
+        dot: metricPalette.workoutBurn,
+      });
+    } else if (category === "mind") {
+      stats.push(
+        {
+          label: "Duration",
+          value: `${workout.durationMinutes} min`,
+          sub: durationSub,
+          dot: metricPalette.sleep,
+        },
+        {
+          label: "Lowest HR",
+          value: lowHr == null ? "—" : `${lowHr} bpm`,
+          sub:
+            hrChange != null
+              ? `${hrChange > 0 ? "+" : ""}${hrChange} bpm change`
+              : undefined,
+          dot: metricPalette.heartRate,
+        },
+        {
+          label: "Avg HR",
+          value: avgHr == null ? "—" : `${avgHr} bpm`,
+          dot: metricPalette.sleep,
+        },
+        {
+          label: "Calories",
+          value:
+            workout.caloriesKcal == null
+              ? "—"
+              : `${Math.round(workout.caloriesKcal)} kcal`,
+          dot: metricPalette.workoutBurn,
+        },
+      );
+    } else {
+      stats.push(
+        {
+          label: "Duration",
+          value: `${workout.durationMinutes} min`,
+          sub: durationSub,
+          dot: metricPalette.training,
+        },
+        {
+          label: "Calories",
+          value:
+            workout.caloriesKcal == null
+              ? "—"
+              : `${Math.round(workout.caloriesKcal)} kcal`,
+          sub: burnRate ?? undefined,
+          dot: metricPalette.workoutBurn,
+        },
+        {
+          label: "Avg HR",
+          value: avgHr == null ? "—" : `${avgHr} bpm`,
+          dot: metricPalette.heartRate,
+        },
+        {
+          label: "Peak HR",
+          value: peakHr == null ? "—" : `${peakHr} bpm`,
+          sub: hrRecovery ? `-${hrRecovery} bpm recovery` : undefined,
+          dot: metricPalette.nutrition,
+        },
+      );
+    }
+  }
+
   const statCard = {
     flexBasis: "47%" as const,
     flexGrow: 1,
@@ -309,7 +602,7 @@ export function WatchDetail({
     borderColor: "#2d2d2d",
     borderRadius: 20,
     padding: 14,
-    gap: 6,
+    gap: 4,
   };
   return (
     <Sheet
@@ -341,52 +634,73 @@ export function WatchDetail({
         </View>
       </Row>
       {workout ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-          {[
-            {
-              label: "Duration",
-              value: `${workout.durationMinutes} min`,
-              dot: metricPalette.training,
-            },
-            {
-              label: "Calories",
-              value:
-                workout.caloriesKcal == null
-                  ? "—"
-                  : `${Math.round(workout.caloriesKcal)} kcal`,
-              dot: metricPalette.workoutBurn,
-            },
-            {
-              label: "Avg HR",
-              value: avgHr == null ? "—" : `${avgHr} bpm`,
-              dot: metricPalette.heartRate,
-            },
-            {
-              label: "Peak HR",
-              value: peakHr == null ? "—" : `${peakHr} bpm`,
-              dot: metricPalette.nutrition,
-            },
-          ].map((stat) => (
-            <View key={stat.label} style={statCard}>
-              <Row>
-                <T kind="small" style={{ color: C.muted }}>
-                  {stat.label}
+        <>
+          {!!route?.length && (
+            <RouteMap
+              points={route}
+              color={
+                category === "walk"
+                  ? metricPalette.protein
+                  : category === "cycle"
+                    ? metricPalette.weight
+                    : metricPalette.training
+              }
+              distanceLabel={
+                workout.distanceMeters
+                  ? formatDistance(workout.distanceMeters)
+                  : undefined
+              }
+            />
+          )}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+            {stats.map((stat) => (
+              <View key={stat.label} style={statCard}>
+                <Row>
+                  <T kind="small" style={{ color: C.muted }}>
+                    {stat.label}
+                  </T>
+                  <View
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: 4,
+                      backgroundColor: stat.dot,
+                    }}
+                  />
+                </Row>
+                <T kind="heading" style={{ fontSize: 22, lineHeight: 28 }}>
+                  {stat.value}
                 </T>
-                <View
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: 4,
-                    backgroundColor: stat.dot,
-                  }}
-                />
-              </Row>
-              <T kind="heading" style={{ fontSize: 22, lineHeight: 28 }}>
-                {stat.value}
+                {stat.sub && (
+                  <T kind="small" style={{ color: C.faint }}>
+                    {stat.sub}
+                  </T>
+                )}
+              </View>
+            ))}
+          </View>
+          {matchedSession && (
+            <View
+              style={{
+                backgroundColor: "#161616",
+                borderWidth: 1,
+                borderColor: "#2d2d2d",
+                borderRadius: 16,
+                padding: 14,
+                gap: 4,
+              }}
+            >
+              <T kind="small" style={{ color: metricPalette.training }}>
+                Matched Form &amp; Fuel log
+              </T>
+              <T>
+                {matchedSession.name} ·{" "}
+                {matchedSession.sets.filter((s) => s.complete).length} sets
+                logged
               </T>
             </View>
-          ))}
-        </View>
+          )}
+        </>
       ) : (
         <View
           style={{
@@ -395,12 +709,19 @@ export function WatchDetail({
             borderColor: "#2d2d2d",
             borderRadius: 24,
             padding: 18,
-            gap: 4,
+            gap: 6,
           }}
         >
-          <T kind="small" style={{ color: C.muted }}>
-            Resting heart rate
-          </T>
+          <Row>
+            <T kind="small" style={{ color: C.muted }}>
+              Resting heart rate
+            </T>
+            {rhrDelta && (
+              <T kind="small" style={{ color: metricPalette.heartRate }}>
+                {rhrDelta.label}
+              </T>
+            )}
+          </Row>
           <T kind="number">
             {resting == null ? "—" : resting}
             {resting != null && (
