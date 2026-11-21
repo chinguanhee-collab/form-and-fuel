@@ -58,8 +58,22 @@ export function googleHealthMessage(error: unknown): string {
       return `Google Health returned records the app could not safely read${error instanceof GoogleHealthError && error.operation ? ` (${error.operation})` : ""}. Saved records are unchanged.`;
     case "service":
       return "Google Health’s service is temporarily unavailable. Try again later.";
-    default:
-      return "Google Health could not sync. Check your connection and try again. Saved records are unchanged.";
+    case "auth/network-request-failed":
+      return "Network error while signing in to Google. Check your connection and try again.";
+    default: {
+      const safeCode =
+        typeof code === "string" && /^[a-zA-Z0-9/_-]{1,40}$/.test(code)
+          ? code
+          : error instanceof Error && /^[a-zA-Z0-9_-]{1,32}$/.test(error.name)
+            ? error.name
+            : "";
+      const op =
+        error instanceof GoogleHealthError && error.operation
+          ? `:${error.operation}`
+          : "";
+      const tag = safeCode ? ` (${safeCode}${op})` : "";
+      return `Google Health could not sync${tag}. Check your connection and try again. Saved records are unchanged.`;
+    }
   }
 }
 
@@ -73,14 +87,20 @@ export async function googleHealthJson(
   const operation =
     new URL(url).pathname.split("/dataTypes/")[1]?.split("/")[0] ??
     "account check";
-  const response = await request(url, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(payload ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(payload ? { method: "POST", body: JSON.stringify(payload) } : {}),
-    signal,
-  });
+  let response: Response;
+  try {
+    response = await request(url, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(payload ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(payload ? { method: "POST", body: JSON.stringify(payload) } : {}),
+      signal,
+    });
+  } catch (err) {
+    if ((err as { name?: string })?.name === "AbortError") throw err;
+    throw new GoogleHealthError("network", operation);
+  }
   let body: unknown;
   try {
     body = await response.json();
