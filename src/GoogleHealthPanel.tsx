@@ -189,7 +189,21 @@ export function GoogleHealthPanel({
         }
       }
       if (!valid()) return;
-      await saveChartCache(authorization.accountId, charts);
+      try {
+        await saveChartCache(authorization.accountId, charts);
+      } catch {
+        // Retry with a smaller 7-day cache if storage quota (e.g. web localStorage 5MB) is full.
+        try {
+          const trimmed: ChartCache = Object.fromEntries(
+            Object.entries(charts).filter(
+              ([, entry]) => entry.syncedAt >= Date.now() - 7 * 86400000,
+            ),
+          );
+          await saveChartCache(authorization.accountId, trimmed);
+        } catch {
+          chartFailures++;
+        }
+      }
       if (!valid()) return;
 
       setHealthSyncStatus(authorization.accountId, {
