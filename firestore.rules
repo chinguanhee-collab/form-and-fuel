@@ -1,0 +1,107 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Path: users/{uid}/mobile/v1
+// Document ID: v1 (fixed singleton document per user; parent users/{uid}
+//              document is not required to exist so mobile-only accounts
+//              work independently of any established website data)
+// Fields:
+//   - schema: int (required, immutable, must equal 1) - backup schema version
+//   - revision: int (required, >= 1; must be 1 on create and
+//               resource.data.revision + 1 on update) - optimistic concurrency counter
+//   - snapshot: string (required, non-empty, <= 750000 UTF-8 bytes) - serialized AppState JSON
+//   - updatedAt: timestamp (required, must equal request.time) - server write timestamp
+//
+// Access Patterns:
+//   - Direct document get / transaction.get (read) and transaction.set (create/update)
+//     by the authenticated owner only.
+//   - Client-side deletes are denied to prevent accidental cloud backup erasure.
+//   - All other collections and documents are denied by default.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if user owns the resource (for user-owned documents)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Validate the users/{uid}/mobile/v1 backup document on both create and update
+    function isValidMobileSnapshot(data) {
+      let allowedFields = ['schema', 'revision', 'snapshot', 'updatedAt'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             data.schema is int &&
+             data.schema == 1 &&
+             data.revision is int &&
+             data.revision >= 1 &&
+             data.snapshot is string &&
+             data.snapshot.size() > 0 &&
+             data.snapshot.size() <= 750000 &&
+             data.snapshot.toUtf8().size() <= 750000 &&
+             data.updatedAt is timestamp &&
+             data.updatedAt == request.time;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{uid}/mobile/v1 {
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid) &&
+                       isValidMobileSnapshot(request.resource.data) &&
+                       request.resource.data.revision == 1;
+
+      allow update: if isOwner(uid) &&
+                       isValidMobileSnapshot(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['schema']) &&
+                       resource.data.revision is int &&
+                       request.resource.data.revision == resource.data.revision + 1;
+
+      // Disallow client deletion so accidental deletes cannot wipe cloud backups
+      allow delete: if false;
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

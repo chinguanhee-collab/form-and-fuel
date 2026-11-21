@@ -306,8 +306,10 @@ export function createCloudSync(options: CloudSyncOptions) {
   function stage(state: AppState): CloudResult {
     if (disposed) return result();
     if (!attempted) throw Error("Initialize cloud progress before saving.");
+    if (state === current) return result();
     const next = clone(state);
-    if (equal(current, next)) return result();
+    if (JSON.stringify(current) === JSON.stringify(next) || equal(current, next))
+      return result();
     current = next;
     mutations++;
     meta({ ...metadata, dirty: true });
