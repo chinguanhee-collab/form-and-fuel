@@ -13,7 +13,14 @@ export type WatchCategory =
   | "mind"
   | "other";
 
-export type RoutePoint = { lat: number; lng: number };
+export type RoutePoint = { lat: number; lng: number; time?: number };
+export type SleepWindow = { start: number; end: number };
+export type KilometerSplit = {
+  km: number;
+  seconds: number;
+  pace: string;
+  avgHr: number | null;
+};
 
 export function watchCategory(workout: WatchWorkout): WatchCategory {
   const name = (watchExerciseTypeName(workout.exerciseType) || workout.title)
@@ -222,4 +229,76 @@ export function projectRoutePoints(
     start: coords[0],
     end: coords[coords.length - 1],
   };
+}
+
+/** Great-circle distance in meters between two WGS84 coordinates. */
+export function haversineMeters(a: RoutePoint, b: RoutePoint): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLng = Math.sin(dLng / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Computes completed 1 km splits from timestamped GPS points and optional HR samples. */
+export function computeKilometerSplits(
+  points?: RoutePoint[],
+  samples?: HeartSample[],
+): KilometerSplit[] {
+  if (!points || points.length < 2) return [];
+  const timed = points.filter(
+    (p): p is RoutePoint & { time: number } =>
+      typeof p.time === "number" && Number.isFinite(p.time),
+  );
+  if (timed.length < 2) return [];
+  const splits: KilometerSplit[] = [];
+  let accumMeters = 0;
+  let splitStartTime = timed[0].time;
+  let kmIndex = 1;
+  for (let i = 1; i < timed.length; i++) {
+    const prev = timed[i - 1];
+    const curr = timed[i];
+    const segDist = haversineMeters(prev, curr);
+    const segTime = curr.time - prev.time;
+    if (segDist <= 0 || segTime <= 0) continue;
+    let remaining = segDist;
+    let cursorTime = prev.time;
+    while (accumMeters + remaining >= 1000) {
+      const needed = 1000 - accumMeters;
+      const frac = needed / remaining;
+      const crossTime = cursorTime + frac * (curr.time - cursorTime);
+      const seconds = Math.round((crossTime - splitStartTime) / 1000);
+      if (seconds > 0 && seconds <= 3600) {
+        const splitSamples = (samples ?? []).filter(
+          (s) => s.time >= splitStartTime && s.time <= crossTime,
+        );
+        const avgHr = splitSamples.length
+          ? Math.round(
+              splitSamples.reduce((sum, s) => sum + s.bpm, 0) /
+                splitSamples.length,
+            )
+          : null;
+        const min = Math.floor(seconds / 60);
+        const sec = String(seconds % 60).padStart(2, "0");
+        splits.push({
+          km: kmIndex,
+          seconds,
+          pace: `${min}:${sec} /km`,
+          avgHr,
+        });
+      }
+      kmIndex++;
+      splitStartTime = crossTime;
+      cursorTime = crossTime;
+      remaining -= needed;
+      accumMeters = 0;
+    }
+    accumMeters += remaining;
+  }
+  return splits;
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, StyleSheet, View } from "react-native";
+import { Animated, StyleSheet, Vibration, View } from "react-native";
 import { useReducedMotion } from "./motion";
 
 export function WorkoutRestCue({
@@ -16,6 +16,16 @@ export function WorkoutRestCue({
   const reduced = useReducedMotion(),
     [opacity] = useState(() => new Animated.Value(0));
   const started = useRef<string | null>(null);
+  const cued = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || !visible || cued.current === alertKey) return;
+    cued.current = alertKey;
+    try {
+      Vibration.vibrate([0, 120, 80, 180]);
+    } catch {
+      /* Ignore vibration errors on unsupported devices. */
+    }
+  }, [ready, visible, alertKey]);
   useEffect(() => {
     opacity.stopAnimation();
     opacity.setValue(ready ? 1 : 0);

@@ -4,7 +4,9 @@ import { decodeState, emptyState } from "../src/model";
 import { parseGoogleSessions } from "../src/google-health-sync";
 import { packCharts, unpackCharts } from "../src/chart-cache-core";
 import { workoutsForDay } from "../src/health-workouts";
+import { parseRoutePoints } from "../src/watch-route";
 import {
+  computeKilometerSplits,
   formatBurnRate,
   formatDistance,
   formatPace,
@@ -255,4 +257,51 @@ test("workoutsForDay aggregates Health Connect distance, steps, and elevation wi
   assert.equal(list[0].distanceMeters, 5150);
   assert.equal(list[0].steps, 4820);
   assert.equal(list[0].elevationGainMeters, 42);
+});
+
+test("parseRoutePoints and computeKilometerSplits calculate 1 km splits and avg HR", () => {
+  const t0 = Date.parse("2026-11-20T07:00:00Z");
+  // ~1.11 km per 0.01 deg latitude
+  const parsed = parseRoutePoints(
+    [
+      {
+        exerciseRoute: {
+          locations: [
+            { latitude: 1.300, longitude: 103.850, time: new Date(t0).toISOString() },
+            { latitude: 1.310, longitude: 103.850, time: new Date(t0 + 333_000).toISOString() },
+            { latitude: 1.320, longitude: 103.850, time: new Date(t0 + 666_000).toISOString() },
+          ],
+        },
+      },
+    ],
+    t0,
+    t0 + 700_000,
+  );
+  assert.equal(parsed.length, 3);
+  const splits = computeKilometerSplits(parsed, [
+    { time: t0 + 100_000, bpm: 150 },
+    { time: t0 + 200_000, bpm: 154 },
+    { time: t0 + 450_000, bpm: 162 },
+  ]);
+  assert.equal(splits.length, 2);
+  assert.equal(splits[0].km, 1);
+  assert.equal(splits[0].avgHr, 152);
+  assert.match(splits[0].pace, /^\d+:\d{2} \/km$/);
+
+  // Verify timed route + sleepWindow round-trip through packCharts/unpackCharts
+  const packed = packCharts({
+    "day-1": {
+      syncedAt: 9000,
+      samples: [{ time: t0, bpm: 58 }],
+      route: parsed,
+      sleepWindow: { start: t0 - 25200_000, end: t0 - 1800_000 },
+    },
+  });
+  const unpacked = unpackCharts(packed);
+  assert.equal(unpacked["day-1"]?.route?.length, 3);
+  assert.equal(unpacked["day-1"]?.route?.[1]?.time, t0 + 333_000);
+  assert.deepEqual(unpacked["day-1"]?.sleepWindow, {
+    start: t0 - 25200_000,
+    end: t0 - 1800_000,
+  });
 });

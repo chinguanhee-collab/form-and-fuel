@@ -27,6 +27,7 @@ import {
   WatchRestingHeartIcon,
 } from "./WatchActivityIcon";
 import {
+  computeKilometerSplits,
   formatBurnRate,
   formatDistance,
   formatPace,
@@ -38,12 +39,19 @@ import {
   sessionHeartChange,
   watchCategory,
   type RoutePoint,
+  type SleepWindow,
 } from "./watch-insights";
 
 const shortClock = (time: number | string) =>
   new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-export function HeartTimeline({ samples }: { samples: HeartSample[] }) {
+export function HeartTimeline({
+  samples,
+  sleepWindow,
+}: {
+  samples: HeartSample[];
+  sleepWindow?: SleepWindow;
+}) {
   const low = samples.reduce((n, p) => Math.min(n, p.bpm), 300),
     high = samples.reduce((n, p) => Math.max(n, p.bpm), 1);
   const bottom = Math.floor((low - 5) / 10) * 10,
@@ -105,12 +113,44 @@ export function HeartTimeline({ samples }: { samples: HeartSample[] }) {
           Low {low} · Avg {average} · Peak {high} bpm
         </T>
       </Row>
+      {sleepWindow && (
+        <Row style={{ justifyContent: "flex-start", gap: 6 }}>
+          <View
+            style={{
+              width: 10,
+              height: 10,
+              borderRadius: 3,
+              backgroundColor: metricPalette.sleep,
+              opacity: 0.45,
+            }}
+          />
+          <T kind="small" style={{ color: C.muted }}>
+            Sleep {shortClock(sleepWindow.start)}–{shortClock(sleepWindow.end)}
+          </T>
+        </Row>
+      )}
       <Svg
         width="100%"
         height={240}
         viewBox="0 0 480 210"
         accessibilityLabel={`Heart-rate range bars; recorded range ${low} to ${high} beats per minute`}
       >
+        {sleepWindow &&
+          (() => {
+            const sx = Math.max(36, Math.min(468, x(sleepWindow.start)));
+            const ex = Math.max(36, Math.min(468, x(sleepWindow.end)));
+            return ex > sx ? (
+              <Rect
+                x={sx}
+                y={20}
+                width={ex - sx}
+                height={135}
+                rx={6}
+                fill={metricPalette.sleep}
+                opacity={0.14}
+              />
+            ) : null;
+          })()}
         {[bottom, (top + bottom) / 2, top].map((value) => {
           const y = 155 - ((value - bottom) / (top - bottom)) * 135;
           return (
@@ -400,6 +440,13 @@ export function WatchDetail({
     : null;
   const hrRecovery = heartRateRecovery(samples);
   const hrChange = sessionHeartChange(samples);
+  const splits =
+    category === "run" || category === "walk" || category === "cycle"
+      ? computeKilometerSplits(routePoints, samples)
+      : [];
+  const fastestSplit = splits.length
+    ? splits.reduce((min, s) => Math.min(min, s.seconds), Infinity)
+    : null;
 
   const stats: { label: string; value: string; sub?: string; dot: string }[] =
     [];
@@ -701,6 +748,52 @@ export function WatchDetail({
               </T>
             </View>
           )}
+          {splits.length > 0 && (
+            <View
+              style={{
+                backgroundColor: "#141414",
+                borderWidth: 1,
+                borderColor: "#2a2a2a",
+                borderRadius: 20,
+                padding: 14,
+                gap: 10,
+              }}
+            >
+              <T kind="small" style={{ color: C.muted }}>
+                1 km splits
+              </T>
+              {splits.map((split) => (
+                <Row
+                  key={split.km}
+                  style={{
+                    paddingVertical: 4,
+                    borderTopWidth: split.km === 1 ? 0 : 1,
+                    borderTopColor: "#242424",
+                  }}
+                >
+                  <T kind="small" style={{ color: C.muted, width: 44 }}>
+                    km {split.km}
+                  </T>
+                  <T
+                    style={{
+                      flex: 1,
+                      color:
+                        fastestSplit != null && split.seconds === fastestSplit
+                          ? metricPalette.training
+                          : C.ink,
+                    }}
+                  >
+                    {split.pace}
+                  </T>
+                  {split.avgHr != null && (
+                    <T kind="small" style={{ color: C.muted }}>
+                      {split.avgHr} bpm
+                    </T>
+                  )}
+                </Row>
+              ))}
+            </View>
+          )}
         </>
       ) : (
         <View
@@ -752,6 +845,7 @@ export function WatchDetail({
         <HeartTimeline
           key={samples[0].time + ":" + samples.length}
           samples={samples}
+          sleepWindow={!workout ? cached?.sleepWindow : undefined}
         />
       )}
     </Sheet>
