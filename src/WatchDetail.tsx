@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import Svg, {
   Circle,
   Line,
@@ -21,6 +21,7 @@ import { heartBands, bandColors, bandNames } from "./heart-bands";
 import { healthSourceName } from "./health-core";
 import { metricPalette } from "./metric-palette";
 import { Button, C, ErrorText, Field, Row, Sheet, T } from "./ui";
+import { ChevronRight } from "./icons";
 import { font } from "./typography";
 import {
   WatchActivityIcon,
@@ -387,12 +388,14 @@ export function WatchDetail({
   workout,
   resting,
   route,
+  onOpenSession,
   onClose,
 }: {
   date: string;
   workout?: WatchWorkout;
   resting?: number;
   route?: RoutePoint[];
+  onOpenSession?: (sessionId: string, sessionDate: string) => void;
   onClose: () => void;
 }) {
   const { user } = useAccount();
@@ -728,25 +731,39 @@ export function WatchDetail({
             ))}
           </View>
           {matchedSession && (
-            <View
-              style={{
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${matchedSession.name}`}
+              disabled={!onOpenSession}
+              onPress={() => {
+                onClose();
+                onOpenSession?.(matchedSession.id, matchedSession.date);
+              }}
+              style={({ pressed }) => ({
                 backgroundColor: "#161616",
                 borderWidth: 1,
-                borderColor: "#2d2d2d",
+                borderColor: "#3a2a2c",
                 borderRadius: 16,
                 padding: 14,
-                gap: 4,
-              }}
+                opacity: pressed ? 0.78 : 1,
+              })}
             >
-              <T kind="small" style={{ color: metricPalette.training }}>
-                Matched Form &amp; Fuel log
-              </T>
-              <T>
-                {matchedSession.name} ·{" "}
-                {matchedSession.sets.filter((s) => s.complete).length} sets
-                logged
-              </T>
-            </View>
+              <Row>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <T kind="small" style={{ color: metricPalette.training }}>
+                    Matched Form &amp; Fuel log
+                  </T>
+                  <T>
+                    {matchedSession.name} ·{" "}
+                    {matchedSession.sets.filter((s) => s.complete).length} sets
+                    logged
+                  </T>
+                </View>
+                {onOpenSession && (
+                  <ChevronRight size={18} color={metricPalette.training} />
+                )}
+              </Row>
+            </Pressable>
           )}
           {splits.length > 0 && (
             <View

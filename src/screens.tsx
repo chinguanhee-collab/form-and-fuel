@@ -16,7 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
-} from "lucide-react-native";
+} from "./icons";
 import { useStore } from "./store";
 import {
   activeSession,
@@ -89,10 +89,30 @@ function routineSession(
     ),
   };
 }
+function quickWorkoutSession(date: string): Session {
+  return {
+    id: uid(),
+    routineId: "",
+    name: "Quick workout",
+    date,
+    startedAt: Date.now(),
+    completedAt: null,
+    sets: [],
+  };
+}
 export function Today({ date, setDate, open, go }: ScreenProps) {
-  const { state } = useStore();
+  const { state, dispatch } = useStore();
   const { active, pending, completed, status } = dailyTraining(state, date);
   const { start, chooser } = useWorkoutStart(date, open);
+  function startQuickWorkout() {
+    if (active) {
+      open({ kind: "session", date: active.date, id: active.id });
+      return;
+    }
+    const session = quickWorkoutSession(date);
+    dispatch({ type: "session", session });
+    open({ kind: "session", date, id: session.id });
+  }
   const latestCompleted = completed.reduce<(typeof completed)[number] | null>(
     (latest, session) =>
       !latest || (session.completedAt ?? 0) > (latest.completedAt ?? 0)
@@ -219,10 +239,24 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
               </T>
             )}
             {status === "empty" && (
+              <View style={styles.wrap}>
+                <Button
+                  compact
+                  label="Quick workout"
+                  onPress={startQuickWorkout}
+                />
+                <Button
+                  compact
+                  label="Build my own"
+                  onPress={() => open({ kind: "routine", date })}
+                />
+              </View>
+            )}
+            {status === "rest" && (
               <Button
                 compact
-                label="Build my own"
-                onPress={() => open({ kind: "routine", date })}
+                label="Quick workout"
+                onPress={startQuickWorkout}
               />
             )}
           </Section>
@@ -381,10 +415,19 @@ function useWorkoutStart(date: string, open: ScreenProps["open"]) {
   };
 }
 export function Training({ date, setDate, open, go }: ScreenProps) {
-  const { state } = useStore(),
+  const { state, dispatch } = useStore(),
     wide = useWindowDimensions().width >= 1000,
     active = activeSession(state);
   const { start, chooser, changeExercises } = useWorkoutStart(date, open);
+  function startQuickWorkout() {
+    if (active) {
+      open({ kind: "session", date: active.date, id: active.id });
+      return;
+    }
+    const session = quickWorkoutSession(date);
+    dispatch({ type: "session", session });
+    open({ kind: "session", date, id: session.id });
+  }
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const hasHistory = state.sessions.some(
     (session) => session.completedAt != null,
@@ -433,11 +476,20 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
       <Section
         title="My workouts"
         action={
-          <Button
-            compact
-            label="Build a routine"
-            onPress={() => open({ kind: "routine", date })}
-          />
+          <Row style={{ gap: 8 }}>
+            {!active && (
+              <Button
+                compact
+                label="Quick workout"
+                onPress={startQuickWorkout}
+              />
+            )}
+            <Button
+              compact
+              label="Build a routine"
+              onPress={() => open({ kind: "routine", date })}
+            />
+          </Row>
         }
       >
         {!state.routines.length ? (

@@ -12,7 +12,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import * as DocumentPicker from "expo-document-picker";
-import { Check, Star } from "lucide-react-native";
+import { Check, Star } from "./icons";
 import { useStore } from "./store";
 import {
   ageAt,
@@ -537,6 +537,7 @@ function MealForm({
         maxLength={10}
       />
       <Button
+        selected={saveDish}
         label={saveDish ? "Save to my dishes: on" : "Also save to my dishes"}
         onPress={() => setSaveDish((v) => !v)}
       />

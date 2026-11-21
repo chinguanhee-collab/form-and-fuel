@@ -76,11 +76,11 @@ export function CompactDatePill({
           accessibilityLabel="Previous day"
           onPress={() => setDate(shiftDate(date, -1))}
           style={{
-            minWidth: 32,
-            minHeight: 32,
+            minWidth: 44,
+            minHeight: 44,
             alignItems: "center",
             justifyContent: "center",
-            borderRadius: 16,
+            borderRadius: 22,
           }}
         >
           <T kind="small" style={{ color: C.muted }}>
@@ -95,11 +95,11 @@ export function CompactDatePill({
           accessibilityLabel="Next day"
           onPress={() => setDate(shiftDate(date, 1))}
           style={{
-            minWidth: 32,
-            minHeight: 32,
+            minWidth: 44,
+            minHeight: 44,
             alignItems: "center",
             justifyContent: "center",
-            borderRadius: 16,
+            borderRadius: 22,
           }}
         >
           <T kind="small" style={{ color: C.muted }}>

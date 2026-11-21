@@ -11,7 +11,7 @@ import {
   Snowflake,
   Volleyball,
   Zap,
-} from "lucide-react-native";
+} from "./icons";
 import Svg, { Circle, Ellipse, G, Line, Path, Rect } from "react-native-svg";
 import { watchExerciseTypeName, type WatchWorkout } from "./health-workouts";
 import { metricPalette } from "./metric-palette";

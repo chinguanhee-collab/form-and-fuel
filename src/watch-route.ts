@@ -118,7 +118,10 @@ export async function readWorkoutRoute(
     } while (pageToken);
   } catch (error) {
     // Route access is optional; permission/unsupported errors must not fail HR sync.
-    if (error instanceof GoogleHealthError && error.code === "account")
+    if (
+      error instanceof GoogleHealthError &&
+      (error.code === "account" || error.code === "expired")
+    )
       throw error;
     return [];
   }

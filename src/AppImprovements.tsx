@@ -1,6 +1,6 @@
 import React, { useState, useRef } from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
-import { ChevronLeft, ChevronRight } from "lucide-react-native";
+import { ChevronLeft, ChevronRight } from "./icons";
 import { metricPalette } from "./metric-palette";
 import { DailyValueChart } from "./DailyValueChart";
 import { useStore } from "./store";

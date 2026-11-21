@@ -1,4 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { router, usePathname } from "expo-router";
 import {
   BackHandler,
@@ -23,7 +29,7 @@ import {
   LayoutGrid,
   UserRound,
   Utensils,
-} from "lucide-react-native";
+} from "./icons";
 import { StoreProvider, useStore } from "./store";
 import { activeSession, localDate, Tab } from "./model";
 import { Button, C, Row, T } from "./ui";
@@ -100,6 +106,10 @@ export function AppRoot({ children }: { children: React.ReactNode }) {
     Inter_500Medium,
     Inter_600SemiBold,
   });
+  const previewValue = useMemo(
+    () => ({ date, setDate, editor, setEditor }),
+    [date, editor],
+  );
   if (!fonts && !fontError)
     return (
       <View
@@ -119,7 +129,7 @@ export function AppRoot({ children }: { children: React.ReactNode }) {
       <AccountProvider>
         <AccountWorkspace>
           <StatusBar style="light" />
-          <PreviewContext.Provider value={{ date, setDate, editor, setEditor }}>
+          <PreviewContext.Provider value={previewValue}>
             {children}
           </PreviewContext.Provider>
         </AccountWorkspace>
@@ -225,7 +235,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             }}
           >
             <Brand />
-            <View style={{ gap: 8 }}>
+            <View accessibilityRole="tablist" style={{ gap: 8 }}>
               {Platform.OS === "web" && <WebNavHighlight tab={tab} desktop />}
               {tabs.map((t) => (
                 <NavItem
@@ -266,7 +276,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 ? { dataSet: { motionControl: "row" } }
                 : {})}
               accessibilityRole="button"
-              accessibilityLabel="Open your profile"
+              accessibilityLabel={`Open your profile${saveStatus === "error" || cloudStatus === "conflict" ? " — sync needs attention" : saveStatus === "saving" || (user && cloudStatus === "saving") ? " — syncing" : ""}`}
               onPress={() => setEditor({ kind: "profile", date })}
               style={({ pressed }) => ({
                 flexDirection: "row",

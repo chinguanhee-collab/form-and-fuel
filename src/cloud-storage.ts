@@ -53,17 +53,25 @@ export async function writeMobileCloud(
   const snapshot = JSON.stringify(state);
   if (new TextEncoder().encode(snapshot).length > CLOUD_SNAPSHOT_LIMIT_BYTES)
     throw Error("CLOUD_COPY_TOO_LARGE");
-  return runTransaction(db, async (transaction) => {
-    const ref = reference(uid);
-    const current = await transaction.get(ref);
-    const revision = current.exists() ? current.data().revision : 0;
-    if (revision !== expectedRevision) throw new CloudRevisionConflictError();
-    transaction.set(ref, {
-      schema: 1,
-      revision: revision + 1,
-      snapshot,
-      updatedAt: serverTimestamp(),
-    });
-    return revision + 1;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    runTransaction(db, async (transaction) => {
+      const ref = reference(uid);
+      const current = await transaction.get(ref);
+      const revision = current.exists() ? current.data().revision : 0;
+      if (revision !== expectedRevision) throw new CloudRevisionConflictError();
+      transaction.set(ref, {
+        schema: 1,
+        revision: revision + 1,
+        snapshot,
+        updatedAt: serverTimestamp(),
+      });
+      return revision + 1;
+    }),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(Error("CLOUD_WRITE_TIMEOUT")), 20000);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
   });
 }
