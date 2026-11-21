@@ -38,6 +38,12 @@ export async function readMobileCloud(uid: string) {
     state: decodeState(data.snapshot),
   };
 }
+export const CLOUD_SNAPSHOT_LIMIT_BYTES = 750000;
+
+export function snapshotByteSize(state: AppState): number {
+  return new TextEncoder().encode(JSON.stringify(state)).length;
+}
+
 export async function writeMobileCloud(
   uid: string,
   expectedRevision: number,
@@ -45,7 +51,7 @@ export async function writeMobileCloud(
 ) {
   if (state.sample) throw Error("SAMPLE_DATA_NOT_SYNCED");
   const snapshot = JSON.stringify(state);
-  if (new TextEncoder().encode(snapshot).length > 750000)
+  if (new TextEncoder().encode(snapshot).length > CLOUD_SNAPSHOT_LIMIT_BYTES)
     throw Error("CLOUD_COPY_TOO_LARGE");
   return runTransaction(db, async (transaction) => {
     const ref = reference(uid);

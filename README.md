@@ -1,8 +1,8 @@
-Latest Android update: [Form & Fuel 0.2.1](https://expo.dev/artifacts/eas/b4iPiI1QiHXxoK11gzKqzanK3h6jK3zmXSia1U_9HQU.apk). Install over the existing app. See UPDATE-0.2.1.md for Health Connect setup.
+Live web app (PWA): [form-and-fuel-mobile.web.app](https://form-and-fuel-mobile.web.app) · Current version: `0.2.4` · Historical release notes live in `docs/history/`.
 
-# Form & Fuel — Android app foundation
+# Form & Fuel — Mobile & Web App
 
-A separate Expo / React Native implementation for Android testing. Version 0.1.1 adds Google sign-in with Firebase and account-scoped mobile progress. App and website records remain separate; existing website records are preserved.
+An Expo / React Native + PWA implementation for Android and Chrome/Safari. Includes Google sign-in with Firebase, account-scoped cloud sync (`firestore.rules` tracked in repo), illustrated muscle guides, activity-aware watch analytics (Google Health & Android Health Connect), and automated GitHub Actions CI. App and website records remain separate.
 
 ## What works now
 

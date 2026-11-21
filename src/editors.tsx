@@ -61,6 +61,10 @@ import {
   T,
 } from "./ui";
 import { previousExercise, previousSetPatches } from "./progress-core";
+import {
+  CLOUD_SNAPSHOT_LIMIT_BYTES,
+  snapshotByteSize,
+} from "./cloud-storage";
 import { metricPalette } from "./metric-palette";
 import { cleanRoutineChoices } from "./routine-alternatives";
 import { MotionSketch } from "./MotionSketch";
@@ -1192,6 +1196,44 @@ function ProfileForm({
         {section === "backup" && (
           <>
             <T kind="heading">Backup & data</T>
+            {(() => {
+              const bytes = snapshotByteSize(state);
+              const kb = (bytes / 1024).toFixed(1);
+              const maxKb = Math.round(CLOUD_SNAPSHOT_LIMIT_BYTES / 1024);
+              const pct = Math.min(
+                100,
+                Math.round((bytes / CLOUD_SNAPSHOT_LIMIT_BYTES) * 100),
+              );
+              return (
+                <View style={{ gap: 6 }}>
+                  <Row>
+                    <T kind="small" style={{ color: C.muted }}>
+                      Cloud backup size
+                    </T>
+                    <T kind="small" style={{ color: pct >= 85 ? C.error : C.muted }}>
+                      {kb} / {maxKb} KB ({pct}%)
+                    </T>
+                  </Row>
+                  <View
+                    style={{
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: "#262626",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <View
+                      style={{
+                        height: 6,
+                        width: `${pct}%`,
+                        backgroundColor:
+                          pct >= 85 ? C.error : metricPalette.weight,
+                      }}
+                    />
+                  </View>
+                </View>
+              );
+            })()}
             <Button
               label={
                 backingUp
