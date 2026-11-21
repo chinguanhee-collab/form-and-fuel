@@ -91,7 +91,7 @@ class HealthPermissionsActivity : Activity() {
       })
     }
     paragraph("Health Connect & your privacy", 25f)
-    paragraph("Form & Fuel reads sleep, calories, resting heart rate, workout sessions and workout heart-rate samples with your permission.")
+    paragraph("Form & Fuel reads sleep, calories, resting heart rate, workout sessions, distance, steps, elevation, workout heart-rate samples and optional outdoor workout routes with your permission.")
     paragraph("You choose a source app. Daily summaries and source details are stored in your current Form & Fuel workspace. If you sign in, these summaries also save to your app account in Firebase.")
     paragraph("Sync runs when the app is open. Manual recovery entries take priority. Sleep is recorded on the day you wake up.")
     paragraph("To stop syncing, open Profile > Connected services > Stop sync. To revoke access, use Health Connect permissions in Android settings.")

@@ -51,6 +51,7 @@ export async function googleSignOut() {
   try {
     const { GoogleOneTapSignIn } =
       await import("react-native-nitro-google-signin");
+    if (clientId) GoogleOneTapSignIn.configure({ webClientId: clientId });
     await GoogleOneTapSignIn.signOut();
   } catch {
     /* Firebase session is already signed out. */

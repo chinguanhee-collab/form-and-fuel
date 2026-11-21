@@ -227,6 +227,32 @@ export function createWorkspace(options: Options) {
     }
     return queue.flush();
   }
+  async function flushCloud(timeoutMs = 5000) {
+    if (!loaded) return false;
+    const localOk = await queue.flush();
+    if (!localOk) return false;
+    if (!sync) return true;
+    if (cloudTimer) {
+      clearTimeout(cloudTimer);
+      cloudTimer = null;
+    }
+    const atVersion = version;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        sync.save(snapshot.state),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), timeoutMs);
+        }),
+      ]);
+      if (result) apply(result, atVersion);
+    } catch {
+      /* Local copy is already persisted; cloud will retry on reconnect. */
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    return true;
+  }
   async function retryCloud() {
     if (!sync || !loaded) return;
     if (cloudTimer) {
@@ -281,6 +307,7 @@ export function createWorkspace(options: Options) {
     start,
     dispatch,
     flush,
+    flushCloud,
     retryCloud,
     resolveCloud,
     importGuest,

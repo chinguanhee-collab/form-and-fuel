@@ -13,7 +13,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { X, ChevronLeft, ChevronRight } from "lucide-react-native";
+import { X, ChevronLeft, ChevronRight } from "./icons";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { shiftDate, validDate } from "./model";
 import { metricPalette } from "./metric-palette";
@@ -56,7 +56,7 @@ export const C = {
   raised: "#292929",
   ink: "#f5f5f3",
   muted: "#b4b4b4",
-  faint: "#999999",
+  faint: "#a6a6a6",
   line: "#343434",
   accent: "#f2777e",
   error: "#ff9ba1",
@@ -210,7 +210,11 @@ export function Section({
   return (
     <View style={{ gap: 16 }}>
       <Row style={{ flexWrap: "wrap" }}>
-        <T kind="heading" style={{ flexGrow: 1, flexShrink: 1 }}>
+        <T
+          accessibilityRole="header"
+          kind="heading"
+          style={{ flexGrow: 1, flexShrink: 1 }}
+        >
           {title}
         </T>
         {action}
@@ -334,6 +338,25 @@ export function Sheet({
     if (closing !== undefined || Platform.OS !== "web") onClose();
     else setLocalClosing(true);
   };
+  const closeRef = useRef(requestClose);
+  useEffect(() => {
+    closeRef.current = requestClose;
+  });
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previouslyFocused?.focus?.();
+    };
+  }, []);
   const [entrance] = useState(() => new Animated.Value(reduced ? 1 : 0));
   useEffect(() => {
     if (Platform.OS === "web") return;
@@ -371,7 +394,14 @@ export function Sheet({
               ref={surface}
               testID="app-sheet"
               pointerEvents={isClosing ? "none" : "auto"}
-              {...(Platform.OS === "web" ? { inert: isClosing } : {})}
+              {...(Platform.OS === "web"
+                ? {
+                    role: "dialog",
+                    "aria-modal": true,
+                    "aria-label": title,
+                    inert: isClosing,
+                  }
+                : {})}
               style={[
                 styles.sheet,
                 { maxWidth: wide ? 880 : 600 },

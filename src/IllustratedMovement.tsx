@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AppState, Image, Platform, View } from "react-native";
 import { useEvent } from "expo";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { Pause, Play } from "lucide-react-native";
+import { Pause, Play } from "./icons";
 import { Button, C, Row, T } from "./ui";
 import { useReducedMotion } from "./motion";
 import { useStore } from "./store";

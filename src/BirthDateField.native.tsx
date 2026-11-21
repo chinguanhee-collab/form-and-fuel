@@ -3,7 +3,7 @@ import { Keyboard, Platform, Pressable, View } from "react-native";
 import DateTimePicker, {
   DateTimePickerAndroid,
 } from "@react-native-community/datetimepicker";
-import { CalendarDays } from "lucide-react-native";
+import { CalendarDays } from "./icons";
 import {
   birthDateRange,
   birthDateSelection,

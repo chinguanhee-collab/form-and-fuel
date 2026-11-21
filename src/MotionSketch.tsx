@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform, View } from "react-native";
 import Svg, { Line } from "react-native-svg";
-import { Pause, Play } from "lucide-react-native";
+import { Pause, Play } from "./icons";
 import { Button, C, Row, T } from "./ui";
 import { useReducedMotion } from "./motion";
 import { anatomyRig, trainingFocus } from "./anatomy-rig";

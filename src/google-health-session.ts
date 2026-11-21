@@ -4,9 +4,16 @@ import {
   usableAuthorization,
   type StoredAuthorization,
 } from "./google-health-session-core";
-const key = "form-fuel-google-health-session";
+
+const legacyKey = "form-fuel-google-health-session";
+// Keep OAuth bearer tokens strictly in closure memory (never sessionStorage/localStorage).
 let memory: StoredAuthorization | null = null;
 const listeners = new Set<() => void>();
+
+try {
+  sessionStorage.removeItem(legacyKey);
+} catch {}
+
 export function subscribeHealthAccess(listener: () => void) {
   listeners.add(listener);
   return () => {
@@ -16,7 +23,7 @@ export function subscribeHealthAccess(listener: () => void) {
 export function forgetHealthAccess() {
   memory = null;
   try {
-    sessionStorage.removeItem(key);
+    sessionStorage.removeItem(legacyKey);
   } catch {}
   listeners.forEach((fn) => fn());
 }
@@ -27,14 +34,14 @@ export function cachedHealthAccess() {
       (p) => p.providerId === "google.com",
     )?.uid;
   if (!user || !googleId) return null;
-  let entry: unknown = memory;
-  if (!entry)
-    try {
-      entry = JSON.parse(sessionStorage.getItem(key) || "null");
-    } catch {}
-  if (!usableAuthorization(entry, user.uid, googleId)) return null;
-  memory = entry;
-  return entry;
+  if (!usableAuthorization(memory, user.uid, googleId)) {
+    if (memory) {
+      memory = null;
+      listeners.forEach((fn) => fn());
+    }
+    return null;
+  }
+  return memory;
 }
 export function rememberHealthAccess(authorization: {
   token: string;
@@ -42,18 +49,10 @@ export function rememberHealthAccess(authorization: {
   googleUserId: string;
 }) {
   memory = { ...authorization, expiresAt: Date.now() + 50 * 60000 };
-  try {
-    sessionStorage.setItem(key, JSON.stringify(memory));
-  } catch {}
   listeners.forEach((fn) => fn());
 }
 // Clear credentials on sign-out or account switching. Never write them to fitness records/backups.
 if (!previewOnly)
   onAuthStateChanged(auth, (user) => {
-    let entry: StoredAuthorization | null = memory;
-    if (!entry)
-      try {
-        entry = JSON.parse(sessionStorage.getItem(key) || "null");
-      } catch {}
-    if (entry && entry.accountId !== user?.uid) forgetHealthAccess();
+    if (memory && memory.accountId !== user?.uid) forgetHealthAccess();
   });

@@ -1,0 +1,25 @@
+// Deep subpath imports keep Metro from bundling all ~2,000 lucide-react-native icons.
+export { default as Activity } from "lucide-react-native/icons/activity";
+export { default as ArrowUpRight } from "lucide-react-native/icons/arrow-up-right";
+export { default as Bike } from "lucide-react-native/icons/bike";
+export { default as CalendarDays } from "lucide-react-native/icons/calendar-days";
+export { default as Check } from "lucide-react-native/icons/check";
+export { default as ChevronLeft } from "lucide-react-native/icons/chevron-left";
+export { default as ChevronRight } from "lucide-react-native/icons/chevron-right";
+export { default as Dumbbell } from "lucide-react-native/icons/dumbbell";
+export { default as Flame } from "lucide-react-native/icons/flame";
+export { default as Goal } from "lucide-react-native/icons/goal";
+export { default as HeartPulse } from "lucide-react-native/icons/heart-pulse";
+export { default as Kayak } from "lucide-react-native/icons/kayak";
+export { default as LayoutGrid } from "lucide-react-native/icons/layout-grid";
+export { default as Mountain } from "lucide-react-native/icons/mountain";
+export { default as Pause } from "lucide-react-native/icons/pause";
+export { default as Play } from "lucide-react-native/icons/play";
+export { default as Plus } from "lucide-react-native/icons/plus";
+export { default as Snowflake } from "lucide-react-native/icons/snowflake";
+export { default as Star } from "lucide-react-native/icons/star";
+export { default as UserRound } from "lucide-react-native/icons/user-round";
+export { default as Utensils } from "lucide-react-native/icons/utensils";
+export { default as Volleyball } from "lucide-react-native/icons/volleyball";
+export { default as X } from "lucide-react-native/icons/x";
+export { default as Zap } from "lucide-react-native/icons/zap";

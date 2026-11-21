@@ -1,6 +1,6 @@
 import React from "react";
 import { Pressable, View } from "react-native";
-import { ArrowUpRight } from "lucide-react-native";
+import { ArrowUpRight } from "./icons";
 import Svg, { Circle } from "react-native-svg";
 import { Session } from "./model";
 import { trainingInsights } from "./training-insights";

@@ -51,7 +51,6 @@ function DayTarget({
           }
         },
         style: {
-          outline: "none",
           cursor: "pointer",
           WebkitTapHighlightColor: "transparent",
         },

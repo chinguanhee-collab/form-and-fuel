@@ -17,6 +17,7 @@ type Store = WorkspaceSnapshot & {
   retry: () => void;
   storageKey: string;
   flush: () => Promise<boolean>;
+  flushCloud: () => Promise<boolean>;
   retryCloud: () => Promise<void>;
   resolveCloud: (choice: "local" | "remote") => Promise<void>;
   importGuest: () => Promise<void>;
@@ -83,6 +84,7 @@ export function StoreProvider({
       retry: workspace.retry,
       storageKey,
       flush: workspace.flush,
+      flushCloud: workspace.flushCloud,
       retryCloud: workspace.retryCloud,
       resolveCloud: workspace.resolveCloud,
       importGuest: workspace.importGuest,

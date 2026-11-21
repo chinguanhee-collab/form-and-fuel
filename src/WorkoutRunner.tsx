@@ -307,7 +307,13 @@ function ActiveSet({
             keyboardType="decimal-pad"
             onChangeText={(v) => edit(v, amount)}
           />
-          <Row style={{ justifyContent: "flex-start" }}>
+          <Row style={{ justifyContent: "flex-start", flexWrap: "wrap", gap: 6 }}>
+            <Button
+              compact
+              label="−2.5"
+              accessibilityLabel="Decrease weight by 2.5 kg"
+              onPress={() => edit(step(weight, -2.5, 0), amount)}
+            />
             <Button
               compact
               label="−"
@@ -319,6 +325,12 @@ function ActiveSet({
               label="+"
               accessibilityLabel="Increase weight by 0.5 kg"
               onPress={() => edit(step(weight, 0.5, 0), amount)}
+            />
+            <Button
+              compact
+              label="+2.5"
+              accessibilityLabel="Increase weight by 2.5 kg"
+              onPress={() => edit(step(weight, 2.5, 0), amount)}
             />
           </Row>
         </View>

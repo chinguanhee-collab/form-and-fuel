@@ -42,7 +42,7 @@ export function createSaveQueue(
   }
   return {
     save(value: string) {
-      if (latest?.value === value) return;
+      if (latest?.value === value && persisted === latest.revision) return;
       latest = { revision: ++revision, value };
       pending = latest;
       status("saving");

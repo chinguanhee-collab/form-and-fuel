@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronRight } from "./icons";
 import { C, Row, T } from "./ui";
 
 export function ProfileSectionRow({

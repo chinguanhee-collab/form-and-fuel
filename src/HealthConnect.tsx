@@ -8,7 +8,7 @@ import React, {
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState as NativeAppState, View, Pressable } from "react-native";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronRight } from "./icons";
 import { healthAdapter, healthSupported } from "./health-api";
 import { healthDates, healthSourceName } from "./health-core";
 import {
@@ -25,6 +25,7 @@ import {
   WatchRestingHeartIcon,
 } from "./WatchActivityIcon";
 import { WatchDetail } from "./WatchDetail";
+import { useAppNavigation } from "./AppShell";
 import type { WatchWorkout } from "./health-workouts";
 import { formatDistance, watchCategory } from "./watch-insights";
 import { GoogleHealthPanel } from "./GoogleHealthPanel";
@@ -550,6 +551,7 @@ export function WatchSummary({ date }: { date: string }) {
 }
 function WatchSummaryContent({ date }: { date: string }) {
   const [detail, setDetail] = useState<WatchWorkout | "heart" | null>(null);
+  const { open } = useAppNavigation();
   const healthConnect = useStoreSelector((s) => s.state.healthConnect);
   const googleHealth = useStoreSelector((s) => s.state.googleHealth);
   const day = {
@@ -571,6 +573,9 @@ function WatchSummaryContent({ date }: { date: string }) {
           date={date}
           workout={detail === "heart" ? undefined : detail}
           resting={resting?.value}
+          onOpenSession={(id, sessionDate) =>
+            open({ kind: "session", date: sessionDate, id })
+          }
           onClose={() => setDetail(null)}
         />
       )}
@@ -630,6 +635,8 @@ function WatchSummaryContent({ date }: { date: string }) {
                 borderTopWidth: 1,
                 borderTopColor: C.line,
                 paddingTop: 14,
+                minHeight: 48,
+                justifyContent: "center",
                 opacity: pressed ? 0.75 : 1,
               })}
             >

@@ -10,6 +10,8 @@ import {
 } from "./account-auth";
 import { Button, C, Panel, Row, T } from "./ui";
 import { useStore } from "./store";
+import { clearChartCache } from "./heart-chart-cache";
+import { forgetHealthAccess } from "./google-health-session";
 import { emptyState } from "./model";
 import { font } from "./typography";
 
@@ -111,7 +113,7 @@ export function AccountPanel({
     cloudStatus,
     cloudMessage,
     hasConflict,
-    flush,
+    flushCloud,
     retryCloud,
     resolveCloud,
     importGuest,
@@ -134,10 +136,19 @@ export function AccountPanel({
     }
   }
   async function leaveAccount() {
-    if (!(await flush()))
+    if (!(await flushCloud()))
       throw Error(
         "Save on this device failed. Retry or export a backup before signing out.",
       );
+    const uid = user?.uid;
+    forgetHealthAccess();
+    if (uid) {
+      try {
+        await clearChartCache(uid);
+      } catch {
+        /* Best-effort local chart cleanup on sign-out. */
+      }
+    }
     await signOut();
   }
   const isEmpty = JSON.stringify(state) === JSON.stringify(emptyState());
