@@ -40,6 +40,9 @@ export function createHealthAdapter(client: HealthClient): HealthAdapter {
     restingHeartRate: { accessType: "read", recordType: "RestingHeartRate" },
     workouts: { accessType: "read", recordType: "ExerciseSession" },
     heartRate: { accessType: "read", recordType: "HeartRate" },
+    distance: { accessType: "read", recordType: "Distance" },
+    steps: { accessType: "read", recordType: "Steps" },
+    elevation: { accessType: "read", recordType: "ElevationGained" },
     sleep: { accessType: "read", recordType: "SleepSession" },
     totalCalories: { accessType: "read", recordType: "TotalCaloriesBurned" },
     activeCalories: { accessType: "read", recordType: "ActiveCaloriesBurned" },
@@ -191,6 +194,18 @@ export function createHealthAdapter(client: HealthClient): HealthAdapter {
         granted.includes("workouts") && granted.includes("heartRate")
           ? await readAll("HeartRate", heartRange, source)
           : [];
+      const distances =
+        granted.includes("workouts") && granted.includes("distance")
+          ? await readAll("Distance", heartRange, source)
+          : [];
+      const steps =
+        granted.includes("workouts") && granted.includes("steps")
+          ? await readAll("Steps", heartRange, source)
+          : [];
+      const elevations =
+        granted.includes("workouts") && granted.includes("elevation")
+          ? await readAll("ElevationGained", heartRange, source)
+          : [];
       const days: Record<string, HealthDay> = {};
       for (const date of ordered) {
         const day: HealthDay = {};
@@ -209,6 +224,7 @@ export function createHealthAdapter(client: HealthClient): HealthAdapter {
             date,
             source,
             syncedAt,
+            { distances, steps, elevations },
           );
         if (granted.includes("sleep"))
           day.sleep = sleepForDay(sleep, date, source, syncedAt, timeZone);

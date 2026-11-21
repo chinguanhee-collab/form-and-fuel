@@ -191,7 +191,16 @@ function RestStage({
           </T>
         </View>
         {current && (
-          <View style={{ gap: 4 }}>
+          <View
+            style={{
+              gap: 4,
+              backgroundColor: "#141414",
+              borderRadius: 16,
+              padding: 14,
+              borderWidth: 1,
+              borderColor: "#262626",
+            }}
+          >
             <T kind="small" style={{ color: C.muted }}>
               Up next · Set {setIndex}/{setCount}
             </T>

@@ -97,8 +97,7 @@ const scale = (locator) =>
           .evaluate((e) => getComputedStyle(e).opacity),
       ).toBe("1");
       await p.getByRole("tab", { name: "Nutrition", exact: true }).click();
-      await button(p, "Detailed targets").click();
-      const fill = p.locator("[data-motion-fill]").first();
+      const fill = p.getByTestId("scene-scroll-Nutrition").locator("[data-motion-fill]").first();
       await expect(fill).toBeVisible();
       const layout = await fill.evaluate((e) => ({
         width: e.offsetWidth,

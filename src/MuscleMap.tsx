@@ -1,5 +1,5 @@
 import React from "react";
-import { Platform } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import Svg, { G, Path } from "react-native-svg";
 import { muscles } from "./library";
 import { muscleIllustration } from "./muscle-illustration";
@@ -15,12 +15,13 @@ export function MuscleMap({
   selected: string;
   onSelect: (id: string) => void;
 }) {
+  const { height } = useWindowDimensions();
   const map = muscleIllustration[side];
   return (
     <Svg
       viewBox="20 0 300 525"
       width="100%"
-      height={430}
+      height={Math.min(430, Math.max(210, height * 0.43))}
       {...(Platform.OS === "web"
         ? { "aria-label": `${side} muscle map`, role: "group" }
         : { accessibilityLabel: `${side} muscle map` })}
@@ -45,6 +46,10 @@ export function MuscleMap({
         {map.regions.map((r, i) => (
           <Region
             key={i}
+            primary={
+              map.regions.findIndex((region) => region.muscle === r.muscle) ===
+              i
+            }
             d={r.d}
             transform={r.mirror ? "translate(340 0) scale(-1 1)" : undefined}
             fill={
@@ -83,11 +88,13 @@ export function MuscleMap({
 }
 
 function Region({
+  primary,
   label,
   selected,
   activate,
   ...props
 }: {
+  primary: boolean;
   label: string;
   selected: boolean;
   activate: () => void;
@@ -104,8 +111,9 @@ function Region({
     React.createElement("path", {
       ...props,
       className: "ff-muscle-region",
-      role: "button",
-      tabIndex: 0,
+      role: primary ? "button" : undefined,
+      tabIndex: primary ? 0 : undefined,
+      "aria-hidden": primary ? undefined : true,
       "aria-label": label,
       "aria-pressed": selected,
       onClick: (event: React.MouseEvent<SVGPathElement>) => {
@@ -131,7 +139,7 @@ function Region({
     <Path
       {...props}
       onPress={activate}
-      accessible={false}
+      accessible={primary}
       accessibilityLabel={`${label}${selected ? ", selected" : ""}`}
     />
   );

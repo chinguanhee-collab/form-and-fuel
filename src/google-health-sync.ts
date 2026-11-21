@@ -184,6 +184,27 @@ export function parseGoogleSessions(
         metrics.averageHeartRateBeatsPerMinute === undefined
           ? undefined
           : Math.round(amount(metrics.averageHeartRateBeatsPerMinute, 300));
+      const durationMinutes = Math.round(duration / 60);
+      const elapsedMinutes = Math.round((span.end - span.start) / 60000);
+      const distanceMeters =
+        metrics.distanceMillimeters !== undefined
+          ? Math.round(amount(metrics.distanceMillimeters, 500_000_000) / 100) /
+            10
+          : metrics.distanceMeters !== undefined
+            ? Math.round(amount(metrics.distanceMeters, 500_000) * 10) / 10
+            : undefined;
+      const steps =
+        metrics.steps === undefined
+          ? undefined
+          : Math.round(amount(metrics.steps, 250_000));
+      const elevationGainMeters =
+        metrics.elevationGainMillimeters !== undefined
+          ? Math.round(
+              amount(metrics.elevationGainMillimeters, 30_000_000) / 1000,
+            )
+          : metrics.elevationGainMeters !== undefined
+            ? Math.round(amount(metrics.elevationGainMeters, 30_000))
+            : undefined;
       const workout: WatchWorkout = {
         id: point.dataPointName,
         source: GOOGLE_HEALTH_SOURCE,
@@ -194,12 +215,20 @@ export function parseGoogleSessions(
         exerciseType: 0,
         startTime: span.startTime,
         endTime: span.endTime,
-        durationMinutes: Math.round(duration / 60),
+        durationMinutes,
+        ...(elapsedMinutes > durationMinutes ? { elapsedMinutes } : {}),
         heartRate: null,
         ...(metrics.caloriesKcal === undefined
           ? {}
           : { caloriesKcal: amount(metrics.caloriesKcal, 30000) }),
         ...(average ? { averageHeartRate: average } : {}),
+        ...(distanceMeters !== undefined && distanceMeters > 0
+          ? { distanceMeters }
+          : {}),
+        ...(steps !== undefined && steps > 0 ? { steps } : {}),
+        ...(elevationGainMeters !== undefined && elevationGainMeters > 0
+          ? { elevationGainMeters }
+          : {}),
       };
       days[date].workouts!.push(workout);
     }

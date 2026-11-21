@@ -19,7 +19,7 @@ import {
   releaseHealthSync,
 } from "./google-health-session-core";
 import { localDate } from "./model";
-import { Linking, Platform } from "react-native";
+import { AppState, Linking, Platform } from "react-native";
 import { useAccount } from "./account";
 import { useStore } from "./store";
 import {
@@ -28,6 +28,8 @@ import {
 } from "./google-health-auth";
 import { googleHealthMessage } from "./google-health";
 import { readHeartTimeline } from "./heart-rate-detail";
+import { readWorkoutRoute } from "./watch-route";
+import { watchCategory } from "./watch-insights";
 import {
   saveChartCache,
   readChartCache,
@@ -41,11 +43,9 @@ import { Button, C, ErrorText, Panel, T } from "./ui";
 
 export function GoogleHealthPanel({
   date,
-  compact = false,
   automatic = false,
 }: {
   date: string;
-  compact?: boolean;
   automatic?: boolean;
 }) {
   const { user } = useAccount();
@@ -82,7 +82,7 @@ export function GoogleHealthPanel({
 
   async function sync(silent = false) {
     if (blocked || request.current) return;
-    if (silent && !cachedHealthAccess()) {
+    if (silent && Platform.OS === "web" && !cachedHealthAccess()) {
       setHealthSyncStatus(user!.uid, {
         phase: "reconnect",
         message: "Reconnect watch to resume automatic updates.",
@@ -105,8 +105,8 @@ export function GoogleHealthPanel({
     const timeout = setTimeout(() => controller.abort(), 120000);
     try {
       const authorization = silent
-        ? cachedHealthAccess()
-        : await authorizeGoogleHealth(!compact);
+        ? await authorizeGoogleHealth(false, true)
+        : await authorizeGoogleHealth();
       if (!authorization) return;
       if (!valid() || authorization.accountId !== uid) return;
       const { history, unavailable } = await readGoogleHealth(
@@ -152,16 +152,33 @@ export function GoogleHealthPanel({
             samples: samples.filter(
               (p) => p.time >= start && p.time < next.getTime(),
             ),
+            ...(previous[day]?.sleepWindow
+              ? { sleepWindow: previous[day].sleepWindow }
+              : {}),
           };
-          for (const workout of workouts)
-            charts[workoutChartKey(workout.startTime, workout.endTime)] = {
+          for (const workout of workouts) {
+            const key = workoutChartKey(workout.startTime, workout.endTime);
+            const cat = watchCategory(workout);
+            let route = previous[key]?.route;
+            if (cat === "run" || cat === "walk" || cat === "cycle") {
+              const fetched = await readWorkoutRoute(
+                authorization.token,
+                Date.parse(workout.startTime),
+                Date.parse(workout.endTime),
+                controller.signal,
+              );
+              if (fetched.length >= 2) route = fetched;
+            }
+            charts[key] = {
               syncedAt: Date.now(),
               samples: samples.filter(
                 (p) =>
                   p.time >= Date.parse(workout.startTime) &&
                   p.time < Date.parse(workout.endTime),
               ),
+              ...(route?.length ? { route } : {}),
             };
+          }
         } catch {
           chartFailures++;
           if (previous[day]) charts[day] = previous[day];
@@ -225,7 +242,16 @@ export function GoogleHealthPanel({
     synchronize.current = sync;
   });
   useEffect(() => {
-    if (!automatic || Platform.OS !== "web") return;
+    if (!automatic || blocked) return;
+    if (Platform.OS === "android") {
+      const run = () => {
+        if (AppState.currentState === "active") void synchronize.current(true);
+      };
+      const listener = AppState.addEventListener("change", run);
+      run();
+      return () => listener.remove();
+    }
+    if (Platform.OS !== "web") return;
     const run = () => {
       if (document.visibilityState === "visible" && navigator.onLine)
         void synchronize.current(true);
@@ -243,31 +269,8 @@ export function GoogleHealthPanel({
       window.removeEventListener("focus", run);
       document.removeEventListener("visibilitychange", run);
     };
-  }, [automatic, blocked]);
+  }, [automatic, blocked, user?.uid, storageKey]);
   if (automatic) return null;
-  if (compact)
-    return (
-      <>
-        <Button
-          compact
-          label={
-            busy || sharedBusy
-              ? "Syncing…"
-              : Platform.OS === "web" && !cachedHealthAccess()
-                ? "Reconnect watch"
-                : "Sync watch"
-          }
-          disabled={
-            blocked || busy || sharedBusy || !directGoogleHealthSupported
-          }
-          onPress={() => void sync()}
-        />
-        <ErrorText message={sharedStatus.message ?? error} />
-        {!!message && sharedStatus.phase === "updated" && (
-          <T kind="small">{message}</T>
-        )}
-      </>
-    );
   return (
     <Panel>
       <T kind="heading">Google Health directly</T>

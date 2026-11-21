@@ -1,4 +1,4 @@
-import React, { useState, useRef, useSyncExternalStore } from "react";
+import React, { useState, useRef } from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { metricPalette } from "./metric-palette";
@@ -17,17 +17,12 @@ import type { Meal, Tab } from "./model";
 import type { Editor } from "./editors";
 import { progressDays } from "./progress-core";
 import { Button, C, IconButton, Panel, Row, T } from "./ui";
-import { useAccount } from "./account";
-import {
-  subscribeHealthSync,
-  healthSyncStatus,
-} from "./google-health-session-core";
 import { scaleMeal } from "./quick-meal-core";
-import { GoogleHealthPanel } from "./GoogleHealthPanel";
-import { dailyTraining } from "./daily-training";
 
 export function DailyOverview({
   date,
+  open,
+  go,
 }: {
   date: string;
   open: (editor: Editor) => void;
@@ -36,106 +31,189 @@ export function DailyOverview({
   const { state } = useStore(),
     target = targetsFor(state, date),
     total = totalsFor(state, date),
-    recovery = recoveryFor(state, date),
-    training = dailyTraining(state, date);
-  const trainingLabel =
-    training.status === "active"
-      ? "In progress"
-      : training.status === "complete"
-        ? "Complete"
-        : training.status === "scheduled"
-          ? "Scheduled"
-          : training.status === "empty"
-            ? "Not planned"
-            : "Rest day";
+    recovery = recoveryFor(state, date);
+  const calRatio = target?.calories
+    ? Math.min(1, total.calories / target.calories)
+    : 0;
+  const proRatio = target?.protein
+    ? Math.min(1, total.protein / target.protein)
+    : 0;
+  const rhr =
+    state.googleHealth?.days[date]?.restingHeartRate?.value ??
+    state.healthConnect?.days[date]?.restingHeartRate?.value ??
+    null;
   const over = !!target && total.calories > target.calories;
+  const cardStyle = {
+    flexBasis: "47%" as const,
+    flexGrow: 1,
+    minWidth: 140,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: "#2d2d2d",
+    borderRadius: 24,
+    padding: 16,
+    gap: 8,
+  };
   return (
     <View
       accessibilityLabel="Daily summary"
       style={{
         flexDirection: "row",
-        gap: 14,
-        borderTopWidth: 1,
-        borderBottomWidth: 1,
-        borderColor: C.line,
-        paddingVertical: 14,
+        flexWrap: "wrap",
+        gap: 12,
       }}
     >
-      {[
-        ["Training", trainingLabel],
-        [
-          over ? "Over goal" : target ? "Calories left" : "Calories logged",
-          target
-            ? `${Math.abs(target.calories - total.calories).toLocaleString()} kcal`
-            : `${total.calories.toLocaleString()} kcal`,
-        ],
-        [
-          "Sleep",
-          recovery.sleepMinutes === null
-            ? "—"
-            : sleepLabel(recovery.sleepMinutes),
-        ],
-      ].map(([label, value]) => (
-        <View key={label} style={{ flex: 1, gap: 5, minWidth: 0 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open nutrition"
+        onPress={() => go("Nutrition")}
+        style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
+      >
+        <Row>
           <T kind="small" style={{ color: C.muted }}>
-            {label}
+            {over ? "Over goal" : "Calories"}
           </T>
-          <T style={{ fontSize: 15 }}>{value}</T>
-        </View>
-      ))}
-    </View>
-  );
-}
-export function SyncSummary({
-  date,
-  open,
-}: {
-  date: string;
-  open: (editor: Editor) => void;
-}) {
-  const { state, cloudStatus } = useStore();
-  const { user } = useAccount();
-  const status = useSyncExternalStore(
-    subscribeHealthSync,
-    () => healthSyncStatus(user?.uid ?? ""),
-    () => healthSyncStatus(""),
-  );
-  const time = Math.max(
-    state.googleHealth?.syncedAt ?? 0,
-    state.healthConnect?.syncedAt ?? 0,
-  );
-  return (
-    <View style={{ gap: 10 }}>
-      <Row style={{ flexWrap: "wrap", gap: 8 }}>
-        <T kind="small" style={{ color: C.muted }}>
-          {status.phase !== "idle"
-            ? (
-                {
-                  updating: "Updating watch…",
-                  updated: "Watch updated",
-                  incomplete: "Charts or categories incomplete",
-                  error: "Watch sync failed",
-                  reconnect: "Reconnect watch",
-                } as Record<string, string>
-              )[status.phase]
-            : time
-              ? `Last watch import ${new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
-              : "Watch not connected"}
-          {status.phase !== "idle" && status.completedAt
-            ? ` · ${new Date(status.completedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-            : ""}
-          {cloudStatus === "offline" ? " · Offline" : ""}
-        </T>
-        {state.googleHealth ? (
-          <GoogleHealthPanel date={date} compact />
-        ) : (
-          <Button
-            compact
-            label="Connect watch"
-            onPress={() => open({ kind: "services", date })}
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: metricPalette.nutrition,
+            }}
           />
-        )}
-      </Row>
+        </Row>
+        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+          {total.calories.toLocaleString()}
+        </T>
+        <View
+          style={{
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: "#2a2a2a",
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              height: 6,
+              width: `${Math.round(calRatio * 100)}%`,
+              backgroundColor: metricPalette.nutrition,
+              borderRadius: 3,
+            }}
+          />
+        </View>
+        <T kind="small" style={{ color: C.faint }}>
+          {target
+            ? `of ${target.calories.toLocaleString()} kcal`
+            : "Set target"}
+        </T>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Log a meal"
+        onPress={() => open({ kind: "meal", date })}
+        style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
+      >
+        <Row>
+          <T kind="small" style={{ color: C.muted }}>
+            Protein
+          </T>
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: metricPalette.protein,
+            }}
+          />
+        </Row>
+        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+          {Math.round(total.protein)}g
+        </T>
+        <View
+          style={{
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: "#2a2a2a",
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              height: 6,
+              width: `${Math.round(proRatio * 100)}%`,
+              backgroundColor: metricPalette.protein,
+              borderRadius: 3,
+            }}
+          />
+        </View>
+        <T kind="small" style={{ color: C.faint }}>
+          {target ? `of ${target.protein}g target` : "Tap to log"}
+        </T>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Log sleep"
+        onPress={() => open({ kind: "recovery", date })}
+        style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
+      >
+        <Row>
+          <T kind="small" style={{ color: C.muted }}>
+            Sleep
+          </T>
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: metricPalette.sleep,
+            }}
+          />
+        </Row>
+        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+          {recovery.sleepMinutes === null
+            ? "—"
+            : sleepLabel(recovery.sleepMinutes)}
+        </T>
+        <T kind="small" style={{ color: C.faint }}>
+          {state.googleHealth?.days[date]?.sleep
+            ? "Google Health"
+            : state.healthConnect?.days[date]?.sleep
+              ? "Health Connect"
+              : target?.sleepMinutes
+                ? `Goal ${sleepLabel(target.sleepMinutes)}`
+                : "Tap to log"}
+        </T>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Connected services"
+        onPress={() => open({ kind: "services", date })}
+        style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
+      >
+        <Row>
+          <T kind="small" style={{ color: C.muted }}>
+            Resting HR
+          </T>
+          <View
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: metricPalette.heartRate,
+            }}
+          />
+        </Row>
+        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+          {rhr !== null ? `${Math.round(rhr)} bpm` : "—"}
+        </T>
+        <T kind="small" style={{ color: C.faint }}>
+          {rhr !== null ? "Watch synced" : "Connect watch"}
+        </T>
+      </Pressable>
     </View>
   );
 }
@@ -379,6 +457,8 @@ export function QuickMeals({ date }: { date: string }) {
   const [added, setAdded] = useState<string[]>([]);
   const [addedDate, setAddedDate] = useState(date);
   const [portion, setPortion] = useState(1);
+  const [source, setSource] = useState<"saved" | "recent">("saved");
+  const [editPortion, setEditPortion] = useState(false);
   const lastTap = useRef({ key: "", at: 0 });
   const [pending, setPending] = useState<Meal[] | null>(null);
   const yesterday = state.meals.filter((m) => m.date === shiftDate(date, -1));
@@ -406,47 +486,75 @@ export function QuickMeals({ date }: { date: string }) {
   }
   return (
     <Panel>
-      <T kind="heading">Quick add</T>
-      <Row style={{ flexWrap: "wrap", gap: 8 }}>
-        <T kind="small">Portion</T>
-        {[0.5, 1, 1.5, 2].map((value) => (
+      <Row>
+        <T kind="heading">Quick add</T>
+        {(recent.length > 0 || state.dishes.length > 0) && (
           <Button
-            key={value}
             compact
-            label={`${value}×`}
-            selected={portion === value}
-            onPress={() => setPortion(value)}
+            label={`Portion · ${portion}×`}
+            selected={editPortion}
+            onPress={() => setEditPortion(!editPortion)}
           />
-        ))}
+        )}
       </Row>
-      {state.dishes.slice(0, 3).map((d) => (
-        <Row key={d.id}>
-          <T style={{ flex: 1 }}>{d.name}</T>
+      {editPortion && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {[0.5, 1, 1.5, 2].map((value) => (
+            <Button
+              key={value}
+              compact
+              label={`${value}×`}
+              selected={portion === value}
+              onPress={() => {
+                setPortion(value);
+                setEditPortion(false);
+              }}
+            />
+          ))}
+        </View>
+      )}
+      {state.dishes.length > 0 && recent.length > 0 && (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Button
+            compact
+            label="Saved dishes"
+            selected={source === "saved"}
+            onPress={() => setSource("saved")}
+          />
+          <Button
+            compact
+            label="Recent meals"
+            selected={source === "recent"}
+            onPress={() => setSource("recent")}
+          />
+        </View>
+      )}
+      {((source === "saved" && state.dishes.length) || !recent.length
+        ? state.dishes.slice(0, 3)
+        : recent
+      ).map((item) => (
+        <Row key={item.id}>
+          <View style={{ flex: 1 }}>
+            <T>{item.name}</T>
+            <T kind="small" style={{ color: C.muted }}>
+              {Math.round(item.calories * portion)} kcal
+            </T>
+          </View>
           <Button
             compact
             label="Add"
-            accessibilityLabel={`Add ${d.name}`}
-            onPress={() => add([{ ...d, date }], Date.now())}
+            accessibilityLabel={`Add ${item.name}`}
+            onPress={() => add([{ ...item, date }], Date.now())}
           />
         </Row>
       ))}
-      {recent.map((m) => (
-        <Row key={m.id}>
-          <T style={{ flex: 1 }}>{m.name}</T>
-          <Button
-            compact
-            label="Repeat"
-            accessibilityLabel={`Repeat ${m.name}`}
-            onPress={() => add([m], Date.now())}
-          />
-        </Row>
-      ))}
-      <Button
-        compact
-        label="Copy yesterday’s meals"
-        disabled={!yesterday.length}
-        onPress={() => setPending(yesterday)}
-      />
+      {yesterday.length > 0 && (
+        <Button
+          compact
+          label="Copy yesterday’s meals"
+          onPress={() => setPending(yesterday)}
+        />
+      )}
       {pending && (
         <View style={{ gap: 10 }}>
           <T>Add {pending.length} meals to this day?</T>

@@ -52,31 +52,19 @@ const button = (p, name) => p.getByRole("button", { name, exact: true });
         });
       }
       await page.getByRole("tab", { name: "Muscle", exact: true }).click();
-      await button(page, "Select Neck").click();
-      await expect(button(page, "Select Neck")).toHaveAttribute(
-      "aria-pressed",
-        "true",
-      );
-      await expect(
-        page.locator('svg path[aria-label="Neck"]').first(),
-      ).toHaveAttribute("fill", "#f2777e");
-      await button(page, "Back").first().click();
-      await button(page, "Select Triceps").click();
-      await expect(button(page, "Select Triceps")).toHaveAttribute(
-      "aria-pressed",
-        "true",
-      );
-      await expect(
-        page.locator('svg path[aria-label="Triceps"]').first(),
-      ).toHaveAttribute("fill", "#f2777e");
-      for (const target of await page
-        .getByRole("button", { name: /^Select / })
-        .all()) {
-        const box = await target.boundingBox();
-        assert.ok(box.height >= 44, "Muscle chip target too small");
+      for (const muscle of ["Neck", "Triceps"]) {
+        await button(page, "Choose a muscle").click();
+        await page.getByRole("textbox", { name: "Search muscles" }).fill(muscle);
+        const choice = page.getByRole("dialog").getByRole("button", {name: muscle, exact:true});
+        expect((await choice.boundingBox()).height).toBeGreaterThanOrEqual(44);
+        await choice.click();
+        const region = page.locator(`svg path[aria-label="${muscle}"][role="button"]`);
+        await expect(region).toHaveCount(1);
+        await expect(region).toHaveAttribute("aria-pressed","true");
+        await expect(region).toHaveAttribute("fill","#f2777e");
       }
       await button(page, "Front").first().click();
-      await button(page, "All muscles").click();
+      await button(page, "Choose a muscle").click();
       await expect(
         page.getByRole("heading", { name: "Choose a muscle", exact: true }),
       ).toBeVisible();

@@ -14,6 +14,29 @@ type ExerciseRecord = {
   title?: string;
   metadata?: Metadata;
 };
+type DistanceRecord = {
+  startTime: string;
+  endTime: string;
+  distance?: { inMeters?: number };
+  metadata?: Metadata;
+};
+type StepsRecord = {
+  startTime: string;
+  endTime: string;
+  count?: number;
+  metadata?: Metadata;
+};
+type ElevationRecord = {
+  startTime: string;
+  endTime: string;
+  elevation?: { inMeters?: number };
+  metadata?: Metadata;
+};
+export type WorkoutExtras = {
+  distances?: DistanceRecord[];
+  steps?: StepsRecord[];
+  elevations?: ElevationRecord[];
+};
 
 export type WatchWorkout = {
   id: string;
@@ -23,9 +46,13 @@ export type WatchWorkout = {
   startTime: string;
   endTime: string;
   durationMinutes: number;
+  elapsedMinutes?: number;
   heartRate: { average: number; peak: number; samples: number } | null;
   caloriesKcal?: number;
   averageHeartRate?: number;
+  distanceMeters?: number;
+  steps?: number;
+  elevationGainMeters?: number;
 };
 
 const validBpm = (value: number) =>
@@ -51,6 +78,10 @@ const types: Record<number, string> = {
   81: "Weightlifting",
   83: "Yoga",
 };
+
+export function watchExerciseTypeName(type: number) {
+  return types[type];
+}
 
 /** Use an explicitly recorded resting measurement, never the minimum of regular HR. */
 export function restingHeartRateForDay(
@@ -90,6 +121,7 @@ export function workoutsForDay(
   date: string,
   source: string,
   syncedAt: number,
+  extras?: WorkoutExtras,
 ): WatchWorkout[] {
   const sessions = new Map<string, ExerciseRecord>();
   for (const record of records) {
@@ -127,6 +159,27 @@ export function workoutsForDay(
         samples.set(time, sample.beatsPerMinute);
     }
   }
+  function sumWindow<T extends { startTime: string; endTime: string; metadata?: Metadata }>(
+    list: T[] | undefined,
+    start: number,
+    end: number,
+    extract: (item: T) => number | undefined,
+  ): number {
+    if (!list?.length) return 0;
+    let total = 0;
+    for (const item of list) {
+      if (item.metadata?.dataOrigin !== source) continue;
+      const s = Date.parse(item.startTime);
+      const e = Date.parse(item.endTime);
+      if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s || e > syncedAt)
+        continue;
+      if (e <= start || s >= end) continue;
+      const val = extract(item);
+      if (typeof val === "number" && Number.isFinite(val) && val > 0)
+        total += val;
+    }
+    return total;
+  }
   return [...sessions]
     .map(([id, record]) => {
       const start = Date.parse(record.startTime),
@@ -134,12 +187,34 @@ export function workoutsForDay(
       const bpm = [...samples]
         .filter(([time]) => time >= start && time < end)
         .map(([, value]) => value);
+      const distanceMeters = Math.min(
+        500000,
+        Math.round(
+          sumWindow(extras?.distances, start, end, (r) => r.distance?.inMeters) *
+            10,
+        ) / 10,
+      );
+      const steps = Math.min(
+        250000,
+        Math.round(sumWindow(extras?.steps, start, end, (r) => r.count)),
+      );
+      const elevationGainMeters = Math.min(
+        30000,
+        Math.round(
+          sumWindow(
+            extras?.elevations,
+            start,
+            end,
+            (r) => r.elevation?.inMeters,
+          ),
+        ),
+      );
       return {
         id,
         source,
         title:
           record.title?.trim().slice(0, 120) ||
-          types[record.exerciseType] ||
+          watchExerciseTypeName(record.exerciseType) ||
           "Workout",
         exerciseType: record.exerciseType,
         startTime: record.startTime,
@@ -152,6 +227,9 @@ export function workoutsForDay(
               samples: bpm.length,
             }
           : null,
+        ...(distanceMeters > 0 ? { distanceMeters } : {}),
+        ...(steps > 0 ? { steps } : {}),
+        ...(elevationGainMeters > 0 ? { elevationGainMeters } : {}),
       };
     })
     .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));

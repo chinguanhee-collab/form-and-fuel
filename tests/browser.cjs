@@ -16,7 +16,9 @@ async function close(page) {
 }
 (async () => {
   const browser = await chromium.launch({
-    executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    executablePath:
+      process.env.CHROME_PATH ||
+      "C:/Program Files/Google/Chrome/Application/chrome.exe",
     headless: true,
   });
   try {
@@ -36,7 +38,7 @@ async function close(page) {
     await page.getByRole("tab", { name: "Today", exact: true }).waitFor();
     console.log("Loaded empty preview");
     await expect(
-      page.getByText("No targets set", { exact: true }),
+      page.getByRole("button", { name: "Log a meal", exact: true }),
     ).toBeVisible();
     await page.getByRole("tab", { name: "Training", exact: true }).click();
     await page
@@ -116,7 +118,13 @@ async function close(page) {
       .click();
     await page.getByRole("button", { name: "Save meal", exact: true }).click();
     await waitState(page, (s) => s.meals.length === 1 && s.dishes.length === 1);
-    console.log("Meal saved");
+    await page.reload();
+    await waitState(
+      page,
+      (s) => s.meals.length === 1 && s.meals[0].calories === 700,
+    );
+    await expect(page.getByText(/700 kcal logged/)).toBeVisible();
+    console.log("Meal persisted after reload");
     await page.getByRole("tab", { name: "Nutrition", exact: true }).click();
     await page
       .getByRole("button", { name: "Edit My zhajiang mian", exact: true })
@@ -153,9 +161,34 @@ async function close(page) {
       .click();
     await waitState(page, (s) => s.targets[date]?.calories === 2700);
     console.log("Meal edited and targets saved");
-    await expect(page.getByText("2,050", { exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByTestId("scene-scroll-Nutrition")
+        .getByText("2,050 kcal", { exact: true }),
+    ).toBeVisible();
+    const nutrition = page.getByTestId("scene-scroll-Nutrition");
+    const mealAction = (name) =>
+      nutrition.getByRole("button", { name, exact: true });
+    for (const name of ["Protein", "Carbs", "Fat"]) {
+      await expect(
+        nutrition.getByRole("progressbar", {
+          name: new RegExp("^" + name + ":"),
+        }),
+      ).toBeVisible();
+    }
+    await mealAction("Next day").click();
+    await mealAction("Recent meals").click();
+    await mealAction("Portion · 1×").click();
+    await mealAction("0.5×").click();
+    await mealAction("Add My zhajiang mian").click();
+    await waitState(page, (s) =>
+      s.meals.some((m) => m.date > date && m.calories === 325),
+    );
+    await mealAction("Undo added meals").click();
+    await waitState(page, (s) => s.meals.length === 1);
+    await mealAction("Previous day").click();
     await page.getByRole("tab", { name: "Today", exact: true }).click();
-    await page.getByRole("button", { name: "Log", exact: true }).click();
+    await page.getByRole("button", { name: "Log sleep", exact: true }).click();
     for (const [label, v] of [
       ["Sleep hours", "7"],
       ["Sleep minutes", "25"],
@@ -183,9 +216,7 @@ async function close(page) {
     await neck.focus();
     await neck.press("Enter");
     await expect(
-      page.getByText("Sternocleidomastoid & cervical stabilizers", {
-        exact: true,
-      }),
+      page.getByRole("button", { name: "Deep neck flexors", exact: true }),
     ).toBeVisible();
     await page
       .getByRole("textbox", { name: "Search exercises", exact: true })
@@ -229,6 +260,7 @@ async function close(page) {
     await page
       .getByRole("button", { name: "Open your profile", exact: true })
       .click();
+    await page.getByRole("button", { name: /^Personal details/ }).click();
     await page
       .getByRole("textbox", { name: "Name", exact: true })
       .fill("Beta Tester");
@@ -252,6 +284,7 @@ async function close(page) {
         s.profile.birthDate === "2007-11-10",
     );
 
+    await close(page);
     await page.getByRole("tab", { name: "Nutrition", exact: true }).click();
     await page
       .getByRole("button", { name: "Calculate targets", exact: true })

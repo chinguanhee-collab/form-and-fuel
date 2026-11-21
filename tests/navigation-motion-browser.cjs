@@ -68,7 +68,7 @@ async function trace(client, page) {
 }
 (async () => {
   const browser = await chromium.launch({
-    executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    executablePath: process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe",
     headless: true,
   });
   try {
@@ -124,8 +124,20 @@ async function trace(client, page) {
           transform: getComputedStyle(e).transform,
         })),
       ).toEqual({ opacity: "1", transform: "none" });
+      for (const width of [390, 1151]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const name of ["Nutrition", "Training"]) {
+          const tab = page.getByRole("tab", { name, exact: true });
+          await tab.click();
+          await expect.poll(async () => {
+            const item = await tab.boundingBox();
+            const marker = await page.locator("[data-nav-highlight]").boundingBox();
+            return Math.max(...["x","y","width","height"].map(key => Math.abs(item[key] - marker[key])));
+          }).toBeLessThan(2);
+        }
+      }
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.getByRole("tab", { name: "Training", exact: true }).click();
+      await page.getByRole("tab", { name: "Today", exact: true }).click();
       expect(
         await page.evaluate(
           () =>

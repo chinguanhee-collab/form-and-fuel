@@ -37,10 +37,9 @@ async function state(p) {return p.evaluate(k=>JSON.parse(localStorage.getItem(k)
       expect((await state(p)).meals.length).toBe(1);
       await p.getByRole('tab',{name:'Nutrition',exact:true}).click();
       const journal=await p.getByText('Sample single-save meal',{exact:true}).first().boundingBox();
-      const details=await b(p,'Detailed targets').boundingBox();
-      if(width<768) expect(journal.y).toBeLessThan(details.y);
-      await b(p,'Detailed targets').click();
-      await expect(p.getByRole('progressbar').first()).toBeVisible();
+      const summary=await b(p,'Targets').boundingBox();
+      expect(summary.y).toBeLessThan(journal.y);
+      for(const label of ['Protein','Carbs','Fat']) await expect(p.getByTestId('scene-scroll-Nutrition').getByText(label,{exact:true})).toBeVisible();
       await p.getByRole('tab',{name:'Progress',exact:true}).click();
       await b(p,'Show nutrition logged trend').click();
       await b(p,'30 days').click();

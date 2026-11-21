@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import { View, type ViewProps } from "react-native";
 import { useReducedMotion } from "./motion";
 import { motionEase, motionTiming } from "./motion-tokens";
@@ -13,7 +13,7 @@ export function useSurfaceTransition(
 ) {
   const ref = useRef<React.ComponentRef<typeof View> | null>(null);
   const reduced = useReducedMotion();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current as unknown as HTMLElement | null;
     if (!node) return;
     running.get(node)?.cancel();

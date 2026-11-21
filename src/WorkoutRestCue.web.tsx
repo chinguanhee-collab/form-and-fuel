@@ -16,6 +16,42 @@ export function WorkoutRestCue({
   const reduced = useReducedMotion();
   const overlay = useRef<React.ComponentRef<typeof View> | null>(null);
   const started = useRef<string | null>(null);
+  const cued = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || !visible || cued.current === alertKey) return;
+    cued.current = alertKey;
+    try {
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        navigator.vibrate([120, 80, 180]);
+      }
+      const AudioCtx =
+        typeof window !== "undefined"
+          ? window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext })
+              .webkitAudioContext
+          : undefined;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.setValueAtTime(880, now + 0.14);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.32);
+        osc.onended = () => {
+          void ctx.close();
+        };
+      }
+    } catch {
+      /* Audio/haptics may be blocked before user gesture. */
+    }
+  }, [ready, visible, alertKey]);
   useEffect(() => {
     const element = overlay.current as unknown as HTMLElement | null;
     if (!element) return;

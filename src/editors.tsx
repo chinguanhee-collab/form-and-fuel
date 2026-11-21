@@ -29,6 +29,7 @@ import {
   LoggedSet,
 } from "./model";
 import {
+  canonicalExerciseId,
   createLoggedSet,
   exerciseById,
   findExercises,
@@ -93,6 +94,7 @@ export type Editor = {
     | "confirmReset"
     | "confirmSample";
   id?: string;
+  addExerciseId?: string;
   date: string;
 };
 type ExitChecks = {
@@ -272,7 +274,11 @@ function EditorContent({
             />
           )}
           {editor.kind === "routine" && (
-            <RoutineForm id={editor.id} onClose={onClose} />
+            <RoutineForm
+              id={editor.id}
+              addExerciseId={editor.addExerciseId}
+              onClose={onClose}
+            />
           )}
           {editor.kind === "suggestRoutine" && (
             <SuggestedRoutineForm onClose={onClose} />
@@ -285,7 +291,18 @@ function EditorContent({
             />
           )}
           {editor.kind === "exercise" && (
-            <ExerciseDetail id={editor.id!} onClose={onClose} />
+            <ExerciseDetail
+              id={editor.id!}
+              onClose={onClose}
+              onAdd={(routineId) =>
+                onOpen({
+                  kind: "routine",
+                  id: routineId,
+                  addExerciseId: editor.id,
+                  date: editor.date,
+                })
+              }
+            />
           )}
           {editor.kind === "services" && (
             <HealthConnectPanel date={editor.date} />
@@ -519,10 +536,6 @@ function MealForm({
         label={saveDish ? "Save to my dishes: on" : "Also save to my dishes"}
         onPress={() => setSaveDish((v) => !v)}
       />
-      <T kind="small" style={{ color: C.muted }}>
-        Enter values from a food label or your own estimate. Photo analysis is
-        not connected in this preview.
-      </T>
       <ErrorText message={error} />
       <Button
         primary
@@ -1058,10 +1071,7 @@ function ProfileForm({
         {section === "connections" && (
           <>
             <AccountPanel onRecordsLoaded={onRecordsLoaded} />
-            <Button
-              label="Connected services"
-              onPress={() => onOpen({ kind: "services", date })}
-            />
+            <HealthConnectPanel date={date} />
             <WebAppInstall />
           </>
         )}
@@ -1502,11 +1512,28 @@ function RestoreBackup({
     </>
   );
 }
-function RoutineForm({ id, onClose }: { id?: string; onClose: () => void }) {
+function RoutineForm({
+  id,
+  addExerciseId,
+  onClose,
+}: {
+  id?: string;
+  addExerciseId?: string;
+  onClose: () => void;
+}) {
   const { state, dispatch } = useStore(),
     old = state.routines.find((r) => r.id === id);
   const [name, setName] = useState(old?.name ?? ""),
-    [ids, setIds] = useState(old?.exerciseIds ?? []),
+    [ids, setIds] = useState(() => {
+      const existing = old?.exerciseIds ?? [];
+      return addExerciseId &&
+        !existing.some(
+          (key) =>
+            canonicalExerciseId(key) === canonicalExerciseId(addExerciseId),
+        )
+        ? [...existing, canonicalExerciseId(addExerciseId)]
+        : existing;
+    }),
     [days, setDays] = useState(old?.weekdays ?? []),
     [alternatives, setAlternatives] = useState<Record<string, string[]>>(
       old?.alternatives ?? {},
@@ -1518,7 +1545,7 @@ function RoutineForm({ id, onClose }: { id?: string; onClose: () => void }) {
     [limit, setLimit] = useState(8),
     [removing, setRemoving] = useState(false);
   const [initial] = useState(() =>
-    JSON.stringify({ name, ids, days, alternatives }),
+    JSON.stringify({ name, ids: old?.exerciseIds ?? [], days, alternatives }),
   );
   useDraftGuard(JSON.stringify({ name, ids, days, alternatives }) !== initial);
   const available = findExercises(query).filter((e) => !ids.includes(e.id));
@@ -2298,7 +2325,16 @@ function SetRow({
     </View>
   );
 }
-function ExerciseDetail({ id, onClose }: { id: string; onClose: () => void }) {
+function ExerciseDetail({
+  id,
+  onClose,
+  onAdd,
+}: {
+  id: string;
+  onClose: () => void;
+  onAdd: (routineId?: string) => void;
+}) {
+  const [choosingRoutine, setChoosingRoutine] = useState(false);
   const { state, dispatch } = useStore(),
     e = exerciseById[id];
   if (!e) return <Empty message="Exercise not found." />;
@@ -2324,6 +2360,33 @@ function ExerciseDetail({ id, onClose }: { id: string; onClose: () => void }) {
         </IconButton>
       </Row>
       <T style={{ color: C.muted }}>{e.equipment}</T>
+      <Button
+        label="Add to routine"
+        onPress={() =>
+          state.routines.length ? setChoosingRoutine(!choosingRoutine) : onAdd()
+        }
+      />
+      {choosingRoutine && (
+        <Panel>
+          <T kind="heading">Choose a routine</T>
+          {state.routines.map((routine) => {
+            const included = routine.exerciseIds.some(
+              (key) => canonicalExerciseId(key) === canonicalExerciseId(id),
+            );
+            return (
+              <Button
+                key={routine.id}
+                label={
+                  included ? `${routine.name} · Already added` : routine.name
+                }
+                disabled={included}
+                onPress={() => onAdd(routine.id)}
+              />
+            );
+          })}
+          <Button label="Create a new routine" onPress={() => onAdd()} />
+        </Panel>
+      )}
       {motionIds.includes(id) ? (
         <MotionSketch id={id} />
       ) : (

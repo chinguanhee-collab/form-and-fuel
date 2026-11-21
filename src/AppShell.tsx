@@ -40,7 +40,11 @@ const navigationMotionCss = `
 [data-motion-nav] { transition: background-color ${motionTiming.hover}ms ${motionEase}; }
 [data-motion-nav]:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -3px; }
 [data-motion-nav] [data-nav-content] { transform: scale(1); transition: transform ${motionTiming.hover}ms ${motionEase}; }
-[data-motion-nav] [data-nav-indicator] { transition: opacity ${motionTiming.page}ms ${motionEase}, transform ${motionTiming.page}ms ${motionEase}; }
+[data-nav-track] { position: absolute; pointer-events: none; inset: 6px 8px; }
+[data-nav-track="rail"] { inset: 0; }
+[data-nav-highlight] { position: absolute; border-radius: 999px; background: #303030; transition: transform 210ms ${motionEase}; }
+[data-nav-track="rail"] [data-nav-highlight] { border-radius: 8px; background: #1c1c1c; }
+@media (prefers-reduced-motion: reduce) { [data-nav-highlight] { transition: none; } }
 @media (hover: hover) and (pointer: fine) {
   [data-motion-nav]:hover [data-nav-content] { transform: scale(1.015); }
 }
@@ -222,6 +226,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           >
             <Brand />
             <View style={{ gap: 8 }}>
+              {Platform.OS === "web" && <WebNavHighlight tab={tab} desktop />}
               {tabs.map((t) => (
                 <NavItem
                   key={t}
@@ -401,6 +406,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 paddingHorizontal: 8,
               }}
             >
+              {Platform.OS === "web" && <WebNavHighlight tab={tab} />}
               {tabs.map((t) => (
                 <NavItem
                   key={t}
@@ -474,6 +480,33 @@ function NavItem(props: NavItemProps) {
     <NativeNavItem {...props} />
   );
 }
+function WebNavHighlight({
+  tab,
+  desktop = false,
+}: {
+  tab: Tab;
+  desktop?: boolean;
+}) {
+  const index = tabs.indexOf(tab);
+  return React.createElement(
+    "div",
+    { "aria-hidden": true, "data-nav-track": desktop ? "rail" : "bar" },
+    React.createElement("div", {
+      "data-nav-highlight": true,
+      style: desktop
+        ? {
+            width: "100%",
+            height: `calc((100% - ${(tabs.length - 1) * 8}px) / ${tabs.length})`,
+            transform: `translateY(calc(${index * 100}% + ${index * 8}px))`,
+          }
+        : {
+            width: `${100 / tabs.length}%`,
+            height: "100%",
+            transform: `translateX(${index * 100}%)`,
+          },
+    }),
+  );
+}
 function WebNavItem({ tab, active, onPress, desktop = false }: NavItemProps) {
   const Icon = navIcons[tab];
   const reduced = useReducedMotion();
@@ -507,7 +540,7 @@ function WebNavItem({ tab, active, onPress, desktop = false }: NavItemProps) {
         gap: desktop ? 12 : 6,
         padding: desktop ? "0 12px" : 0,
         borderRadius: desktop ? 8 : 999,
-        backgroundColor: active && desktop ? "#1c1c1c" : "transparent",
+        backgroundColor: "transparent",
       },
     },
     <View
@@ -537,23 +570,6 @@ function WebNavItem({ tab, active, onPress, desktop = false }: NavItemProps) {
         {tab}
       </T>
     </View>,
-    !desktop && (
-      <View
-        {...{ dataSet: { navIndicator: "true" } }}
-        pointerEvents="none"
-        style={{
-          position: "absolute",
-          top: 0,
-          bottom: 0,
-          left: 0,
-          right: 0,
-          borderRadius: 999,
-          backgroundColor: "#303030",
-          opacity: active ? 1 : 0,
-          transform: [{ scaleX: active ? 1 : 0.92 }],
-        }}
-      />
-    ),
   );
 }
 function NativeNavItem({
@@ -671,7 +687,14 @@ function NativeNavItem({
             borderRadius: 999,
             backgroundColor: "#303030",
             opacity: selection,
-            transform: [{ scaleX: selection.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
+            transform: [
+              {
+                scaleX: selection.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.92, 1],
+                }),
+              },
+            ],
           }}
         />
       )}

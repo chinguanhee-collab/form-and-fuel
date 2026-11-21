@@ -809,6 +809,10 @@ function validWatchWorkouts(value: unknown): boolean {
         Number.isFinite(Date.parse(v.startTime)) &&
         Date.parse(v.endTime) > Date.parse(v.startTime) &&
         whole(v.durationMinutes) &&
+        (v.elapsedMinutes === undefined ||
+          (whole(v.elapsedMinutes) &&
+            v.elapsedMinutes >= v.durationMinutes &&
+            v.elapsedMinutes <= 2880)) &&
         (v.caloriesKcal === undefined ||
           (typeof v.caloriesKcal === "number" &&
             Number.isFinite(v.caloriesKcal) &&
@@ -818,6 +822,18 @@ function validWatchWorkouts(value: unknown): boolean {
           (whole(v.averageHeartRate) &&
             v.averageHeartRate > 0 &&
             v.averageHeartRate <= 300)) &&
+        (v.distanceMeters === undefined ||
+          (typeof v.distanceMeters === "number" &&
+            Number.isFinite(v.distanceMeters) &&
+            v.distanceMeters >= 0 &&
+            v.distanceMeters <= 500000)) &&
+        (v.steps === undefined ||
+          (whole(v.steps) && v.steps >= 0 && v.steps <= 250000)) &&
+        (v.elevationGainMeters === undefined ||
+          (typeof v.elevationGainMeters === "number" &&
+            Number.isFinite(v.elevationGainMeters) &&
+            v.elevationGainMeters >= 0 &&
+            v.elevationGainMeters <= 30000)) &&
         (v.heartRate === null ||
           (object(v.heartRate) &&
             whole(v.heartRate.average) &&
