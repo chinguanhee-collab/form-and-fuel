@@ -34,6 +34,17 @@ function amount(value: unknown, max: number): number {
     throw new GoogleHealthError("response");
   return Number(value);
 }
+function optionalAmount(value: unknown, max: number): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (
+    typeof value !== "number" &&
+    !(typeof value === "string" && /^\d+(\.\d+)?$/.test(value))
+  )
+    return undefined;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0 || n > max) return undefined;
+  return n;
+}
 function seconds(value: unknown): number {
   if (typeof value !== "string" || !/^\d+(\.\d+)?s$/.test(value))
     throw new GoogleHealthError("response");
@@ -186,24 +197,26 @@ export function parseGoogleSessions(
           : Math.round(amount(metrics.averageHeartRateBeatsPerMinute, 300));
       const durationMinutes = Math.round(duration / 60);
       const elapsedMinutes = Math.round((span.end - span.start) / 60000);
+      const distMm = optionalAmount(metrics.distanceMillimeters, 500_000_000);
+      const distM = optionalAmount(metrics.distanceMeters, 500_000);
       const distanceMeters =
-        metrics.distanceMillimeters !== undefined
-          ? Math.round(amount(metrics.distanceMillimeters, 500_000_000) / 100) /
-            10
-          : metrics.distanceMeters !== undefined
-            ? Math.round(amount(metrics.distanceMeters, 500_000) * 10) / 10
+        distMm !== undefined
+          ? Math.round(distMm / 100) / 10
+          : distM !== undefined
+            ? Math.round(distM * 10) / 10
             : undefined;
-      const steps =
-        metrics.steps === undefined
-          ? undefined
-          : Math.round(amount(metrics.steps, 250_000));
+      const rawSteps = optionalAmount(metrics.steps, 250_000);
+      const steps = rawSteps === undefined ? undefined : Math.round(rawSteps);
+      const elevMm = optionalAmount(
+        metrics.elevationGainMillimeters,
+        30_000_000,
+      );
+      const elevM = optionalAmount(metrics.elevationGainMeters, 30_000);
       const elevationGainMeters =
-        metrics.elevationGainMillimeters !== undefined
-          ? Math.round(
-              amount(metrics.elevationGainMillimeters, 30_000_000) / 1000,
-            )
-          : metrics.elevationGainMeters !== undefined
-            ? Math.round(amount(metrics.elevationGainMeters, 30_000))
+        elevMm !== undefined
+          ? Math.round(elevMm / 1000)
+          : elevM !== undefined
+            ? Math.round(elevM)
             : undefined;
       const workout: WatchWorkout = {
         id: point.dataPointName,
