@@ -55,7 +55,6 @@ import {
   styles,
   T,
 } from "./ui";
-import { Editor } from "./editors";
 import { HealthSourceNote, WatchSummary } from "./HealthConnect";
 import { MuscleMap } from "./MuscleMap";
 import { DailyOverview, ProgressTrends, QuickMeals } from "./AppImprovements";
