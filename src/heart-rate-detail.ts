@@ -45,6 +45,7 @@ export async function readHeartTimeline(
   end: number,
   signal?: AbortSignal,
   request = fetch,
+  verified = false,
 ): Promise<HeartSample[]> {
   if (
     !Number.isFinite(start) ||
@@ -53,13 +54,15 @@ export async function readHeartTimeline(
     end - start > 48 * 3600000
   )
     throw new GoogleHealthError("date");
-  const identity = await googleHealthJson(
-    "https://openidconnect.googleapis.com/v1/userinfo",
-    token,
-    signal,
-    request,
-  );
-  if (identity.sub !== googleUserId) throw new GoogleHealthError("account");
+  if (!verified) {
+    const identity = await googleHealthJson(
+      "https://openidconnect.googleapis.com/v1/userinfo",
+      token,
+      signal,
+      request,
+    );
+    if (identity.sub !== googleUserId) throw new GoogleHealthError("account");
+  }
   const points: unknown[] = [],
     seen = new Set<string>();
   let pageToken = "";

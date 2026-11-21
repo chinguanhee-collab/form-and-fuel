@@ -125,6 +125,7 @@ export function GoogleHealthPanel({
         ),
       );
       let chartFailures = 0;
+      let chartReason = "";
       for (const [day, records] of Object.entries(history.days)) {
         if (!valid()) return;
         const workouts = records.workouts ?? [];
@@ -146,6 +147,8 @@ export function GoogleHealthPanel({
             from,
             to,
             controller.signal,
+            undefined,
+            true,
           );
           charts[day] = {
             syncedAt: Date.now(),
@@ -179,8 +182,18 @@ export function GoogleHealthPanel({
               ...(route?.length ? { route } : {}),
             };
           }
-        } catch {
+        } catch (err) {
           chartFailures++;
+          if (!chartReason) {
+            const code = (err as { code?: string })?.code;
+            chartReason =
+              typeof code === "string" && /^[a-zA-Z0-9/_-]{1,32}$/.test(code)
+                ? code
+                : err instanceof Error &&
+                    /^[a-zA-Z0-9_-]{1,24}$/.test(err.name)
+                  ? err.name
+                  : "fetch";
+          }
           if (previous[day]) charts[day] = previous[day];
           for (const workout of workouts) {
             const key = workoutChartKey(workout.startTime, workout.endTime);
@@ -192,7 +205,7 @@ export function GoogleHealthPanel({
       try {
         await saveChartCache(authorization.accountId, charts);
       } catch {
-        // Retry with a smaller 7-day cache if storage quota (e.g. web localStorage 5MB) is full.
+        // Retry with a smaller 7-day cache if storage quota is full.
         try {
           const trimmed: ChartCache = Object.fromEntries(
             Object.entries(charts).filter(
@@ -202,6 +215,7 @@ export function GoogleHealthPanel({
           await saveChartCache(authorization.accountId, trimmed);
         } catch {
           chartFailures++;
+          if (!chartReason) chartReason = "storage";
         }
       }
       if (!valid()) return;
@@ -213,7 +227,7 @@ export function GoogleHealthPanel({
             ? healthSyncStatus(authorization.accountId).completedAt
             : Date.now(),
         message: chartFailures
-          ? "Some charts could not update. Retry sync."
+          ? `Some charts could not update${chartReason ? ` (${chartReason})` : ""}. Retry sync.`
           : unavailable.length
             ? `Missing access: ${unavailable.join(", ")}.`
             : undefined,
