@@ -18,7 +18,7 @@ import {
   type HealthStatus,
 } from "./health-types";
 import { localDate, sleepLabel } from "./model";
-import { useStore } from "./store";
+import { useStore, useStoreSelector } from "./store";
 import { Button, C, ErrorText, Panel, Row, styles, T } from "./ui";
 import {
   WatchActivityIcon,
@@ -550,17 +550,18 @@ export function WatchSummary({ date }: { date: string }) {
 }
 function WatchSummaryContent({ date }: { date: string }) {
   const [detail, setDetail] = useState<WatchWorkout | "heart" | null>(null);
-  const { state } = useStore();
+  const healthConnect = useStoreSelector((s) => s.state.healthConnect);
+  const googleHealth = useStoreSelector((s) => s.state.googleHealth);
   const day = {
-    ...state.healthConnect?.days[date],
-    ...state.googleHealth?.days[date],
+    ...healthConnect?.days[date],
+    ...googleHealth?.days[date],
   };
-  const direct = state.googleHealth?.days[date]?.restingHeartRate;
-  const resting = direct ?? state.healthConnect?.days[date]?.restingHeartRate;
+  const direct = googleHealth?.days[date]?.restingHeartRate;
+  const resting = direct ?? healthConnect?.days[date]?.restingHeartRate;
   function showDetail(next: WatchWorkout | "heart") {
     setDetail(next);
   }
-  if (!state.healthConnect && !state.googleHealth) return null;
+  if (!healthConnect && !googleHealth) return null;
   return (
     <Panel>
       <T kind="heading">From your watch</T>
