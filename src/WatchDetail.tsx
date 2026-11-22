@@ -686,7 +686,7 @@ export function WatchDetail({
       </Row>
       {workout ? (
         <>
-          {!!routePoints?.length && (
+          {!!routePoints?.length ? (
             <RouteMap
               points={routePoints}
               color={
@@ -702,6 +702,16 @@ export function WatchDetail({
                   : undefined
               }
             />
+          ) : (
+            loaded &&
+            (category === "run" ||
+              category === "walk" ||
+              category === "cycle") && (
+              <T kind="small" style={{ color: C.muted }}>
+                No GPS route available for this workout. For outdoor routes,
+                reconnect Google Health with Location access and sync again.
+              </T>
+            )
           )}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
             {stats.map((stat) => (

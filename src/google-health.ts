@@ -3,11 +3,17 @@ import type { HealthHistory } from "./health-types";
 
 export const GOOGLE_HEALTH_SCOPE =
   "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly";
+export const GOOGLE_HEALTH_LOCATION_SCOPE =
+  "https://www.googleapis.com/auth/googlehealth.location.readonly";
 export const GOOGLE_HEALTH_SOURCE = "google-health-api";
 export const GOOGLE_HEALTH_SCOPES = [
   GOOGLE_HEALTH_SCOPE,
   "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
   "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
+];
+export const GOOGLE_HEALTH_REQUEST_SCOPES = [
+  ...GOOGLE_HEALTH_SCOPES,
+  GOOGLE_HEALTH_LOCATION_SCOPE,
 ];
 type Json = Record<string, unknown>;
 const object = (v: unknown): v is Json =>
