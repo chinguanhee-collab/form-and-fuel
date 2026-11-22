@@ -161,6 +161,7 @@ test("the catalogue contains unique guides with valid anatomy and honest motion 
     "pushUp",
     "gluteBridge",
     "dumbbellFloorPress",
+    "barbellBench",
   ]);
   for (const id of motionIds) {
     assert.ok(exerciseById[id]);

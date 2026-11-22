@@ -43,8 +43,8 @@ test("jittered display callbacks retain real elapsed time instead of truncating 
   assert.ok(draws >= 285 && draws <= 288);
   assert.ok(Math.abs(last - (now % 4000)) < 17);
 });
-test("all six anatomical drawings retain finite transform/foot geometry through a repetition", () => {
-  assert.equal(motionIds.length, 6);
+test("all seven anatomical drawings retain finite transform/foot geometry through a repetition", () => {
+  assert.equal(motionIds.length, 7);
   for (const id of motionIds)
     for (let step = 0; step <= 200; step++) {
       const frame = anatomyFrame(id, anatomyRig(id, step / 200)!);

@@ -1,6 +1,7 @@
 import React, { memo, useId, useImperativeHandle, useRef } from "react";
 import { Platform } from "react-native";
 import {
+  Circle,
   Defs,
   Ellipse,
   G,
@@ -333,6 +334,41 @@ const Atlas = memo(function Atlas({
           strokeWidth={1}
         />
       </G>
+
+      <G id={`${prefix}-barbell`}>
+        <Circle
+          cx={0}
+          cy={0}
+          r={24}
+          fill="#323634"
+          stroke="#1b1d1c"
+          strokeWidth={1.6}
+        />
+        <Circle
+          cx={0}
+          cy={0}
+          r={19}
+          fill="none"
+          stroke="#535854"
+          strokeWidth={1.1}
+        />
+        <Circle
+          cx={0}
+          cy={0}
+          r={10.5}
+          fill="#414542"
+          stroke="#252826"
+          strokeWidth={1}
+        />
+        <Circle
+          cx={0}
+          cy={0}
+          r={4.2}
+          fill={`url(#${prefix}-metal)`}
+          stroke="#3e4240"
+          strokeWidth={0.9}
+        />
+      </G>
     </Defs>
   );
 });
@@ -414,7 +450,10 @@ export const AnatomicalFigure = memo(function AnatomicalFigure({
         far ? undefined : "anatomy-moving-forearm",
       )}
       {atlasPart("hand", `${far ? "far" : "near"}-hand`)}
-      {rig.weight && atlasPart("dumbbell", `${far ? "far" : "near"}-dumbbell`)}
+      {rig.weight &&
+        (id === "barbellBench"
+          ? !far && atlasPart("barbell", "near-dumbbell")
+          : atlasPart("dumbbell", `${far ? "far" : "near"}-dumbbell`))}
     </G>
   );
   return (

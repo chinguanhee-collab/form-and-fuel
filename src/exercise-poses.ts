@@ -150,6 +150,29 @@ export const exercisePoses = {
       weight: hand,
     };
   },
+  barbellBench(phase): Pose {
+    const shoulder: Point = [110, 200];
+    // Slight J-curve from shoulder lockout down toward mid-lower chest.
+    const hand: Point = [110 + 18 * phase, 115 + 58 * phase];
+    const elbow = bentJoint(shoulder, hand, 42, 44, 1);
+    return {
+      head: [84, 203],
+      body: [
+        [
+          [98, 202],
+          shoulder,
+          [178, 206],
+          [224, 211],
+          [232, 260],
+          [236, 268],
+          [256, 268],
+        ],
+        [shoulder, elbow, hand],
+      ],
+      joint: elbow,
+      weight: hand,
+    };
+  },
 } satisfies Record<string, (phase: number) => Pose>;
 
 export const motionIds = Object.keys(exercisePoses);
