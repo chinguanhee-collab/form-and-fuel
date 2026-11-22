@@ -3,6 +3,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { router, usePathname } from "expo-router";
@@ -171,6 +172,39 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     { width } = useWindowDimensions();
   const desktop = width >= 1100;
   const { user } = useAccount();
+  const editorRef = useRef(editor);
+  const pushedHistory = useRef(false);
+  const closingFromPop = useRef(false);
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    if (editor && !pushedHistory.current) {
+      window.history.pushState({ ffEditor: true }, "");
+      pushedHistory.current = true;
+    } else if (!editor) {
+      if (closingFromPop.current) {
+        closingFromPop.current = false;
+        pushedHistory.current = false;
+      } else if (pushedHistory.current && window.history.state?.ffEditor) {
+        pushedHistory.current = false;
+        window.history.back();
+      }
+    }
+  }, [editor]);
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const onPop = () => {
+      if (editorRef.current) {
+        closingFromPop.current = true;
+        pushedHistory.current = false;
+        setEditor(null);
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [setEditor]);
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (editor) {

@@ -13,9 +13,12 @@ const types = {
   ".css": "text/css",
   ".ttf": "font/ttf",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
   ".ico": "image/x-icon",
   ".svg": "image/svg+xml",
   ".mp4": "video/mp4",
+  ".webmanifest": "application/manifest+json",
 };
 http
   .createServer((req, res) => {

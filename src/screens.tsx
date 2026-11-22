@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useReducedMotion } from "./motion";
 import { font } from "./typography";
 import { dailyTraining } from "./daily-training";
@@ -686,18 +686,22 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
     [visible, setVisible] = useState(12),
     wide = useWide();
   const m = (muscles as any)[selected],
-    p = m.parts[part],
-    list = findExercises(query).filter(
-      (e) =>
-        (!selectedOnly ||
-          e.muscles.includes(selected) ||
-          m.parts.some((part: { moves: string[] }) =>
-            part.moves.some((id) => canonicalExerciseId(id) === e.id),
-          )) &&
-        (!demonstrations || motionIds.includes(e.id)) &&
-        (!favourites ||
-          state.favourites.some((id) => canonicalExerciseId(id) === e.id)),
-    );
+    p = m.parts[part];
+  const list = useMemo(
+    () =>
+      findExercises(query).filter(
+        (e) =>
+          (!selectedOnly ||
+            e.muscles.includes(selected) ||
+            m.parts.some((part: { moves: string[] }) =>
+              part.moves.some((id) => canonicalExerciseId(id) === e.id),
+            )) &&
+          (!demonstrations || motionIds.includes(e.id)) &&
+          (!favourites ||
+            state.favourites.some((id) => canonicalExerciseId(id) === e.id)),
+      ),
+    [query, selectedOnly, selected, m, demonstrations, favourites, state.favourites],
+  );
   function choose(id: string) {
     if (!anatomy[side].regions.some((r) => r.muscle === id)) {
       const other = side === "front" ? "back" : "front";
@@ -1191,6 +1195,7 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
     total = totalsFor(state, date),
     meals = state.meals.filter((meal) => meal.date === date);
   const [showDishes, setShowDishes] = useState(false);
+  const [confirmDishId, setConfirmDishId] = useState<string | null>(null);
   return (
     <>
       <Heading
@@ -1327,19 +1332,51 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
             {showDishes &&
               (state.dishes.length ? (
                 state.dishes.map((d) => (
-                  <Row key={d.id}>
-                    <View style={{ flex: 1 }}>
-                      <T>{d.name}</T>
-                      <T kind="small" style={{ color: C.muted }}>
-                        {d.calories} kcal
-                      </T>
-                    </View>
-                    <Button
-                      label="Remove"
-                      compact
-                      onPress={() => dispatch({ type: "removeDish", id: d.id })}
-                    />
-                  </Row>
+                  <View key={d.id} style={{ gap: 8 }}>
+                    <Row>
+                      <View style={{ flex: 1 }}>
+                        <T>{d.name}</T>
+                        <T kind="small" style={{ color: C.muted }}>
+                          {d.calories} kcal · P {d.protein}g · C {d.carbs}g · F{" "}
+                          {d.fat}g
+                        </T>
+                      </View>
+                      <Button
+                        label="Edit"
+                        accessibilityLabel={`Edit ${d.name}`}
+                        compact
+                        onPress={() => open({ kind: "dish", date, id: d.id })}
+                      />
+                      <Button
+                        label="Remove"
+                        accessibilityLabel={`Remove ${d.name}`}
+                        compact
+                        onPress={() =>
+                          setConfirmDishId((cur) => (cur === d.id ? null : d.id))
+                        }
+                      />
+                    </Row>
+                    {confirmDishId === d.id && (
+                      <Row style={{ justifyContent: "flex-end", gap: 8 }}>
+                        <T kind="small" style={{ color: C.muted, flex: 1 }}>
+                          Remove “{d.name}” from saved dishes?
+                        </T>
+                        <Button
+                          compact
+                          label="Cancel"
+                          onPress={() => setConfirmDishId(null)}
+                        />
+                        <Button
+                          compact
+                          label="Confirm remove"
+                          onPress={() => {
+                            dispatch({ type: "removeDish", id: d.id });
+                            setConfirmDishId(null);
+                          }}
+                        />
+                      </Row>
+                    )}
+                  </View>
                 ))
               ) : (
                 <Empty message="No saved dishes yet. Save a dish while logging a meal to reuse it." />
@@ -1364,6 +1401,35 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
   last.setMonth(last.getMonth() + 1, 0);
   const days = last.getDate(),
     offset = (first.getDay() + 6) % 7;
+  const recordDates = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of state.meals) set.add(m.date);
+    for (const s of state.sessions) if (s.completedAt) set.add(s.date);
+    for (const key of Object.keys(state.recovery)) set.add(key);
+    for (const [key, day] of Object.entries(state.googleHealth?.days ?? {})) {
+      if (
+        Object.values(day).some((value) =>
+          Array.isArray(value) ? value.length > 0 : value != null,
+        )
+      )
+        set.add(key);
+    }
+    for (const [key, day] of Object.entries(state.healthConnect?.days ?? {})) {
+      if (Object.values(day).some((value) => value != null)) set.add(key);
+    }
+    return set;
+  }, [
+    state.meals,
+    state.sessions,
+    state.recovery,
+    state.googleHealth,
+    state.healthConnect,
+  ]);
+  const plannedWeekdays = useMemo(() => {
+    const set = new Set<number>();
+    for (const r of state.routines) for (const d of r.weekdays) set.add(d);
+    return set;
+  }, [state.routines]);
   function moveMonth(delta: number) {
     const d = new Date(first);
     d.setMonth(d.getMonth() + delta);
@@ -1451,20 +1517,8 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
                 );
               const day = String(i - offset + 1).padStart(2, "0"),
                 key = `${month}-${day}`,
-                hasRecords =
-                  state.meals.some((m) => m.date === key) ||
-                  state.sessions.some((s) => s.date === key && s.completedAt) ||
-                  !!state.recovery[key] ||
-                  Object.values(state.googleHealth?.days[key] ?? {}).some(
-                    (value) =>
-                      Array.isArray(value) ? value.length > 0 : value != null,
-                  ) ||
-                  Object.values(state.healthConnect?.days[key] ?? {}).some(
-                    (value) => value != null,
-                  ),
-                planned = state.routines.some((r) =>
-                  r.weekdays.includes(weekday(key)),
-                );
+                hasRecords = recordDates.has(key),
+                planned = plannedWeekdays.has(weekday(key));
               return (
                 <Pressable
                   key={key}

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useMemo, useState, useRef } from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { ChevronLeft, ChevronRight } from "./icons";
 import { metricPalette } from "./metric-palette";
@@ -16,7 +16,7 @@ import {
 import type { Meal, Tab } from "./model";
 import type { Editor } from "./editors";
 import { progressDays } from "./progress-core";
-import { Button, C, IconButton, Panel, Row, T } from "./ui";
+import { Button, C, Field, IconButton, Panel, Row, T } from "./ui";
 import { scaleMeal } from "./quick-meal-core";
 
 export function DailyOverview({
@@ -232,7 +232,10 @@ export function ProgressTrends({
   const [period, setPeriod] = useState(7),
     [selected, setSelected] = useState("restingHeartRate"),
     [expanded, setExpanded] = useState(false);
-  const days = progressDays(state, date, period);
+  const days = useMemo(
+    () => progressDays(state, date, period),
+    [state, date, period],
+  );
   const series = [
     {
       key: "sessions" as const,
@@ -459,14 +462,38 @@ export function QuickMeals({ date }: { date: string }) {
   const [portion, setPortion] = useState(1);
   const [source, setSource] = useState<"saved" | "recent">("saved");
   const [editPortion, setEditPortion] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [query, setQuery] = useState("");
   const lastTap = useRef({ key: "", at: 0 });
   const [pending, setPending] = useState<Meal[] | null>(null);
-  const yesterday = state.meals.filter((m) => m.date === shiftDate(date, -1));
-  const recent = [...state.meals]
-    .filter((m) => m.date < date)
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .filter((m, i, all) => all.findIndex((x) => x.name === m.name) === i)
-    .slice(0, 3);
+  const yesterday = useMemo(
+    () => state.meals.filter((m) => m.date === shiftDate(date, -1)),
+    [state.meals, date],
+  );
+  const recent = useMemo(
+    () =>
+      [...state.meals]
+        .filter((m) => m.date < date)
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .filter((m, i, all) => all.findIndex((x) => x.name === m.name) === i)
+        .slice(0, 12),
+    [state.meals, date],
+  );
+  const activePool = useMemo(
+    () =>
+      (source === "saved" && state.dishes.length) || !recent.length
+        ? state.dishes
+        : recent,
+    [source, state.dishes, recent],
+  );
+  const filteredPool = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q
+      ? activePool.filter((item) => item.name.toLowerCase().includes(q))
+      : activePool;
+  }, [activePool, query]);
+  const visibleItems =
+    showAll || query.trim() ? filteredPool : filteredPool.slice(0, 3);
   function add(meals: Meal[], now: number) {
     const key = meals.map((m) => m.id).join("|") + ":" + date;
     if (lastTap.current.key === key && now - lastTap.current.at < 1000) return;
@@ -529,10 +556,16 @@ export function QuickMeals({ date }: { date: string }) {
           />
         </View>
       )}
-      {((source === "saved" && state.dishes.length) || !recent.length
-        ? state.dishes.slice(0, 3)
-        : recent
-      ).map((item) => (
+      {activePool.length > 3 && (
+        <Field
+          label="Search quick meals"
+          hideLabel
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search dishes or recent meals"
+        />
+      )}
+      {visibleItems.map((item) => (
         <Row key={item.id}>
           <View style={{ flex: 1 }}>
             <T>{item.name}</T>
@@ -548,6 +581,18 @@ export function QuickMeals({ date }: { date: string }) {
           />
         </Row>
       ))}
+      {!query.trim() && filteredPool.length > 3 && (
+        <Button
+          compact
+          label={showAll ? "Show less" : `Show all (${filteredPool.length})`}
+          onPress={() => setShowAll((v) => !v)}
+        />
+      )}
+      {!!query.trim() && !filteredPool.length && (
+        <T kind="small" style={{ color: C.muted }}>
+          No matching meals.
+        </T>
+      )}
       {yesterday.length > 0 && (
         <Button
           compact

@@ -67,6 +67,21 @@ export type Recovery = {
   workoutCalories: number | null;
   totalCalories: number | null;
 };
+export type WeightUnit = "kg" | "lb";
+export type AppPreferences = {
+  autoplayDemos: boolean;
+  weightUnit?: WeightUnit;
+};
+const KG_TO_LB = 2.20462262;
+export function kgToLb(kg: number): number {
+  return Math.round(kg * KG_TO_LB * 10) / 10;
+}
+export function lbToKg(lb: number): number {
+  return Math.round((lb / KG_TO_LB) * 100) / 100;
+}
+export function formatWeight(kg: number, unit: WeightUnit = "kg"): string {
+  return unit === "lb" ? `${kgToLb(kg)} lb` : `${kg} kg`;
+}
 export type AppState = {
   schema: 1;
   sample: boolean;
@@ -82,7 +97,7 @@ export type AppState = {
   googleHealth?: HealthHistory;
   weightHistory?: Record<string, number>;
   targetPreferences?: TargetPreferences;
-  preferences?: { autoplayDemos: boolean };
+  preferences?: AppPreferences;
 };
 export type Exercise = {
   id: string;
@@ -327,7 +342,7 @@ export type Action =
   | { type: "profile"; profile: Profile; date?: string }
   | { type: "weighIn"; date: string; weightKg: number }
   | { type: "targetPreferences"; preferences: TargetPreferences }
-  | { type: "preferences"; preferences: { autoplayDemos: boolean } }
+  | { type: "preferences"; preferences: AppPreferences }
   | { type: "targets"; date: string; targets: Targets }
   | { type: "meal"; meal: Meal }
   | { type: "removeMeal"; id: string }
@@ -881,8 +896,14 @@ function validHealthHistory(v: unknown): v is HealthHistory {
     )
   );
 }
-function validPreferences(value: unknown): value is { autoplayDemos: boolean } {
-  return object(value) && typeof value.autoplayDemos === "boolean";
+function validPreferences(value: unknown): value is AppPreferences {
+  return (
+    object(value) &&
+    typeof value.autoplayDemos === "boolean" &&
+    (value.weightUnit === undefined ||
+      value.weightUnit === "kg" ||
+      value.weightUnit === "lb")
+  );
 }
 function validTargetPreferences(value: unknown): value is TargetPreferences {
   return (

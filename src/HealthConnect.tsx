@@ -18,7 +18,7 @@ import {
   type HealthStatus,
 } from "./health-types";
 import { localDate, sleepLabel } from "./model";
-import { useStore, useStoreSelector } from "./store";
+import { useStore, useStoreActions, useStoreSelector } from "./store";
 import { Button, C, ErrorText, Panel, Row, styles, T } from "./ui";
 import {
   WatchActivityIcon,
@@ -546,7 +546,7 @@ export function ImportedRecovery({ date }: { date: string }) {
 }
 
 export function WatchSummary({ date }: { date: string }) {
-  const { storageKey } = useStore();
+  const { storageKey } = useStoreActions();
   return <WatchSummaryContent key={storageKey + date} date={date} />;
 }
 function WatchSummaryContent({ date }: { date: string }) {

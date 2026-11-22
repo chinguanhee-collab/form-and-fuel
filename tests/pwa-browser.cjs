@@ -2,8 +2,12 @@ const { chromium, expect } = require("@playwright/test");
 const fs = require("node:fs");
 const url = process.env.FF_TEST_URL || "http://localhost:4203";
 (async () => {
+  const defaultChrome = "C:/Program Files/Google/Chrome/Application/chrome.exe";
+  const executablePath =
+    process.env.CHROME_PATH ||
+    (fs.existsSync(defaultChrome) ? defaultChrome : undefined);
   const browser = await chromium.launch({
-    executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    ...(executablePath ? { executablePath } : {}),
     headless: true,
   });
   try {

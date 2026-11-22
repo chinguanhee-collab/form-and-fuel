@@ -19,6 +19,7 @@ export type WorkoutEvent =
   | { kind: "editLast"; now: number; setId: string; entry: Entry }
   | { kind: "undoLast"; now: number; setId: string }
   | { kind: "startNext"; now: number; setId: string }
+  | { kind: "selectExercise"; now: number; exerciseId: string }
   | { kind: "pause" | "resume" | "skipRest"; now: number }
   | { kind: "restDuration"; now: number; seconds: 60 | 90 | 120 };
 
@@ -203,6 +204,22 @@ export function transitionWorkout(
     return runner.phase === "rest" && restRemaining(session, now) > 0
       ? { ...session, runner, restUntil: now }
       : session;
+  }
+  if (event.kind === "selectExercise") {
+    const targetSet = orderedSets(session).find(
+      (set) => set.exerciseId === event.exerciseId && !set.complete,
+    );
+    if (!targetSet) return session;
+    return {
+      ...session,
+      restUntil: null,
+      runner: {
+        ...runner,
+        currentSetId: targetSet.id,
+        phase: "exercise",
+        remainingRestMs: null,
+      },
+    };
   }
   if (event.kind === "startNext") {
     if (

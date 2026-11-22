@@ -5,10 +5,18 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Platform, View, type Text } from "react-native";
+import { Platform, ScrollView, View, type Text } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { useStore } from "./store";
-import { type LoggedSet, type Session, uid } from "./model";
+import {
+  formatWeight,
+  kgToLb,
+  lbToKg,
+  type LoggedSet,
+  type Session,
+  type WeightUnit,
+  uid,
+} from "./model";
 import {
   createLoggedSet,
   exerciseById,
@@ -123,6 +131,11 @@ function RestStage({
     session.restUntil != null,
     session.restUntil ?? null,
   );
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    Platform.OS === "web" && typeof Notification !== "undefined"
+      ? Notification.permission
+      : "unsupported",
+  );
   const remaining = Math.max(0, (session.restUntil ?? now) - now),
     ready = remaining === 0;
   const totalMs = Math.max(1000, runner.restSeconds * 1000);
@@ -139,6 +152,8 @@ function RestStage({
         ready={ready}
         visible={visible}
         alertKey={`${session.id}:${session.restUntil}`}
+        restUntil={session.restUntil ?? null}
+        nextExerciseName={exerciseName}
       >
         <StageHeading
           label={ready ? "Rest complete" : "Rest"}
@@ -237,6 +252,24 @@ function RestStage({
               }
             />
           ))}
+          {Platform.OS === "web" &&
+            (notifPermission === "default" || notifPermission === "granted") && (
+              <Button
+                compact
+                selected={notifPermission === "granted"}
+                label={
+                  notifPermission === "granted"
+                    ? "Alerts: On"
+                    : "Enable rest alerts"
+                }
+                onPress={() => {
+                  if (typeof Notification === "undefined") return;
+                  void Notification.requestPermission().then((perm) =>
+                    setNotifPermission(perm),
+                  );
+                }}
+              />
+            )}
         </Row>
       </WorkoutRestCue>
     </MotionSurface>
@@ -246,23 +279,35 @@ function RestStage({
 function ActiveSet({
   set,
   paused,
+  weightUnit,
   onEntry,
   onComplete,
   onInvalid,
 }: {
   set: LoggedSet;
   paused: boolean;
+  weightUnit: WeightUnit;
   onEntry: (patch: SetPatch) => void;
   onComplete: (patch: SetPatch) => void;
   onInvalid: (message: string | null) => void;
 }) {
   const tracking = trackingKind(set.exerciseId);
-  const [weight, setWeight] = useState(String(set.weightKg)),
+  const isLb = weightUnit === "lb";
+  const [weight, setWeight] = useState(
+      String(isLb ? kgToLb(set.weightKg) : set.weightKg),
+    ),
     [amount, setAmount] = useState(initialSetAmount(set, tracking)),
     [error, setError] = useState("");
+  function toKgText(displayWeight: string) {
+    if (!isLb) return displayWeight;
+    const trimmed = displayWeight.trim();
+    if (!trimmed) return "";
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? String(lbToKg(n)) : displayWeight;
+  }
   let invalid: string | null = null;
   try {
-    parseSetEntry(weight, amount, tracking);
+    parseSetEntry(toKgText(weight), amount, tracking);
   } catch (e) {
     invalid = (e as Error).message;
   }
@@ -274,7 +319,7 @@ function ActiveSet({
     setWeight(nextWeight);
     setAmount(nextAmount);
     try {
-      onEntry(parseSetEntry(nextWeight, nextAmount, tracking));
+      onEntry(parseSetEntry(toKgText(nextWeight), nextAmount, tracking));
       setError("");
     } catch {
       /* Keep the editable draft; completion/exit validates it. */
@@ -289,6 +334,8 @@ function ActiveSet({
       ),
     );
   }
+  const bigStep = isLb ? 5 : 2.5;
+  const smallStep = isLb ? 1 : 0.5;
   const label =
     tracking === "reps"
       ? "Reps"
@@ -301,7 +348,7 @@ function ActiveSet({
       <Row style={{ alignItems: "flex-start" }}>
         <View style={{ flex: 1, gap: 10 }}>
           <Field
-            label="Weight (kg)"
+            label={isLb ? "Weight (lb)" : "Weight (kg)"}
             value={weight}
             editable={!paused}
             keyboardType="decimal-pad"
@@ -310,27 +357,27 @@ function ActiveSet({
           <Row style={{ justifyContent: "flex-start", flexWrap: "wrap", gap: 6 }}>
             <Button
               compact
-              label="−2.5"
-              accessibilityLabel="Decrease weight by 2.5 kg"
-              onPress={() => edit(step(weight, -2.5, 0), amount)}
+              label={`−${bigStep}`}
+              accessibilityLabel={`Decrease weight by ${bigStep} ${weightUnit}`}
+              onPress={() => edit(step(weight, -bigStep, 0), amount)}
             />
             <Button
               compact
               label="−"
-              accessibilityLabel="Decrease weight by 0.5 kg"
-              onPress={() => edit(step(weight, -0.5, 0), amount)}
+              accessibilityLabel={`Decrease weight by ${smallStep} ${weightUnit}`}
+              onPress={() => edit(step(weight, -smallStep, 0), amount)}
             />
             <Button
               compact
               label="+"
-              accessibilityLabel="Increase weight by 0.5 kg"
-              onPress={() => edit(step(weight, 0.5, 0), amount)}
+              accessibilityLabel={`Increase weight by ${smallStep} ${weightUnit}`}
+              onPress={() => edit(step(weight, smallStep, 0), amount)}
             />
             <Button
               compact
-              label="+2.5"
-              accessibilityLabel="Increase weight by 2.5 kg"
-              onPress={() => edit(step(weight, 2.5, 0), amount)}
+              label={`+${bigStep}`}
+              accessibilityLabel={`Increase weight by ${bigStep} ${weightUnit}`}
+              onPress={() => edit(step(weight, bigStep, 0), amount)}
             />
           </Row>
         </View>
@@ -368,7 +415,7 @@ function ActiveSet({
         disabled={paused}
         onPress={() => {
           try {
-            onComplete(parseSetEntry(weight, amount, tracking));
+            onComplete(parseSetEntry(toKgText(weight), amount, tracking));
             setError("");
           } catch (e) {
             setError((e as Error).message);
@@ -524,6 +571,7 @@ export function WorkoutRunner({
   guardMessage: () => string | null;
 }) {
   const { state, dispatch } = useStore();
+  const weightUnit: WeightUnit = state.preferences?.weightUnit ?? "kg";
   const [options, setOptions] = useState(false),
     [techniqueFor, setTechniqueFor] = useState<string | null>(null),
     [previousFor, setPreviousFor] = useState<string | null>(null);
@@ -624,15 +672,65 @@ export function WorkoutRunner({
           />
         </View>
         {runner.phase !== "complete" && !paused && (
-          <Button
-            compact
-            label="Pause workout"
-            onPress={() =>
-              event({ kind: paused ? "resume" : "pause", now: Date.now() })
-            }
-          />
+          <Row style={{ gap: 8 }}>
+            <Button
+              compact
+              label={weightUnit.toUpperCase()}
+              accessibilityLabel={`Switch weight unit to ${weightUnit === "kg" ? "lb" : "kg"}`}
+              onPress={() =>
+                dispatch({
+                  type: "preferences",
+                  preferences: {
+                    autoplayDemos: state.preferences?.autoplayDemos !== false,
+                    weightUnit: weightUnit === "kg" ? "lb" : "kg",
+                  },
+                })
+              }
+            />
+            <Button
+              compact
+              label="Pause workout"
+              onPress={() =>
+                event({ kind: paused ? "resume" : "pause", now: Date.now() })
+              }
+            />
+          </Row>
         )}
       </Row>
+      {groups.length > 1 && !paused && runner.phase !== "complete" && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+        >
+          {groups.map((exerciseId) => {
+            const exSets = sets.filter((s) => s.exerciseId === exerciseId);
+            const exDone = exSets.filter((s) => s.complete).length;
+            const isCurrent = current?.exerciseId === exerciseId;
+            const allDone = exDone === exSets.length;
+            const exName = exerciseById[exerciseId]?.name ?? exerciseId;
+            return (
+              <Button
+                key={exerciseId}
+                compact
+                selected={isCurrent}
+                disabled={allDone}
+                label={`${exName} · ${exDone}/${exSets.length}`}
+                accessibilityLabel={`Switch to ${exName}, ${exDone} of ${exSets.length} sets completed`}
+                onPress={() => {
+                  if (!isCurrent && !allDone) {
+                    event({
+                      kind: "selectExercise",
+                      now: Date.now(),
+                      exerciseId,
+                    });
+                  }
+                }}
+              />
+            );
+          })}
+        </ScrollView>
+      )}
       <View
         accessibilityRole="progressbar"
         accessibilityLabel="Workout sets"
@@ -698,9 +796,10 @@ export function WorkoutRunner({
               </StageHeading>
             </View>
             <ActiveSet
-              key={`${current.id}:${version}`}
+              key={`${current.id}:${version}:${weightUnit}`}
               set={current}
               paused={paused}
+              weightUnit={weightUnit}
               onInvalid={onInvalid}
               onEntry={(patch) =>
                 dispatch({
@@ -755,7 +854,7 @@ export function WorkoutRunner({
                     {previous.sets
                       .map(
                         (set) =>
-                          `${set.weightKg} kg × ${trackingKind(current.exerciseId) === "duration" ? `${set.durationSeconds ?? 0}s` : trackingKind(current.exerciseId) === "distance" ? `${set.distanceMetres ?? 0}m` : set.reps}`,
+                          `${formatWeight(set.weightKg, weightUnit)} × ${trackingKind(current.exerciseId) === "duration" ? `${set.durationSeconds ?? 0}s` : trackingKind(current.exerciseId) === "distance" ? `${set.distanceMetres ?? 0}m` : set.reps}`,
                       )
                       .join(" · ")}
                   </T>

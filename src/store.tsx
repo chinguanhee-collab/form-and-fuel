@@ -12,7 +12,7 @@ import { STORAGE_KEY } from "./model";
 import { createWorkspace, WorkspaceSnapshot } from "./workspace";
 import { readMobileCloud, writeMobileCloud } from "./cloud-storage";
 
-type Store = WorkspaceSnapshot & {
+type StoreActions = {
   dispatch: ReturnType<typeof createWorkspace>["dispatch"];
   retry: () => void;
   storageKey: string;
@@ -22,7 +22,9 @@ type Store = WorkspaceSnapshot & {
   resolveCloud: (choice: "local" | "remote") => Promise<void>;
   importGuest: () => Promise<void>;
 };
+type Store = WorkspaceSnapshot & StoreActions;
 const Context = createContext<Store | null>(null);
+const ActionsContext = createContext<StoreActions | null>(null);
 const WorkspaceContext = createContext<ReturnType<typeof createWorkspace> | null>(
   null,
 );
@@ -77,9 +79,8 @@ export function StoreProvider({
     });
     return () => sub.remove();
   }, [workspace, accountId]);
-  const value = useMemo<Store>(
+  const actions = useMemo<StoreActions>(
     () => ({
-      ...snapshot,
       dispatch: workspace.dispatch,
       retry: workspace.retry,
       storageKey,
@@ -89,11 +90,20 @@ export function StoreProvider({
       resolveCloud: workspace.resolveCloud,
       importGuest: workspace.importGuest,
     }),
-    [snapshot, workspace, storageKey],
+    [workspace, storageKey],
+  );
+  const value = useMemo<Store>(
+    () => ({
+      ...snapshot,
+      ...actions,
+    }),
+    [snapshot, actions],
   );
   return (
     <WorkspaceContext.Provider value={workspace}>
-      <Context.Provider value={value}>{children}</Context.Provider>
+      <ActionsContext.Provider value={actions}>
+        <Context.Provider value={value}>{children}</Context.Provider>
+      </ActionsContext.Provider>
     </WorkspaceContext.Provider>
   );
 }
@@ -101,6 +111,11 @@ export function useStore() {
   const value = useContext(Context);
   if (!value) throw Error("Missing StoreProvider");
   return value;
+}
+export function useStoreActions() {
+  const actions = useContext(ActionsContext);
+  if (!actions) throw Error("Missing StoreProvider");
+  return actions;
 }
 export function useStoreSelector<T>(
   selector: (snapshot: WorkspaceSnapshot) => T,

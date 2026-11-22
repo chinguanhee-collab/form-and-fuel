@@ -2,15 +2,71 @@ import React, { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { useReducedMotion } from "./motion";
 
+function fireRestAudioAndHaptics() {
+  try {
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      navigator.vibrate([120, 80, 180]);
+    }
+    const AudioCtx =
+      typeof window !== "undefined"
+        ? window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext
+        : undefined;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.setValueAtTime(880, now + 0.14);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.32);
+      osc.onended = () => {
+        void ctx.close();
+      };
+    }
+  } catch {
+    /* Audio/haptics may be blocked before user gesture. */
+  }
+}
+
+function showRestNotification(alertKey: string, nextExerciseName?: string) {
+  try {
+    if (
+      typeof Notification === "undefined" ||
+      Notification.permission !== "granted"
+    )
+      return;
+    new Notification("Rest complete", {
+      body: nextExerciseName
+        ? `Up next: ${nextExerciseName}`
+        : "Time for your next set.",
+      tag: alertKey,
+    });
+  } catch {
+    /* Ignore notification errors in restricted contexts. */
+  }
+}
+
 export function WorkoutRestCue({
   ready,
   visible,
   alertKey,
+  restUntil,
+  nextExerciseName,
   children,
 }: {
   ready: boolean;
   visible: boolean;
   alertKey: string;
+  restUntil?: number | null;
+  nextExerciseName?: string;
   children: React.ReactNode;
 }) {
   const reduced = useReducedMotion();
@@ -20,38 +76,29 @@ export function WorkoutRestCue({
   useEffect(() => {
     if (!ready || !visible || cued.current === alertKey) return;
     cued.current = alertKey;
-    try {
-      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-        navigator.vibrate([120, 80, 180]);
-      }
-      const AudioCtx =
-        typeof window !== "undefined"
-          ? window.AudioContext ||
-            (window as unknown as { webkitAudioContext?: typeof AudioContext })
-              .webkitAudioContext
-          : undefined;
-      if (AudioCtx) {
-        const ctx = new AudioCtx();
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(660, now);
-        osc.frequency.setValueAtTime(880, now + 0.14);
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.32);
-        osc.onended = () => {
-          void ctx.close();
-        };
-      }
-    } catch {
-      /* Audio/haptics may be blocked before user gesture. */
-    }
+    fireRestAudioAndHaptics();
   }, [ready, visible, alertKey]);
+  useEffect(() => {
+    if (restUntil == null || cued.current === alertKey) return;
+    const trigger = () => {
+      if (cued.current === alertKey || Date.now() < restUntil) return;
+      cued.current = alertKey;
+      fireRestAudioAndHaptics();
+      if (typeof document !== "undefined" && document.hidden) {
+        showRestNotification(alertKey, nextExerciseName);
+      }
+    };
+    const delay = Math.max(0, restUntil - Date.now());
+    const timer = window.setTimeout(trigger, delay);
+    const onVisibility = () => {
+      if (!document.hidden) trigger();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [restUntil, alertKey, nextExerciseName]);
   useEffect(() => {
     const element = overlay.current as unknown as HTMLElement | null;
     if (!element) return;
