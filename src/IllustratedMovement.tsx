@@ -11,11 +11,14 @@ import type { IllustratedMovementId } from "./exercise-media";
 // Bundled once for offline playback in every matching exercise context.
 const pushUpClip = require("../assets/exercises/pushup-illustrated.mp4");
 const pushUpPoster = require("../assets/exercises/pushup-poster.jpg");
-const benchFrames = {
-  top: require("../assets/exercises/chest/barbellBench-top.jpg"),
-  mid: require("../assets/exercises/chest/barbellBench-mid.jpg"),
-  bottom: require("../assets/exercises/chest/barbellBench-bottom.jpg"),
-};
+const benchFrames = [
+  require("../assets/exercises/chest/barbellBench-top.jpg"),
+  require("../assets/exercises/chest/barbellBench-f2.jpg"),
+  require("../assets/exercises/chest/barbellBench-f3.jpg"),
+  require("../assets/exercises/chest/barbellBench-f4.jpg"),
+  require("../assets/exercises/chest/barbellBench-f5.jpg"),
+];
+const benchPositions = [0.0, 0.18, 0.38, 0.58, 1.0];
 
 export function IllustratedMovement({
   id = "pushUp",
@@ -72,9 +75,15 @@ function IllustratedBenchMovement() {
     return () => cancelAnimationFrame(frame);
   }, [playing, rate]);
 
-  const topOpacity = phase <= 0.5 ? 1 : 0;
-  const midOpacity = phase <= 0.5 ? phase / 0.5 : 1;
-  const botOpacity = phase <= 0.5 ? 0 : (phase - 0.5) / 0.5;
+  let activeFrame = 0;
+  let bestDist = 99;
+  for (let i = 0; i < benchPositions.length; i++) {
+    const d = Math.abs(phase - benchPositions[i]);
+    if (d < bestDist) {
+      bestDist = d;
+      activeFrame = i;
+    }
+  }
   const layerStyle = {
     position: "absolute" as const,
     top: 0,
@@ -95,24 +104,15 @@ function IllustratedBenchMovement() {
           overflow: "hidden",
         }}
       >
-        <Image
-          source={benchFrames.top}
-          accessible={false}
-          resizeMode="contain"
-          style={[layerStyle, { opacity: topOpacity }]}
-        />
-        <Image
-          source={benchFrames.mid}
-          accessible={false}
-          resizeMode="contain"
-          style={[layerStyle, { opacity: midOpacity }]}
-        />
-        <Image
-          source={benchFrames.bottom}
-          accessible={false}
-          resizeMode="contain"
-          style={[layerStyle, { opacity: botOpacity }]}
-        />
+        {benchFrames.map((src, i) => (
+          <Image
+            key={i}
+            source={src}
+            accessible={false}
+            resizeMode="contain"
+            style={[layerStyle, { opacity: i === activeFrame ? 1 : 0 }]}
+          />
+        ))}
       </View>
       <Row style={{ flexWrap: "wrap", gap: 10, justifyContent: "flex-start" }}>
         <Button
