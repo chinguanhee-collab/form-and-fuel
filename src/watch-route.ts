@@ -1,4 +1,4 @@
-import { GoogleHealthError, googleHealthJson } from "./google-health";
+import { GoogleHealthError } from "./google-health";
 import type { RoutePoint } from "./watch-insights";
 
 const object = (v: unknown): v is Record<string, unknown> =>
@@ -82,40 +82,97 @@ export function parseRoutePoints(
   return out.slice(0, 50000);
 }
 
-/** Fetches optional GPS route points for an outdoor workout; returns [] if unavailable. */
+/** Parses Garmin TCX XML trackpoints (from Google Health exportExerciseTcx). */
+export function parseTcxRoute(
+  xml: string,
+  start?: number,
+  end?: number,
+): RoutePoint[] {
+  const out: RoutePoint[] = [];
+  const tpRegex = /<Trackpoint\b[^>]*>([\s\S]*?)<\/Trackpoint>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = tpRegex.exec(xml)) !== null) {
+    const block = match[1];
+    const latMatch = /<LatitudeDegrees>\s*([^<\s]+)\s*<\/LatitudeDegrees>/i.exec(
+      block,
+    );
+    const lngMatch =
+      /<LongitudeDegrees>\s*([^<\s]+)\s*<\/LongitudeDegrees>/i.exec(block);
+    if (!latMatch || !lngMatch) continue;
+    const coords = validCoord(latMatch[1], lngMatch[1]);
+    if (!coords) continue;
+    const timeMatch = /<Time>\s*([^<\s]+)\s*<\/Time>/i.exec(block);
+    const time = timeMatch ? Date.parse(timeMatch[1]) : undefined;
+    if (
+      time !== undefined &&
+      Number.isFinite(time) &&
+      ((start !== undefined && time < start - 60000) ||
+        (end !== undefined && time > end + 60000))
+    ) {
+      continue;
+    }
+    out.push({
+      lat: coords[0],
+      lng: coords[1],
+      ...(time !== undefined && Number.isFinite(time) ? { time } : {}),
+    });
+    if (out.length >= 50000) break;
+  }
+  if (out.length > 1 && out.every((p) => p.time !== undefined)) {
+    out.sort((a, b) => (a.time ?? 0) - (b.time ?? 0));
+  }
+  return out;
+}
+
+function exerciseResourceName(workoutId: string): string | null {
+  const trimmed = workoutId.trim();
+  if (!trimmed) return null;
+  const full = /^users\/[^/]+\/dataTypes\/exercise\/dataPoints\/(.+)$/.exec(
+    trimmed,
+  );
+  if (full) {
+    return `users/me/dataTypes/exercise/dataPoints/${full[1]}`;
+  }
+  if (/^[a-zA-Z0-9._-]+$/.test(trimmed)) {
+    return `users/me/dataTypes/exercise/dataPoints/${encodeURIComponent(trimmed)}`;
+  }
+  return null;
+}
+
+/** Fetches optional GPS route points via Google Health v4 exportExerciseTcx; returns [] if unavailable. */
 export async function readWorkoutRoute(
   token: string,
+  workoutId: string,
   start: number,
   end: number,
   signal?: AbortSignal,
   request = fetch,
 ): Promise<RoutePoint[]> {
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+  const resource = exerciseResourceName(workoutId);
+  if (!resource || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     return [];
   }
-  const points: unknown[] = [];
-  const seen = new Set<string>();
-  let pageToken = "";
   try {
-    do {
-      const query = new URLSearchParams({
-        filter: `exercise_route.interval.start_time >= "${new Date(start - 60000).toISOString()}" AND exercise_route.interval.end_time <= "${new Date(end + 60000).toISOString()}"`,
-        pageSize: "25",
-        dataSourceFamily: "users/me/dataSourceFamilies/google-sources",
-        ...(pageToken ? { pageToken } : {}),
-      });
-      const body = await googleHealthJson(
-        `https://health.googleapis.com/v4/users/me/dataTypes/exercise-route/dataPoints:reconcile?${query}`,
-        token,
+    const response = await request(
+      `https://health.googleapis.com/v4/${resource}:exportExerciseTcx?alt=media`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
         signal,
-        request,
-      );
-      if (Array.isArray(body.dataPoints)) points.push(...body.dataPoints);
-      pageToken =
-        typeof body.nextPageToken === "string" ? body.nextPageToken : "";
-      if (pageToken && (seen.has(pageToken) || seen.size >= 10)) break;
-      seen.add(pageToken);
-    } while (pageToken);
+      },
+    );
+    if (response.status === 401) throw new GoogleHealthError("expired", "exercise-route");
+    if (!response.ok) return [];
+    const text = await response.text();
+    if (!text) return [];
+    const trimmed = text.trimStart();
+    if (trimmed.startsWith("{")) {
+      const json = JSON.parse(trimmed) as { tcxData?: unknown };
+      if (typeof json.tcxData === "string") {
+        return parseTcxRoute(json.tcxData, start, end);
+      }
+      return [];
+    }
+    return parseTcxRoute(text, start, end);
   } catch (error) {
     // Route access is optional; permission/unsupported errors must not fail HR sync.
     if (
@@ -125,5 +182,4 @@ export async function readWorkoutRoute(
       throw error;
     return [];
   }
-  return parseRoutePoints(points, start, end);
 }

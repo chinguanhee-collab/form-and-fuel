@@ -4,7 +4,11 @@ import { decodeState, emptyState } from "../src/model";
 import { parseGoogleSessions } from "../src/google-health-sync";
 import { packCharts, unpackCharts } from "../src/chart-cache-core";
 import { workoutsForDay } from "../src/health-workouts";
-import { parseRoutePoints } from "../src/watch-route";
+import {
+  parseRoutePoints,
+  parseTcxRoute,
+  readWorkoutRoute,
+} from "../src/watch-route";
 import {
   computeKilometerSplits,
   formatBurnRate,
@@ -304,4 +308,44 @@ test("parseRoutePoints and computeKilometerSplits calculate 1 km splits and avg 
     start: t0 - 25200_000,
     end: t0 - 1800_000,
   });
+});
+
+test("parseTcxRoute and readWorkoutRoute fetch and parse Google Health TCX tracks", async () => {
+  const t0 = Date.parse("2026-11-20T07:00:00Z");
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase>
+  <Activities><Activity Sport="Running"><Lap><Track>
+    <Trackpoint>
+      <Time>2026-11-20T07:00:05Z</Time>
+      <Position><LatitudeDegrees>1.300</LatitudeDegrees><LongitudeDegrees>103.850</LongitudeDegrees></Position>
+    </Trackpoint>
+    <Trackpoint>
+      <Time>2026-11-20T07:05:05Z</Time>
+      <Position><LatitudeDegrees>1.310</LatitudeDegrees><LongitudeDegrees>103.852</LongitudeDegrees></Position>
+    </Trackpoint>
+  </Track></Lap></Activity></Activities>
+</TrainingCenterDatabase>`;
+  const direct = parseTcxRoute(xml, t0, t0 + 600_000);
+  assert.equal(direct.length, 2);
+  assert.equal(direct[0].lat, 1.3);
+  assert.equal(direct[1].lng, 103.852);
+
+  let requestedUrl = "";
+  const mockFetch = (async (input: string | URL | Request) => {
+    requestedUrl = String(input);
+    return new Response(xml, { status: 200 });
+  }) as typeof fetch;
+  const route = await readWorkoutRoute(
+    "tok",
+    "users/12345/dataTypes/exercise/dataPoints/ex-99",
+    t0,
+    t0 + 600_000,
+    undefined,
+    mockFetch,
+  );
+  assert.equal(
+    requestedUrl,
+    "https://health.googleapis.com/v4/users/me/dataTypes/exercise/dataPoints/ex-99:exportExerciseTcx?alt=media",
+  );
+  assert.equal(route.length, 2);
 });

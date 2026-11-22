@@ -1,6 +1,9 @@
 import { GoogleAuthProvider, reauthenticateWithPopup } from "firebase/auth";
 import { auth, previewOnly } from "./account-auth";
-import { GOOGLE_HEALTH_SCOPES, GoogleHealthError } from "./google-health";
+import {
+  GOOGLE_HEALTH_REQUEST_SCOPES,
+  GoogleHealthError,
+} from "./google-health";
 import {
   cachedHealthAccess,
   rememberHealthAccess,
@@ -24,7 +27,7 @@ export async function authorizeGoogleHealth(
   if (previewOnly || !user || !googleUserId)
     throw new GoogleHealthError("account");
   const provider = new GoogleAuthProvider();
-  GOOGLE_HEALTH_SCOPES.forEach((scope) => provider.addScope(scope));
+  GOOGLE_HEALTH_REQUEST_SCOPES.forEach((scope) => provider.addScope(scope));
   provider.setCustomParameters({
     ...(user.email ? { login_hint: user.email } : {}),
   });

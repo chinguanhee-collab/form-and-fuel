@@ -166,6 +166,7 @@ export function GoogleHealthPanel({
             if (cat === "run" || cat === "walk" || cat === "cycle") {
               const fetched = await readWorkoutRoute(
                 authorization.token,
+                workout.id,
                 Date.parse(workout.startTime),
                 Date.parse(workout.endTime),
                 controller.signal,
@@ -303,7 +304,7 @@ export function GoogleHealthPanel({
     <Panel>
       <T kind="heading">Google Health directly</T>
       <T style={{ color: C.muted }}>
-        Sleep, calories, workouts and heart rate.
+        Sleep, calories, workouts, heart rate and outdoor routes.
       </T>
       <T kind="small" style={{ color: C.muted }}>
         Read-only · 7 days ending {date}. Manual entries take priority.

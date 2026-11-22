@@ -1,6 +1,10 @@
 import Constants from "expo-constants";
 import { auth } from "./account-auth";
-import { GOOGLE_HEALTH_SCOPES, GoogleHealthError } from "./google-health";
+import {
+  GOOGLE_HEALTH_REQUEST_SCOPES,
+  GOOGLE_HEALTH_SCOPES,
+  GoogleHealthError,
+} from "./google-health";
 export const directGoogleHealthSupported = true;
 
 export async function authorizeGoogleHealth(_force = false, restore = false) {
@@ -33,7 +37,7 @@ export async function authorizeGoogleHealth(_force = false, restore = false) {
     ? await GoogleOneTapSignIn.getTokens()
     : await GoogleOneTapSignIn.requestScopes([
         "openid",
-        ...GOOGLE_HEALTH_SCOPES,
+        ...GOOGLE_HEALTH_REQUEST_SCOPES,
       ]);
   if (!result.accessToken) throw new GoogleHealthError("permission");
   if (
