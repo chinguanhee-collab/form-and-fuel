@@ -34,6 +34,10 @@ export const trainingFocus: Record<
     regions: ["chest", "triceps", "deltoids"],
     label: "Chest · triceps · front shoulders",
   },
+  barbellBench: {
+    regions: ["chest", "triceps", "deltoids"],
+    label: "Chest · triceps · front shoulders",
+  },
 };
 
 export type AnatomyRig = {

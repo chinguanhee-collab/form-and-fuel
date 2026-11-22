@@ -975,6 +975,7 @@ const exercisePictures: Partial<Record<string, number>> = {
   pushUp: require("../assets/exercises/pushup-poster.jpg"),
   inclinePress: require("../assets/exercises/chest/inclinePress.jpg"),
   flatPress: require("../assets/exercises/chest/flatPress.jpg"),
+  barbellBench: require("../assets/exercises/chest/barbellBench-top.jpg"),
   dumbbellFloorPress: require("../assets/exercises/chest/dumbbellFloorPress.jpg"),
   inclinePushup: require("../assets/exercises/chest/inclinePushup.jpg"),
   machineChestPress: require("../assets/exercises/chest/machineChestPress.jpg"),

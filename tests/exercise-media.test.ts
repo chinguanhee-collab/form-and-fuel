@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { illustratedMovementFor } from "../src/exercise-media";
 
-test("illustrated clip is reused only for the matching floor push-up", () => {
+test("illustrated movement is reused only for matching exercises", () => {
   assert.equal(illustratedMovementFor("pushUp"), "pushUp");
+  assert.equal(illustratedMovementFor("barbellBench"), "barbellBench");
   for (const id of [
     "kneePushup",
     "inclinePushup",
     "closePushup",
-    "barbellBench",
+    "flatPress",
+    "inclinePress",
     "dumbbellFloorPress",
     "dbCurl",
     "bodySquat",

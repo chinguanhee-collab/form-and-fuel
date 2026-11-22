@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform, View } from "react-native";
-import Svg, { Line } from "react-native-svg";
+import Svg, { G, Line, Path, Rect } from "react-native-svg";
 import { Pause, Play } from "./icons";
 import { Button, C, Row, T } from "./ui";
 import { useReducedMotion } from "./motion";
@@ -16,7 +16,8 @@ import { IllustratedMovement } from "./IllustratedMovement";
 import { useStore } from "./store";
 export function MotionSketch({ id }: { id: string }) {
   const [view, setView] = useState<"animation" | "anatomy">("animation");
-  if (!illustratedMovementFor(id)) return <AnatomicalMotionSketch id={id} />;
+  const illustrated = illustratedMovementFor(id);
+  if (!illustrated) return <AnatomicalMotionSketch id={id} />;
   return (
     <View style={{ gap: 14 }}>
       <Row style={{ flexWrap: "wrap", gap: 10 }}>
@@ -34,7 +35,10 @@ export function MotionSketch({ id }: { id: string }) {
         />
       </Row>
       {view === "animation" ? (
-        <IllustratedMovement fallback={<AnatomicalMotionSketch id={id} />} />
+        <IllustratedMovement
+          id={illustrated}
+          fallback={<AnatomicalMotionSketch id={id} />}
+        />
       ) : (
         <AnatomicalMotionSketch id={id} />
       )}
@@ -96,7 +100,9 @@ function AnatomicalMotionSketch({ id }: { id: string }) {
         ? { viewBox: "25 150 250 130", height: 185 }
         : id === "dumbbellFloorPress"
           ? { viewBox: "30 120 260 165", height: 220 }
-          : { viewBox: "0 -8 300 300", height: 290 };
+          : id === "barbellBench"
+            ? { viewBox: "20 90 265 195", height: 235 }
+            : { viewBox: "0 -8 300 300", height: 290 };
   return (
     <View
       style={{
@@ -182,6 +188,94 @@ function AnatomicalMotionSketch({ id }: { id: string }) {
                 strokeWidth={5}
               />
             </>
+          )}
+          {id === "barbellBench" && (
+            <G>
+              <Rect
+                x={52}
+                y={132}
+                width={7}
+                height={142}
+                rx={1.5}
+                fill="#6b706b"
+                stroke="#454944"
+                strokeWidth={0.8}
+              />
+              <Rect
+                x={40}
+                y={268}
+                width={38}
+                height={6}
+                rx={2}
+                fill="#4f5450"
+                stroke="#323532"
+                strokeWidth={0.8}
+              />
+              <Path
+                d="M59 166 L67 166 Q70 166 70 162 L70 156"
+                fill="none"
+                stroke="#454944"
+                strokeWidth={3}
+                strokeLinecap="round"
+              />
+              <Rect
+                x={59}
+                y={207}
+                width={44}
+                height={5}
+                rx={1.5}
+                fill="#5e635e"
+                stroke="#3c403c"
+                strokeWidth={0.7}
+              />
+              <Rect
+                x={74}
+                y={226}
+                width={8}
+                height={48}
+                rx={1.5}
+                fill="#6b706b"
+                stroke="#454944"
+                strokeWidth={0.8}
+              />
+              <Rect
+                x={190}
+                y={226}
+                width={8}
+                height={48}
+                rx={1.5}
+                fill="#6b706b"
+                stroke="#454944"
+                strokeWidth={0.8}
+              />
+              <Rect x={69} y={269} width={18} height={5.5} rx={2} fill="#3a3d3a" />
+              <Rect
+                x={185}
+                y={269}
+                width={18}
+                height={5.5}
+                rx={2}
+                fill="#3a3d3a"
+              />
+              <Rect
+                x={62}
+                y={216}
+                width={144}
+                height={11}
+                rx={4}
+                fill="#2d302d"
+                stroke="#1d1f1d"
+                strokeWidth={0.9}
+              />
+              <Line
+                x1={66}
+                y1={218.5}
+                x2={202}
+                y2={218.5}
+                stroke="#4a4f4a"
+                strokeWidth={1}
+              />
+            </G>
           )}
           <AnatomicalFigure ref={figure} id={id} rig={rig} />
         </Svg>

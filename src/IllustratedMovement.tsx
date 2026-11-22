@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AppState, Image, Platform, View } from "react-native";
 import { useEvent } from "expo";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -6,12 +6,161 @@ import { Pause, Play } from "./icons";
 import { Button, C, Row, T } from "./ui";
 import { useReducedMotion } from "./motion";
 import { useStore } from "./store";
+import type { IllustratedMovementId } from "./exercise-media";
 
 // Bundled once for offline playback in every matching exercise context.
 const pushUpClip = require("../assets/exercises/pushup-illustrated.mp4");
 const pushUpPoster = require("../assets/exercises/pushup-poster.jpg");
+const benchFrames = {
+  top: require("../assets/exercises/chest/barbellBench-top.jpg"),
+  mid: require("../assets/exercises/chest/barbellBench-mid.jpg"),
+  bottom: require("../assets/exercises/chest/barbellBench-bottom.jpg"),
+};
 
 export function IllustratedMovement({
+  id = "pushUp",
+  fallback,
+}: {
+  id?: IllustratedMovementId;
+  fallback: React.ReactNode;
+}) {
+  if (id === "barbellBench") return <IllustratedBenchMovement />;
+  return <IllustratedPushUpMovement fallback={fallback} />;
+}
+
+function IllustratedBenchMovement() {
+  const reduce = useReducedMotion();
+  const { state } = useStore();
+  const autoplay = state.preferences?.autoplayDemos ?? true;
+  const [playback, setPlayback] = useState<"auto" | "play" | "pause">("auto");
+  const [rate, setRate] = useState(1);
+  const [phase, setPhase] = useState(0);
+  const elapsed = useRef(0);
+  const playing =
+    playback === "play" || (playback === "auto" && !reduce && autoplay);
+
+  useEffect(() => {
+    const pause = () => setPlayback("pause");
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next !== "active") pause();
+    });
+    const hidden = () => {
+      if (document.hidden) pause();
+    };
+    if (Platform.OS === "web")
+      document.addEventListener("visibilitychange", hidden);
+    return () => {
+      subscription.remove();
+      if (Platform.OS === "web")
+        document.removeEventListener("visibilitychange", hidden);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!playing) return;
+    let frame = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(50, Math.max(0, now - last));
+      last = now;
+      elapsed.current = (elapsed.current + dt * rate) % 3200;
+      const next = (1 - Math.cos((elapsed.current / 3200) * Math.PI * 2)) / 2;
+      setPhase(next);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, rate]);
+
+  const topOpacity = phase <= 0.5 ? 1 : 0;
+  const midOpacity = phase <= 0.5 ? phase / 0.5 : 1;
+  const botOpacity = phase <= 0.5 ? 0 : (phase - 0.5) / 0.5;
+  const layerStyle = {
+    position: "absolute" as const,
+    top: 0,
+    left: 0,
+    width: "100%" as const,
+    height: "100%" as const,
+  };
+
+  return (
+    <View style={{ gap: 14 }} testID="illustrated-barbell-bench">
+      <View
+        accessibilityLabel="Barbell bench press illustrated demonstration"
+        style={{
+          width: "100%",
+          aspectRatio: 854 / 480,
+          backgroundColor: "#d7d7d2",
+          borderRadius: 14,
+          overflow: "hidden",
+        }}
+      >
+        <Image
+          source={benchFrames.top}
+          accessible={false}
+          resizeMode="contain"
+          style={[layerStyle, { opacity: topOpacity }]}
+        />
+        <Image
+          source={benchFrames.mid}
+          accessible={false}
+          resizeMode="contain"
+          style={[layerStyle, { opacity: midOpacity }]}
+        />
+        <Image
+          source={benchFrames.bottom}
+          accessible={false}
+          resizeMode="contain"
+          style={[layerStyle, { opacity: botOpacity }]}
+        />
+      </View>
+      <Row style={{ flexWrap: "wrap", gap: 10, justifyContent: "flex-start" }}>
+        <Button
+          label={playing ? "Pause" : "Play"}
+          icon={
+            playing ? (
+              <Pause size={16} color={C.ink} />
+            ) : (
+              <Play size={16} color={C.ink} />
+            )
+          }
+          onPress={() => setPlayback(playing ? "pause" : "play")}
+          compact
+        />
+        <Button
+          label="0.5×"
+          selected={rate === 0.5}
+          onPress={() => setRate(0.5)}
+          compact
+        />
+        <Button
+          label="1×"
+          selected={rate === 1}
+          onPress={() => setRate(1)}
+          compact
+        />
+      </Row>
+      {reduce && playback === "auto" && (
+        <T kind="small" style={{ color: C.muted }}>
+          Reduced motion is on. Press Play to watch.
+        </T>
+      )}
+      {!reduce && !autoplay && playback === "auto" && (
+        <T kind="small" style={{ color: C.muted }}>
+          Press Play to watch.
+        </T>
+      )}
+      <T kind="small" style={{ color: C.muted }}>
+        Chest · Triceps · Front shoulders
+      </T>
+      <T kind="small" style={{ color: C.muted }}>
+        AI-generated movement study. Follow the technique steps below.
+      </T>
+    </View>
+  );
+}
+
+function IllustratedPushUpMovement({
   fallback,
 }: {
   fallback: React.ReactNode;

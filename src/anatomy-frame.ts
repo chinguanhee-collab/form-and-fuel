@@ -8,7 +8,12 @@ export function anatomyFrame(id: string, rig: AnatomyRig): FigureFrame {
   function limb(a: Point, b: Point, c: Point, foot: Point, side: string) {
     const planted = id !== "pushUp";
     const origin: Point = [
-      c[0] + (id === "gluteBridge" ? 6 : id === "dumbbellFloorPress" ? 4 : 0),
+      c[0] +
+        (id === "gluteBridge"
+          ? 6
+          : id === "dumbbellFloorPress" || id === "barbellBench"
+            ? 4
+            : 0),
       268,
     ];
     frame[`${side}-thigh`] = { transform: segmentTransform(a, b, 70, 0.72) };
@@ -45,7 +50,10 @@ export function anatomyFrame(id: string, rig: AnatomyRig): FigureFrame {
       ),
     };
     frame[`${side}-dumbbell`] = {
-      transform: `translate(${rig.wrist[0]} ${rig.wrist[1]}) rotate(${(Math.atan2(rig.wrist[1] - rig.elbow[1], rig.wrist[0] - rig.elbow[0]) * 180) / Math.PI - 90})`,
+      transform:
+        id === "barbellBench"
+          ? `translate(${rig.wrist[0]} ${rig.wrist[1]})`
+          : `translate(${rig.wrist[0]} ${rig.wrist[1]}) rotate(${(Math.atan2(rig.wrist[1] - rig.elbow[1], rig.wrist[0] - rig.elbow[0]) * 180) / Math.PI - 90})`,
     };
   }
   frame.torso = { transform: segmentTransform(rig.shoulder, rig.hip, 80) };
