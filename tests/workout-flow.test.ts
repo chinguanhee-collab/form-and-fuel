@@ -229,3 +229,50 @@ test("duration and distance sets retain their recorded metric", () => {
       );
   }
 });
+test("selectExercise jumps to an incomplete exercise and skips completed ones", () => {
+  let session = fixture();
+  session = transitionWorkout(session, {
+    kind: "selectExercise",
+    now: 2000,
+    exerciseId: "pulldown",
+  });
+  assert.equal(session.runner?.currentSetId, "b1");
+  assert.equal(session.runner?.phase, "exercise");
+  session = transitionWorkout(session, {
+    kind: "complete",
+    now: 3000,
+    setId: "b1",
+    entry: { reps: 10 },
+  });
+  assert.equal(session.runner?.phase, "rest");
+  // Jumping back to an already completed exercise is a no-op.
+  assert.equal(
+    transitionWorkout(session, {
+      kind: "selectExercise",
+      now: 4000,
+      exerciseId: "pulldown",
+    }),
+    session,
+  );
+  // Jumping to an incomplete exercise cancels rest and switches straight to it.
+  session = transitionWorkout(session, {
+    kind: "selectExercise",
+    now: 4000,
+    exerciseId: "bench",
+  });
+  assert.equal(session.runner?.currentSetId, "a1");
+  assert.equal(session.runner?.phase, "exercise");
+  assert.equal(session.restUntil, null);
+});
+test("weightUnit preference validates and round-trips through backup", () => {
+  let state = emptyState();
+  state = reducer(state, {
+    type: "preferences",
+    preferences: { autoplayDemos: true, weightUnit: "lb" },
+  });
+  assert.equal(state.preferences?.weightUnit, "lb");
+  assert.equal(
+    decodeBackup(JSON.stringify(state)).preferences?.weightUnit,
+    "lb",
+  );
+});

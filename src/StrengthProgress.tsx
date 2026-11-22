@@ -1,26 +1,37 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { useStore } from "./store";
+import { useStoreSelector } from "./store";
+import { formatWeight, kgToLb } from "./model";
 import { exerciseById, trackingKind } from "./library";
 import { recordedExercises, strengthHistory } from "./strength-progress";
 import { Button, C, Panel, Row, T } from "./ui";
 
 export function StrengthProgress({ date }: { date: string }) {
-  const { state } = useStore(),
-    ids = recordedExercises(state.sessions, date);
+  const sessions = useStoreSelector((s) => s.state.sessions);
+  const weightUnit = useStoreSelector(
+    (s) => s.state.preferences?.weightUnit ?? "kg",
+  );
+  const ids = useMemo(() => recordedExercises(sessions, date), [sessions, date]);
   const [selection, setSelection] = useState("");
-  const id = ids.includes(selection) ? selection : ids[0],
-    history = id ? strengthHistory(state.sessions, id, date) : [],
-    tracking = id ? trackingKind(id) : "reps";
-  const recent = history.slice(-5).reverse(),
-    best = history.length
-      ? history.reduce((prior, row) =>
-          row.bestLoad > prior.bestLoad ||
-          (row.bestLoad === prior.bestLoad && row.bestReps > prior.bestReps)
-            ? row
-            : prior,
-        )
-      : null;
+  const id = ids.includes(selection) ? selection : ids[0];
+  const history = useMemo(
+    () => (id ? strengthHistory(sessions, id, date) : []),
+    [sessions, id, date],
+  );
+  const tracking = id ? trackingKind(id) : "reps";
+  const recent = useMemo(() => history.slice(-5).reverse(), [history]);
+  const best = useMemo(
+    () =>
+      history.length
+        ? history.reduce((prior, row) =>
+            row.bestLoad > prior.bestLoad ||
+            (row.bestLoad === prior.bestLoad && row.bestReps > prior.bestReps)
+              ? row
+              : prior,
+          )
+        : null,
+    [history],
+  );
   return (
     <View style={{ gap: 14 }}>
       <T kind="heading">Exercise progress</T>
@@ -51,7 +62,8 @@ export function StrengthProgress({ date }: { date: string }) {
               <Row>
                 <T style={{ color: C.muted }}>Best recorded load</T>
                 <T>
-                  {best.bestLoad} kg × {best.bestReps} reps
+                  {formatWeight(best.bestLoad, weightUnit)} × {best.bestReps}{" "}
+                  reps
                 </T>
               </Row>
             )}
@@ -69,7 +81,7 @@ export function StrengthProgress({ date }: { date: string }) {
                   <T kind="small">{row.date}</T>
                   <T>
                     {tracking === "reps"
-                      ? `${row.bestLoad} kg × ${row.bestReps} reps`
+                      ? `${formatWeight(row.bestLoad, weightUnit)} × ${row.bestReps} reps`
                       : tracking === "duration"
                         ? `${row.seconds} seconds`
                         : `${row.metres} metres`}
@@ -78,7 +90,7 @@ export function StrengthProgress({ date }: { date: string }) {
                 <T kind="small" style={{ color: C.muted }}>
                   {row.sets} completed sets
                   {row.volume !== null
-                    ? ` · ${row.volume.toLocaleString()} kg × reps`
+                    ? ` · ${(weightUnit === "lb" ? Math.round(kgToLb(row.volume)) : row.volume).toLocaleString()} ${weightUnit} × reps`
                     : ""}
                 </T>
               </View>

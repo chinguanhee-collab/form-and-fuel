@@ -6,11 +6,14 @@ export function WorkoutRestCue({
   ready,
   visible,
   alertKey,
+  restUntil,
   children,
 }: {
   ready: boolean;
   visible: boolean;
   alertKey: string;
+  restUntil?: number | null;
+  nextExerciseName?: string;
   children: React.ReactNode;
 }) {
   const reduced = useReducedMotion(),
@@ -26,6 +29,20 @@ export function WorkoutRestCue({
       /* Ignore vibration errors on unsupported devices. */
     }
   }, [ready, visible, alertKey]);
+  useEffect(() => {
+    if (restUntil == null || cued.current === alertKey) return;
+    const delay = Math.max(0, restUntil - Date.now());
+    const timer = setTimeout(() => {
+      if (cued.current === alertKey) return;
+      cued.current = alertKey;
+      try {
+        Vibration.vibrate([0, 120, 80, 180]);
+      } catch {
+        /* Ignore vibration errors on unsupported devices. */
+      }
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [restUntil, alertKey]);
   useEffect(() => {
     opacity.stopAnimation();
     opacity.setValue(ready ? 1 : 0);

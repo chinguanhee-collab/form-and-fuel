@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { activeSession } from "./model";
-import { useStore } from "./store";
+import { useStore, useStoreActions } from "./store";
 import { Button, C, Panel, Row, T } from "./ui";
 type InstallEvent = Event & {
   prompt: () => Promise<void>;
@@ -199,7 +199,7 @@ export function WebUpdateNotice({ disabled = false }: { disabled?: boolean }) {
   const [, render] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { flush } = useStore();
+  const { flush } = useStoreActions();
   useEffect(() => {
     const changed = () => render((v) => v + 1);
     listeners.add(changed);

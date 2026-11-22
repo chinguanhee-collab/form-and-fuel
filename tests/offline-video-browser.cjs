@@ -1,7 +1,10 @@
 const {chromium,expect}=require('@playwright/test');
+const fs=require('node:fs');
 const url=process.env.FF_TEST_URL||'http://localhost:4205';
 (async()=>{
-  const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+  const defaultChrome='C:/Program Files/Google/Chrome/Application/chrome.exe';
+  const executablePath=process.env.CHROME_PATH||(fs.existsSync(defaultChrome)?defaultChrome:undefined);
+  const browser=await chromium.launch({...(executablePath?{executablePath}:{}),headless:true});
   try {
     const context=await browser.newContext({viewport:{width:390,height:844}}),p=await context.newPage();
     await p.goto(url,{waitUntil:'networkidle'});

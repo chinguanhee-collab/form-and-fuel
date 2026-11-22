@@ -15,10 +15,12 @@ async function close(page) {
   await page.getByRole("button", { name: "Close window", exact: true }).click();
 }
 (async () => {
+  const defaultChrome = "C:/Program Files/Google/Chrome/Application/chrome.exe";
+  const executablePath =
+    process.env.CHROME_PATH ||
+    (fs.existsSync(defaultChrome) ? defaultChrome : undefined);
   const browser = await chromium.launch({
-    executablePath:
-      process.env.CHROME_PATH ||
-      "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    ...(executablePath ? { executablePath } : {}),
     headless: true,
   });
   try {

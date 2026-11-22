@@ -40,9 +40,14 @@ for (const entry of entries)
   version.update(entry.url).update(fs.readFileSync(entry.file));
 const cache = "form-fuel-shell-" + version.digest("hex").slice(0, 16);
 const urls = entries.map((entry) => entry.url);
+const isLazyExerciseImage = (url) =>
+  url.includes("/assets/exercises/") &&
+  /\.jpe?g$/i.test(url) &&
+  !url.includes("pushup-poster");
+const precacheUrls = urls.filter((url) => !isLazyExerciseImage(url));
 const script = `const CACHE=${JSON.stringify(cache)};
-const ASSETS=${JSON.stringify(urls)};
-const ALLOWED=new Set(ASSETS);
+const ASSETS=${JSON.stringify(precacheUrls)};
+const ALLOWED=new Set(${JSON.stringify(urls)});
 const ROUTES=new Set(['/','/training','/muscle','/nutrition','/progress']);
 const byteRange=${byteRange.toString()};
 async function validAsset(response,url){
@@ -108,5 +113,5 @@ fs.writeFileSync(
   }),
 );
 console.log(
-  `Prepared ${urls.length} app assets for installation and offline use (${cache})`,
+  `Prepared ${precacheUrls.length} precached + ${urls.length - precacheUrls.length} on-demand app assets (${cache})`,
 );

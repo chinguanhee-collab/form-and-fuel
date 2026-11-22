@@ -85,6 +85,7 @@ import { goals, weekdayLabels } from "./planning";
 export type Editor = {
   kind:
     | "meal"
+    | "dish"
     | "targets"
     | "calculateTargets"
     | "recovery"
@@ -197,6 +198,7 @@ function EditorContent({
   }
   const title = {
     meal: editor.id ? "Edit meal" : "Log a meal",
+    dish: "Edit dish",
     targets: "Daily targets",
     calculateTargets: "Calculate targets",
     recovery: "Sleep & activity",
@@ -217,6 +219,7 @@ function EditorContent({
       wide={editor.kind === "session"}
       bottomSheet={[
         "meal",
+        "dish",
         "weighIn",
         "recovery",
         "confirmReset",
@@ -250,6 +253,9 @@ function EditorContent({
         <View style={{ gap: 20, display: pending ? "none" : "flex" }}>
           {editor.kind === "meal" && (
             <MealForm date={editor.date} id={editor.id} onClose={onClose} />
+          )}
+          {editor.kind === "dish" && (
+            <DishForm id={editor.id!} onClose={onClose} />
           )}
           {(editor.kind === "targets" ||
             editor.kind === "calculateTargets") && (
@@ -571,6 +577,91 @@ function MealForm({
         ) : (
           <Button label="Delete this meal" onPress={() => setRemoving(true)} />
         ))}
+    </>
+  );
+}
+function DishForm({ id, onClose }: { id: string; onClose: () => void }) {
+  const { state, dispatch } = useStore();
+  const old = state.dishes.find((d) => d.id === id);
+  const [name, setName] = useState(old?.name ?? "");
+  const [error, setError] = useState("");
+  const [values, setValues] = useState({
+    calories: old ? String(old.calories) : "",
+    protein: old ? String(old.protein) : "",
+    carbs: old ? String(old.carbs) : "",
+    fat: old ? String(old.fat) : "",
+  });
+  const [initial] = useState(() => JSON.stringify({ name, values }));
+  useDraftGuard(JSON.stringify({ name, values }) !== initial);
+  if (!old) {
+    return (
+      <>
+        <T style={{ color: C.muted }}>This saved dish no longer exists.</T>
+        <Button label="Close" onPress={onClose} />
+      </>
+    );
+  }
+  function submit() {
+    try {
+      if (!name.trim()) throw Error("Enter a dish name.");
+      const numbers = Object.fromEntries(
+        Object.entries(values).map(([k, v]) => [
+          k,
+          parseNumber(v, k, k === "calories" ? 10000 : 1500),
+        ]),
+      ) as { calories: number; protein: number; carbs: number; fat: number };
+      dispatch({
+        type: "dish",
+        dish: {
+          id: old!.id,
+          name: name.trim(),
+          ...numbers,
+        },
+      });
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  return (
+    <>
+      <Field
+        label="Dish name"
+        value={name}
+        onChangeText={setName}
+        placeholder="e.g. Chicken rice"
+        maxLength={100}
+      />
+      <Row style={{ alignItems: "flex-start" }}>
+        <Field
+          label="Calories (kcal)"
+          value={values.calories}
+          onChangeText={(v) => setValues((cur) => ({ ...cur, calories: v }))}
+          keyboardType="decimal-pad"
+        />
+        <Field
+          label="Protein (g)"
+          value={values.protein}
+          onChangeText={(v) => setValues((cur) => ({ ...cur, protein: v }))}
+          keyboardType="decimal-pad"
+        />
+      </Row>
+      <Row style={{ alignItems: "flex-start" }}>
+        <Field
+          label="Carbs (g)"
+          value={values.carbs}
+          onChangeText={(v) => setValues((cur) => ({ ...cur, carbs: v }))}
+          keyboardType="decimal-pad"
+        />
+        <Field
+          label="Fat (g)"
+          value={values.fat}
+          onChangeText={(v) => setValues((cur) => ({ ...cur, fat: v }))}
+          keyboardType="decimal-pad"
+        />
+      </Row>
+      <ErrorText message={error} />
+      <Button primary label="Save dish changes" onPress={submit} />
     </>
   );
 }
@@ -1104,6 +1195,34 @@ function ProfileForm({
                 })
               }
             />
+            <Row style={{ marginTop: 8 }}>
+              <T kind="small" style={{ color: C.muted }}>
+                Workout weight unit
+              </T>
+              <T kind="small">
+                {(state.preferences?.weightUnit ?? "kg").toUpperCase()}
+              </T>
+            </Row>
+            <Row style={{ justifyContent: "flex-start", gap: 8 }}>
+              {(["kg", "lb"] as const).map((unit) => (
+                <Button
+                  key={unit}
+                  compact
+                  label={unit}
+                  selected={(state.preferences?.weightUnit ?? "kg") === unit}
+                  onPress={() =>
+                    dispatch({
+                      type: "preferences",
+                      preferences: {
+                        autoplayDemos:
+                          state.preferences?.autoplayDemos !== false,
+                        weightUnit: unit,
+                      },
+                    })
+                  }
+                />
+              ))}
+            </Row>
           </Panel>
         )}
         {profileChanged && (
@@ -1578,6 +1697,9 @@ function RoutineForm({
         : existing;
     }),
     [days, setDays] = useState(old?.weekdays ?? []),
+    [setsPerExercise, setSetsPerExercise] = useState(
+      old?.setsPerExercise ?? 3,
+    ),
     [alternatives, setAlternatives] = useState<Record<string, string[]>>(
       old?.alternatives ?? {},
     ),
@@ -1588,9 +1710,18 @@ function RoutineForm({
     [limit, setLimit] = useState(8),
     [removing, setRemoving] = useState(false);
   const [initial] = useState(() =>
-    JSON.stringify({ name, ids: old?.exerciseIds ?? [], days, alternatives }),
+    JSON.stringify({
+      name,
+      ids: old?.exerciseIds ?? [],
+      days,
+      setsPerExercise: old?.setsPerExercise ?? 3,
+      alternatives,
+    }),
   );
-  useDraftGuard(JSON.stringify({ name, ids, days, alternatives }) !== initial);
+  useDraftGuard(
+    JSON.stringify({ name, ids, days, setsPerExercise, alternatives }) !==
+      initial,
+  );
   const available = findExercises(query).filter((e) => !ids.includes(e.id));
   function submit() {
     if (!name.trim()) {
@@ -1623,7 +1754,7 @@ function RoutineForm({
           },
           old?.lastChoices,
         ),
-        setsPerExercise: old?.setsPerExercise,
+        setsPerExercise,
       },
     });
     onClose();
@@ -1652,6 +1783,20 @@ function RoutineForm({
                 ds.includes(i) ? ds.filter((d) => d !== i) : [...ds, i],
               )
             }
+          />
+        ))}
+      </View>
+      <T kind="small" style={{ color: C.muted }}>
+        Sets per exercise
+      </T>
+      <View style={styles.wrap}>
+        {[1, 2, 3, 4, 5, 6].map((count) => (
+          <Button
+            key={count}
+            compact
+            label={`${count} ${count === 1 ? "set" : "sets"}`}
+            selected={setsPerExercise === count}
+            onPress={() => setSetsPerExercise(count)}
           />
         ))}
       </View>
