@@ -15,6 +15,7 @@ import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
+  Dumbbell,
   Plus,
 } from "./icons";
 import { useStore } from "./store";
@@ -36,7 +37,6 @@ import {
   canonicalExerciseId,
   createLoggedSet,
   exerciseById,
-  exercises,
   findExercises,
   muscles,
   motionIds,
@@ -670,6 +670,46 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
     </>
   );
 }
+const EQUIPMENT_FILTERS = [
+  "All gear",
+  "Bodyweight",
+  "Dumbbells",
+  "Barbell",
+  "Cable",
+  "Machine",
+  "Band",
+] as const;
+type EquipmentFilter = (typeof EQUIPMENT_FILTERS)[number];
+
+function matchesEquipment(equipment: string, filter: EquipmentFilter): boolean {
+  if (filter === "All gear") return true;
+  const low = equipment.toLowerCase();
+  if (filter === "Bodyweight")
+    return (
+      low.includes("bodyweight") ||
+      low.includes("pull-up") ||
+      low.includes("stability ball") ||
+      low.includes("vertical knee-raise") ||
+      low.includes("low step")
+    );
+  if (filter === "Dumbbells")
+    return low.includes("dumbbell") || low.includes("kettlebell");
+  if (filter === "Barbell")
+    return (
+      low.includes("barbell") ||
+      low.includes("ez ") ||
+      low.includes("trap bar")
+    );
+  if (filter === "Cable") return low.includes("cable");
+  if (filter === "Machine")
+    return (
+      (low.includes("machine") && !low.includes("cable")) ||
+      low.includes("station")
+    );
+  if (filter === "Band") return low.includes("band");
+  return true;
+}
+
 export function Muscle({ date, open, focusSection }: ScreenProps) {
   const resultsHeading = useRef<React.ComponentRef<typeof View>>(null);
   const { state } = useStore(),
@@ -680,6 +720,8 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
     [query, setQuery] = useState(""),
     [favourites, setFavourites] = useState(false),
     [demonstrations, setDemonstrations] = useState(false),
+    [equipmentFilter, setEquipmentFilter] =
+      useState<EquipmentFilter>("All gear"),
     [picker, setPicker] = useState(false),
     [muscleQuery, setMuscleQuery] = useState(""),
     [muscleDetails, setMuscleDetails] = useState(false),
@@ -698,9 +740,19 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
             )) &&
           (!demonstrations || motionIds.includes(e.id)) &&
           (!favourites ||
-            state.favourites.some((id) => canonicalExerciseId(id) === e.id)),
+            state.favourites.some((id) => canonicalExerciseId(id) === e.id)) &&
+          matchesEquipment(e.equipment, equipmentFilter),
       ),
-    [query, selectedOnly, selected, m, demonstrations, favourites, state.favourites],
+    [
+      query,
+      selectedOnly,
+      selected,
+      m,
+      demonstrations,
+      favourites,
+      state.favourites,
+      equipmentFilter,
+    ],
   );
   function choose(id: string) {
     if (!anatomy[side].regions.some((r) => r.muscle === id)) {
@@ -720,36 +772,6 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
   return (
     <>
       <Heading title="Muscle explorer" />
-      <Field
-        label="Search exercises"
-        hideLabel
-        value={query}
-        onChangeText={(value) => {
-          setQuery(value);
-          setVisible(12);
-        }}
-        placeholder="Search exercises, muscle or equipment"
-      />
-      <View style={styles.wrap}>
-        <Button
-          compact
-          label="All exercises"
-          selected={!selectedOnly}
-          onPress={() => {
-            setSelectedOnly(false);
-            setVisible(12);
-          }}
-        />
-        <Button
-          compact
-          label={`For ${m.name}`}
-          selected={selectedOnly}
-          onPress={() => {
-            setSelectedOnly(true);
-            setVisible(12);
-          }}
-        />
-      </View>
       {!query.trim() && (
         <View
           style={{
@@ -893,44 +915,138 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
         </View>
       )}
       <View style={styles.divider} />
-      <Section title="Exercise library">
-        <T kind="small" style={{ color: C.muted }}>
-          {exercises.length} written guides · {motionIds.length} original motion
-          sketches
-        </T>
-        <Button
-          compact
-          label={favourites ? "Showing favourites" : "Show favourites"}
-          selected={favourites}
-          onPress={() => {
-            setFavourites((v) => !v);
+      <Section
+        title="Exercise library"
+        action={
+          <View
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 999,
+              backgroundColor: "#1d1d1d",
+              borderWidth: 1,
+              borderColor: "#2d2d2d",
+            }}
+          >
+            <T kind="small" style={{ color: C.muted }}>
+              {list.length} {list.length === 1 ? "exercise" : "exercises"}
+            </T>
+          </View>
+        }
+      >
+        <Field
+          label="Search exercises"
+          hideLabel
+          value={query}
+          onChangeText={(value) => {
+            setQuery(value);
             setVisible(12);
           }}
+          placeholder="Search exercises, muscle or equipment"
         />
-        <Button
-          compact
-          label="With demonstration"
-          selected={demonstrations}
-          onPress={() => {
-            setDemonstrations(!demonstrations);
-            setVisible(12);
-          }}
-        />
-        <T kind="small" style={{ color: C.muted }}>
-          {list.length} matching exercises
-        </T>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+        >
+          <Button
+            compact
+            label="All"
+            selected={!selectedOnly && !favourites && !demonstrations}
+            onPress={() => {
+              setSelectedOnly(false);
+              setFavourites(false);
+              setDemonstrations(false);
+              setVisible(12);
+            }}
+          />
+          <Button
+            compact
+            label={`For ${m.name}`}
+            selected={selectedOnly}
+            onPress={() => {
+              setSelectedOnly((v) => !v);
+              setVisible(12);
+            }}
+          />
+          <Button
+            compact
+            label="Favourites"
+            selected={favourites}
+            onPress={() => {
+              setFavourites((v) => !v);
+              setVisible(12);
+            }}
+          />
+          <Button
+            compact
+            label="Animated"
+            selected={demonstrations}
+            onPress={() => {
+              setDemonstrations((v) => !v);
+              setVisible(12);
+            }}
+          />
+        </ScrollView>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+        >
+          {EQUIPMENT_FILTERS.map((gear) => {
+            const active = equipmentFilter === gear;
+            return (
+              <Pressable
+                key={gear}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                {...(Platform.OS === "web" ? { "aria-pressed": active } : {})}
+                onPress={() => {
+                  setEquipmentFilter(gear);
+                  setVisible(12);
+                }}
+                style={({ pressed }) => ({
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  minHeight: 34,
+                  justifyContent: "center",
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: active ? "#555" : "#2c2c2c",
+                  backgroundColor: active ? "#2f2f2f" : "#141414",
+                  opacity: pressed ? 0.75 : 1,
+                })}
+              >
+                <T
+                  kind="small"
+                  style={{ color: active ? C.ink : C.muted }}
+                >
+                  {gear}
+                </T>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
         {list.length ? (
-          list
-            .slice(0, visible)
-            .map((e) => (
+          <Panel
+            style={{
+              padding: 0,
+              paddingHorizontal: 14,
+              paddingVertical: 4,
+              gap: 0,
+            }}
+          >
+            {list.slice(0, visible).map((e, i, shown) => (
               <ExerciseRow
                 key={e.id}
                 id={e.id}
+                last={i === shown.length - 1}
                 onPress={() => open({ kind: "exercise", date, id: e.id })}
               />
-            ))
+            ))}
+          </Panel>
         ) : (
-          <Empty message="No matches. Try another search." />
+          <Empty message="No matches. Try another search or filter." />
         )}
         {list.length > visible && (
           <Button
@@ -1159,29 +1275,101 @@ function MuscleExerciseStrip({
     </Section>
   );
 }
-function ExerciseRow({ id, onPress }: { id: string; onPress: () => void }) {
+function ExerciseRow({
+  id,
+  last = false,
+  onPress,
+}: {
+  id: string;
+  last?: boolean;
+  onPress: () => void;
+}) {
   const e = exerciseById[id];
   if (!e) return null;
+  const picture = exercisePictures[id];
+  const animated = motionIds.includes(id);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Learn ${e.name}`}
       onPress={onPress}
       style={({ pressed }) => ({
-        paddingVertical: 14,
+        paddingVertical: 12,
         paddingHorizontal: 0,
-        borderBottomWidth: 1,
-        borderBottomColor: C.line,
+        borderBottomWidth: last ? 0 : 1,
+        borderBottomColor: "#262626",
         backgroundColor: pressed ? C.raised : "transparent",
-        borderRadius: 6,
+        borderRadius: 8,
       })}
     >
-      <Row>
-        <View style={{ gap: 3, flex: 1 }}>
-          <T>{e.name}</T>
+      <Row style={{ gap: 12 }}>
+        {picture ? (
+          <Image
+            accessible={false}
+            source={picture}
+            resizeMode="contain"
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 12,
+              backgroundColor: "#d7d7d2",
+              borderWidth: 1,
+              borderColor: "#2d2d2d",
+            }}
+          />
+        ) : (
+          <View
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 12,
+              backgroundColor: "#1f1f1f",
+              borderWidth: 1,
+              borderColor: "#2d2d2d",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Dumbbell size={18} color={C.muted} />
+          </View>
+        )}
+        <View style={{ gap: 4, flex: 1 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 6,
+            }}
+          >
+            <T>{e.name}</T>
+            {animated && (
+              <View
+                style={{
+                  paddingHorizontal: 7,
+                  paddingVertical: 2,
+                  borderRadius: 999,
+                  backgroundColor: "rgba(224, 90, 77, 0.16)",
+                  borderWidth: 1,
+                  borderColor: "rgba(224, 90, 77, 0.35)",
+                }}
+              >
+                <T
+                  kind="small"
+                  style={{
+                    color: "#ff8e83",
+                    fontSize: 11,
+                    lineHeight: 14,
+                    fontFamily: font.semibold,
+                  }}
+                >
+                  Animated
+                </T>
+              </View>
+            )}
+          </View>
           <T kind="small" style={{ color: C.muted }}>
             {e.equipment}
-            {motionIds.includes(id) ? " · Motion sketch" : ""}
           </T>
         </View>
         <ChevronRight size={18} color={C.muted} />
