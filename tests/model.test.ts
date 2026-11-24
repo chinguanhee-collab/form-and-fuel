@@ -150,6 +150,12 @@ test("the catalogue contains unique guides with valid anatomy and honest motion 
     assert.ok(e.name && e.equipment && e.tip);
     assert.ok(e.muscles.length > 0);
     for (const muscle of e.muscles) assert.ok(muscle in muscles, muscle);
+    assert.ok(
+      Object.values(muscles).some((m) =>
+        m.parts.some((p) => p.moves.includes(e.id)),
+      ),
+      `${e.id} missing from muscle explorer strips`,
+    );
   }
   for (const side of Object.values(anatomy))
     for (const region of side.regions)
