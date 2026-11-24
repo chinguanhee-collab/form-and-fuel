@@ -31,7 +31,7 @@ export function BirthDateField({ value, onChange, disabled }: BirthDateProps) {
           color: C.ink,
           backgroundColor: C.raised,
           fontFamily: font.regular,
-          fontSize: 15,
+          fontSize: 16,
         }}
       />
     </View>

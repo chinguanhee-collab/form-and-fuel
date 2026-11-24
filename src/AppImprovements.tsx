@@ -18,6 +18,15 @@ import type { Editor } from "./editors";
 import { progressDays } from "./progress-core";
 import { Button, C, Field, IconButton, Panel, Row, T } from "./ui";
 import { scaleMeal } from "./quick-meal-core";
+import { restingHeartDelta } from "./watch-insights";
+import { WatchDetail } from "./WatchDetail";
+
+function formatShortDate(iso: string) {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+  });
+}
 
 export function DailyOverview({
   date,
@@ -32,17 +41,29 @@ export function DailyOverview({
     target = targetsFor(state, date),
     total = totalsFor(state, date),
     recovery = recoveryFor(state, date);
+  const [hrOpen, setHrOpen] = useState(false);
   const calRatio = target?.calories
     ? Math.min(1, total.calories / target.calories)
     : 0;
   const proRatio = target?.protein
     ? Math.min(1, total.protein / target.protein)
     : 0;
+  const sleepRatio =
+    target?.sleepMinutes && recovery.sleepMinutes != null
+      ? Math.min(1, recovery.sleepMinutes / target.sleepMinutes)
+      : recovery.sleepMinutes != null
+        ? Math.min(1, recovery.sleepMinutes / 480)
+        : 0;
   const rhr =
     state.googleHealth?.days[date]?.restingHeartRate?.value ??
     state.healthConnect?.days[date]?.restingHeartRate?.value ??
     null;
+  const rhrDelta = useMemo(
+    () => (rhr !== null ? restingHeartDelta(state, date) : null),
+    [state, date, rhr],
+  );
   const over = !!target && total.calories > target.calories;
+  const overBy = over ? Math.round(total.calories - target!.calories) : 0;
   const cardStyle = {
     flexBasis: "47%" as const,
     flexGrow: 1,
@@ -63,22 +84,40 @@ export function DailyOverview({
         gap: 12,
       }}
     >
+      {hrOpen && (
+        <WatchDetail
+          date={date}
+          resting={rhr ?? undefined}
+          onOpenServices={() => {
+            setHrOpen(false);
+            open({ kind: "services", date });
+          }}
+          onClose={() => setHrOpen(false)}
+        />
+      )}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Open nutrition"
+        accessibilityLabel={`Calories ${total.calories.toLocaleString()}${target ? ` of ${target.calories.toLocaleString()} kcal` : " kcal"}, open nutrition`}
         onPress={() => go("Nutrition")}
-        style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
+        style={({ pressed }) => [
+          cardStyle,
+          over && { borderColor: "rgba(249,115,22,0.45)" },
+          pressed && { opacity: 0.85 },
+        ]}
       >
         <Row>
-          <T kind="small" style={{ color: C.muted }}>
-            {over ? "Over goal" : "Calories"}
+          <T
+            kind="small"
+            style={{ color: over ? "#fb923c" : C.muted }}
+          >
+            {over ? `+${overBy.toLocaleString()} over` : "Calories"}
           </T>
           <View
             style={{
               width: 8,
               height: 8,
               borderRadius: 4,
-              backgroundColor: metricPalette.nutrition,
+              backgroundColor: over ? "#f97316" : metricPalette.nutrition,
             }}
           />
         </Row>
@@ -97,7 +136,7 @@ export function DailyOverview({
             style={{
               height: 6,
               width: `${Math.round(calRatio * 100)}%`,
-              backgroundColor: metricPalette.nutrition,
+              backgroundColor: over ? "#f97316" : metricPalette.nutrition,
               borderRadius: 3,
             }}
           />
@@ -111,7 +150,7 @@ export function DailyOverview({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Log a meal"
+        accessibilityLabel={`Protein ${Math.round(total.protein)} grams${target ? ` of ${target.protein} gram target` : ""}, log a meal`}
         onPress={() => open({ kind: "meal", date })}
         style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
       >
@@ -119,14 +158,9 @@ export function DailyOverview({
           <T kind="small" style={{ color: C.muted }}>
             Protein
           </T>
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: metricPalette.protein,
-            }}
-          />
+          <T kind="small" style={{ color: "#6ee7b7" }}>
+            + Log
+          </T>
         </Row>
         <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
           {Math.round(total.protein)}g
@@ -155,7 +189,7 @@ export function DailyOverview({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Log sleep"
+        accessibilityLabel={`Sleep ${recovery.sleepMinutes === null ? "not logged" : sleepLabel(recovery.sleepMinutes)}, log sleep`}
         onPress={() => open({ kind: "recovery", date })}
         style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
       >
@@ -177,9 +211,28 @@ export function DailyOverview({
             ? "—"
             : sleepLabel(recovery.sleepMinutes)}
         </T>
+        <View
+          style={{
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: "#2a2a2a",
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              height: 6,
+              width: `${Math.round(sleepRatio * 100)}%`,
+              backgroundColor: metricPalette.sleep,
+              borderRadius: 3,
+            }}
+          />
+        </View>
         <T kind="small" style={{ color: C.faint }}>
           {state.googleHealth?.days[date]?.sleep
-            ? "Google Health"
+            ? target?.sleepMinutes
+              ? `of ${sleepLabel(target.sleepMinutes)} · Watch`
+              : "Google Health"
             : state.healthConnect?.days[date]?.sleep
               ? "Health Connect"
               : target?.sleepMinutes
@@ -190,28 +243,60 @@ export function DailyOverview({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Connected services"
-        onPress={() => open({ kind: "services", date })}
+        accessibilityLabel={
+          rhr !== null
+            ? `Resting heart rate ${Math.round(rhr)} bpm, view heart rate chart`
+            : "Resting heart rate not synced, connect watch"
+        }
+        onPress={() =>
+          rhr !== null ? setHrOpen(true) : open({ kind: "services", date })
+        }
         style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
       >
         <Row>
           <T kind="small" style={{ color: C.muted }}>
             Resting HR
           </T>
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: metricPalette.heartRate,
-            }}
-          />
+          {rhrDelta ? (
+            <T kind="small" style={{ color: metricPalette.heartRate }}>
+              {rhrDelta.label}
+            </T>
+          ) : (
+            <View
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: metricPalette.heartRate,
+              }}
+            />
+          )}
         </Row>
         <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
           {rhr !== null ? `${Math.round(rhr)} bpm` : "—"}
         </T>
+        <View
+          style={{
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: "#2a2a2a",
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              height: 6,
+              width:
+                rhr !== null
+                  ? `${Math.min(100, Math.max(15, Math.round(((100 - rhr) / 60) * 100)))}%`
+                  : "0%",
+              backgroundColor: metricPalette.heartRate,
+              borderRadius: 3,
+            }}
+          />
+        </View>
         <T kind="small" style={{ color: C.faint }}>
-          {rhr !== null ? "Watch synced" : "Connect watch"}
+          {rhr !== null ? "Tap for HR chart" : "Connect watch"}
         </T>
       </Pressable>
     </View>
@@ -230,7 +315,7 @@ export function ProgressTrends({
     { width } = useWindowDimensions(),
     wide = width >= 800;
   const [period, setPeriod] = useState(7),
-    [selected, setSelected] = useState("restingHeartRate"),
+    [selected, setSelected] = useState<string | null>(null),
     [expanded, setExpanded] = useState(false);
   const days = useMemo(
     () => progressDays(state, date, period),
@@ -344,8 +429,15 @@ export function ProgressTrends({
       </Panel>
     );
   }
+  const autoKey =
+    series.find((m) =>
+      days.some((d) =>
+        m.key === "sessions" ? (d.sessions ?? 0) > 0 : d[m.key] !== null,
+      ),
+    )?.key ?? "restingHeartRate";
+  const activeKey = selected ?? autoKey;
   const featured =
-    series.find((metric) => metric.key === selected) ?? series[0];
+    series.find((metric) => metric.key === activeKey) ?? series[0];
   return (
     <View style={{ gap: 16 }}>
       <Row>
@@ -370,7 +462,7 @@ export function ProgressTrends({
           <ChevronLeft size={18} color={C.ink} />
         </IconButton>
         <T kind="small" style={{ flex: 1, textAlign: "center" }}>
-          {shiftDate(date, 1 - period)} — {date}
+          {formatShortDate(shiftDate(date, 1 - period))} – {formatShortDate(date)}
         </T>
         <IconButton
           label="Next period"
@@ -396,7 +488,7 @@ export function ProgressTrends({
             key={metric.key}
             compact
             label={metric.tab}
-            selected={metric.key === selected}
+            selected={metric.key === activeKey}
             accessibilityLabel={`Show ${metric.label.toLowerCase()} trend`}
             onPress={() => setSelected(metric.key)}
           />
@@ -570,7 +662,8 @@ export function QuickMeals({ date }: { date: string }) {
           <View style={{ flex: 1 }}>
             <T>{item.name}</T>
             <T kind="small" style={{ color: C.muted }}>
-              {Math.round(item.calories * portion)} kcal
+              {Math.round(item.calories * portion)} kcal · P{" "}
+              {Math.round(item.protein * portion)}g
             </T>
           </View>
           <Button

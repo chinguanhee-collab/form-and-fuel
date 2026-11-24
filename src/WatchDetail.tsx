@@ -389,6 +389,7 @@ export function WatchDetail({
   resting,
   route,
   onOpenSession,
+  onOpenServices,
   onClose,
 }: {
   date: string;
@@ -396,6 +397,7 @@ export function WatchDetail({
   resting?: number;
   route?: RoutePoint[];
   onOpenSession?: (sessionId: string, sessionDate: string) => void;
+  onOpenServices?: () => void;
   onClose: () => void;
 }) {
   const { user } = useAccount();
@@ -855,13 +857,22 @@ export function WatchDetail({
         </View>
       )}
       {!cached && (
-        <T kind="small" style={{ color: C.muted }}>
-          {!user
-            ? "Sign in to view synced charts."
-            : !loaded
-              ? "Opening chart…"
-              : "Sync Google Health once to save this chart."}
-        </T>
+        <View style={{ gap: 10 }}>
+          <T kind="small" style={{ color: C.muted }}>
+            {!user
+              ? "Sign in to view synced charts."
+              : !loaded
+                ? "Opening chart…"
+                : "Sync Google Health once to save this chart."}
+          </T>
+          {loaded && onOpenServices && (
+            <Button
+              compact
+              label="Open sync settings"
+              onPress={onOpenServices}
+            />
+          )}
+        </View>
       )}
       {samples?.length === 0 && (
         <T kind="small" style={{ color: C.muted }}>

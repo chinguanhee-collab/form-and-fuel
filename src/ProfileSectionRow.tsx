@@ -15,6 +15,7 @@ export function ProfileSectionRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={detail}
       onPress={onPress}
       style={{
         minHeight: 66,

@@ -429,20 +429,32 @@ function ActiveSet({
 function LastSetEditor({
   set,
   paused,
+  weightUnit,
   onSave,
   onCancel,
   onInvalid,
 }: {
   set: LoggedSet;
   paused: boolean;
+  weightUnit: WeightUnit;
   onSave: (entry: SetPatch) => void;
   onCancel: () => void;
   onInvalid: (message: string | null) => void;
 }) {
   const tracking = trackingKind(set.exerciseId);
-  const [weight, setWeight] = useState(String(set.weightKg));
+  const isLb = weightUnit === "lb";
+  const [weight, setWeight] = useState(
+    String(isLb ? kgToLb(set.weightKg) : set.weightKg),
+  );
   const [amount, setAmount] = useState(initialSetAmount(set, tracking));
   const [error, setError] = useState("");
+  function toKgText(displayWeight: string) {
+    if (!isLb) return displayWeight;
+    const trimmed = displayWeight.trim();
+    if (!trimmed) return "";
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? String(lbToKg(n)) : displayWeight;
+  }
   useEffect(() => {
     onInvalid("Save or cancel the last-set edit before continuing.");
     return () => onInvalid(null);
@@ -461,7 +473,7 @@ function LastSetEditor({
       </T>
       <Row style={{ alignItems: "flex-start" }}>
         <Field
-          label="Last set weight (kg)"
+          label={isLb ? "Last set weight (lb)" : "Last set weight (kg)"}
           value={weight}
           editable={!paused}
           keyboardType="decimal-pad"
@@ -483,7 +495,7 @@ function LastSetEditor({
           disabled={paused}
           onPress={() => {
             try {
-              onSave(parseSetEntry(weight, amount, tracking));
+              onSave(parseSetEntry(toKgText(weight), amount, tracking));
             } catch (e) {
               setError((e as Error).message);
             }
@@ -503,6 +515,7 @@ function LastSetActions({
   set,
   paused,
   allowed,
+  weightUnit,
   event,
   onInvalid,
   clearError,
@@ -510,6 +523,7 @@ function LastSetActions({
   set: LoggedSet;
   paused: boolean;
   allowed: boolean;
+  weightUnit: WeightUnit;
   event: (event: WorkoutEvent) => void;
   onInvalid: (message: string | null) => void;
   clearError: () => void;
@@ -520,8 +534,10 @@ function LastSetActions({
     <View style={{ gap: 12, display: paused ? "none" : "flex" }}>
       {editing ? (
         <LastSetEditor
+          key={`${set.id}:${weightUnit}`}
           set={set}
           paused={paused}
+          weightUnit={weightUnit}
           onInvalid={onInvalid}
           onCancel={() => {
             setEditing(false);
@@ -576,7 +592,8 @@ export function WorkoutRunner({
     [techniqueFor, setTechniqueFor] = useState<string | null>(null),
     [previousFor, setPreviousFor] = useState<string | null>(null);
   const [version, setVersion] = useState(0),
-    [query, setQuery] = useState("");
+    [query, setQuery] = useState(""),
+    [quickSetCount, setQuickSetCount] = useState<1 | 3 | 4>(3);
   const [error, setError] = useState(""),
     [confirmFinishFor, setConfirmFinishFor] = useState<string | null>(null),
     [discard, setDiscard] = useState(false);
@@ -794,6 +811,49 @@ export function WorkoutRunner({
               >
                 {exercise?.name ?? current.exerciseId}
               </StageHeading>
+              {previous && (
+                <Row
+                  style={{
+                    backgroundColor: "#141414",
+                    borderWidth: 1,
+                    borderColor: "#2a2a2a",
+                    borderRadius: 14,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    marginTop: 4,
+                  }}
+                >
+                  <T kind="small" style={{ color: C.muted, flex: 1 }}>
+                    Last:{" "}
+                    {previous.sets
+                      .map(
+                        (s) =>
+                          `${formatWeight(s.weightKg, weightUnit)} × ${trackingKind(current.exerciseId) === "duration" ? `${s.durationSeconds ?? 0}s` : trackingKind(current.exerciseId) === "distance" ? `${s.distanceMetres ?? 0}m` : s.reps}`,
+                      )
+                      .join(" · ")}
+                  </T>
+                  <Button
+                    compact
+                    label="Fill"
+                    accessibilityLabel="Fill from last workout"
+                    onPress={() => {
+                      previousSetPatches(
+                        session.sets,
+                        previous.slots,
+                        current.exerciseId,
+                      ).forEach(({ id, patch }) =>
+                        dispatch({
+                          type: "sessionSet",
+                          sessionId: session.id,
+                          setId: id,
+                          patch,
+                        }),
+                      );
+                      setVersion((v) => v + 1);
+                    }}
+                  />
+                </Row>
+              )}
             </View>
             <ActiveSet
               key={`${current.id}:${version}:${weightUnit}`}
@@ -916,26 +976,90 @@ export function WorkoutRunner({
         >
           <Panel>
             <StageHeading
-              label={done ? "All sets complete" : "No exercises yet"}
+              label={done ? "All sets complete" : "Pick your first exercise"}
             >
-              {done ? "All sets complete" : "No exercises yet"}
+              {done ? "All sets complete" : "Pick your first exercise"}
             </StageHeading>
-            <ElapsedLine
-              session={session}
-              pausedAt={runner.pausedAt}
-              pausedMs={runner.pausedMs}
-              running={false}
-              done={done}
-              total={sets.length}
-              summary
-            />
-            {done > 0 && (
-              <Button
-                primary
-                fullWidth
-                label="Finish workout"
-                onPress={finish}
-              />
+            {done > 0 ? (
+              <>
+                <ElapsedLine
+                  session={session}
+                  pausedAt={runner.pausedAt}
+                  pausedMs={runner.pausedMs}
+                  running={false}
+                  done={done}
+                  total={sets.length}
+                  summary
+                />
+                <Button
+                  primary
+                  fullWidth
+                  label="Finish workout"
+                  onPress={finish}
+                />
+                <Button
+                  fullWidth
+                  label="Add another exercise"
+                  onPress={() => setOptions(true)}
+                />
+              </>
+            ) : (
+              <View style={{ gap: 14 }}>
+                <Row style={{ flexWrap: "wrap", gap: 8 }}>
+                  <T kind="small" style={{ color: C.muted, flex: 1 }}>
+                    Sets per exercise
+                  </T>
+                  {([1, 3, 4] as const).map((count) => (
+                    <Button
+                      key={count}
+                      compact
+                      selected={quickSetCount === count}
+                      label={`${count} ${count === 1 ? "set" : "sets"}`}
+                      onPress={() => setQuickSetCount(count)}
+                    />
+                  ))}
+                </Row>
+                <Field
+                  label="Find an exercise"
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="Search bench, squat, pull-up…"
+                />
+                <View style={styles.wrap}>
+                  {(query.trim()
+                    ? findExercises(query).slice(0, 6)
+                    : [
+                        ...state.favourites.filter((id) => !!exerciseById[id]),
+                        "barbellBench",
+                        "backSquat",
+                        "pullup",
+                        "row",
+                        "shoulderPress",
+                        "pushUp",
+                      ]
+                        .filter((id, i, arr) => arr.indexOf(id) === i)
+                        .slice(0, 6)
+                        .map((id) => exerciseById[id])
+                        .filter(Boolean)
+                  ).map((ex) => (
+                    <Button
+                      key={ex.id}
+                      compact
+                      label={`+ ${ex.name}`}
+                      onPress={() => {
+                        for (let i = 0; i < quickSetCount; i++) {
+                          dispatch({
+                            type: "addSessionSet",
+                            sessionId: session.id,
+                            set: createLoggedSet(ex.id),
+                          });
+                        }
+                        setQuery("");
+                      }}
+                    />
+                  ))}
+                </View>
+              </View>
             )}
           </Panel>
         </MotionSurface>
@@ -946,6 +1070,7 @@ export function WorkoutRunner({
           set={lastCompleted}
           paused={paused}
           allowed={runner.phase === "rest" || runner.phase === "complete"}
+          weightUnit={weightUnit}
           event={event}
           onInvalid={onInvalid}
           clearError={() => setError("")}
@@ -1030,6 +1155,20 @@ export function WorkoutRunner({
             ))}
           {!paused && (
             <>
+              <Row style={{ flexWrap: "wrap", gap: 8 }}>
+                <T kind="small" style={{ color: C.muted, flex: 1 }}>
+                  Sets to add
+                </T>
+                {([1, 3, 4] as const).map((count) => (
+                  <Button
+                    key={count}
+                    compact
+                    selected={quickSetCount === count}
+                    label={`${count} ${count === 1 ? "set" : "sets"}`}
+                    onPress={() => setQuickSetCount(count)}
+                  />
+                ))}
+              </Row>
               <Field
                 label="Add an exercise"
                 value={query}
@@ -1047,11 +1186,13 @@ export function WorkoutRunner({
                       label={`Add ${e.name}`}
                       onPress={() => {
                         if (!canChangePlan()) return;
-                        dispatch({
-                          type: "addSessionSet",
-                          sessionId: session.id,
-                          set: createLoggedSet(e.id),
-                        });
+                        for (let i = 0; i < quickSetCount; i++) {
+                          dispatch({
+                            type: "addSessionSet",
+                            sessionId: session.id,
+                            set: createLoggedSet(e.id),
+                          });
+                        }
                         setQuery("");
                       }}
                     />

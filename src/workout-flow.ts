@@ -249,10 +249,29 @@ export function transitionWorkout(
       quantity <= 0
     )
       return session;
-    const sets = session.sets.map((item) => (item.id === set.id ? set : item));
-    const next = orderedSets({ ...session, sets }).find(
+    const updated = session.sets.map((item) => (item.id === set.id ? set : item));
+    const next = orderedSets({ ...session, sets: updated }).find(
       (item) => !item.complete,
     );
+    // Carry weight & reps forward into the next unedited set of the same exercise.
+    const sets =
+      next && next.exerciseId === set.exerciseId && next.weightKg === 0
+        ? updated.map((item) =>
+            item.id === next.id
+              ? {
+                  ...item,
+                  weightKg: set.weightKg,
+                  reps: set.reps,
+                  ...(set.durationSeconds !== undefined
+                    ? { durationSeconds: set.durationSeconds }
+                    : {}),
+                  ...(set.distanceMetres !== undefined
+                    ? { distanceMetres: set.distanceMetres }
+                    : {}),
+                }
+              : item,
+          )
+        : updated;
     return {
       ...session,
       sets,

@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { Pressable, View } from "react-native";
 import { ArrowUpRight } from "./icons";
 import Svg, { Circle } from "react-native-svg";
-import { Session } from "./model";
+import { kgToLb, Session } from "./model";
+import { useStoreSelector } from "./store";
 import { trainingInsights } from "./training-insights";
 import { C, Panel, Row, T } from "./ui";
 import { font } from "./typography";
@@ -23,7 +24,10 @@ export function TrainingOverview({
   onProgress,
   wide,
 }: Props) {
-  const insight = trainingInsights(sessions, date);
+  const insight = useMemo(
+    () => trainingInsights(sessions, date),
+    [sessions, date],
+  );
   return (
     <View
       style={{
@@ -35,7 +39,6 @@ export function TrainingOverview({
       <View
         style={{ flex: wide ? 1 : undefined, width: wide ? undefined : "100%" }}
       >
-        {" "}
         <Row style={{ gap: 14, alignItems: "stretch" }}>
           <Panel
             style={{
@@ -58,7 +61,11 @@ export function TrainingOverview({
           </Panel>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Update body weight"
+            accessibilityLabel={
+              weight == null
+                ? "Body weight not set, update in profile"
+                : `Body weight ${weight} kg, update in profile`
+            }
             onPress={onProfile}
             style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.8 : 1 })}
           >
@@ -114,7 +121,15 @@ export function TrainingActivity({
   date,
   onProgress,
 }: Pick<Props, "sessions" | "date" | "onProgress">) {
-  const insight = trainingInsights(sessions, date);
+  const insight = useMemo(
+    () => trainingInsights(sessions, date),
+    [sessions, date],
+  );
+  const weightUnit = useStoreSelector(
+    (s) => s.state.preferences?.weightUnit ?? "kg",
+  );
+  const displayVolume =
+    weightUnit === "lb" ? Math.round(kgToLb(insight.volume)) : Math.round(insight.volume);
   return (
     <Panel>
       <Row>
@@ -125,7 +140,12 @@ export function TrainingActivity({
           accessibilityRole="button"
           accessibilityLabel="View training activity"
           onPress={onProgress}
-          style={{ padding: 8 }}
+          style={{
+            minWidth: 44,
+            minHeight: 44,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
         >
           <ArrowUpRight size={20} color={C.muted} />
         </Pressable>
@@ -187,10 +207,10 @@ export function TrainingActivity({
             fontVariant: ["tabular-nums"],
           }}
         >
-          {Math.round(insight.volume).toLocaleString()}
+          {displayVolume.toLocaleString()}
           <T kind="small" style={{ color: C.muted }}>
             {" "}
-            kg
+            {weightUnit}
           </T>
         </T>
       </Row>

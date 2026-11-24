@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Platform, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
@@ -18,6 +18,9 @@ import {
   ageAt,
   AppState,
   decodeBackup,
+  formatWeight,
+  kgToLb,
+  lbToKg,
   localDate,
   Meal,
   Targets,
@@ -27,6 +30,7 @@ import {
   sampleState,
   emptyState,
   LoggedSet,
+  type WeightUnit,
 } from "./model";
 import {
   canonicalExerciseId,
@@ -119,10 +123,12 @@ export function EditorView({
   editor,
   onClose,
   onOpen,
+  onRegisterBackClose,
 }: {
   editor: Editor;
   onClose: () => void;
   onOpen: (e: Editor) => void;
+  onRegisterBackClose?: (handler: (() => boolean) | null) => void;
 }) {
   const [closing, setClosing] = useState(false);
   const closingAction = useRef<null | (() => void)>(null);
@@ -149,6 +155,7 @@ export function EditorView({
       onOpen={(next) => beginExit(() => onOpen(next))}
       closing={closing}
       onExited={exitComplete}
+      onRegisterBackClose={onRegisterBackClose}
     />
   );
 }
@@ -158,12 +165,14 @@ function EditorContent({
   onOpen,
   closing,
   onExited,
+  onRegisterBackClose,
 }: {
   editor: Editor;
   onClose: () => void;
   onOpen: (e: Editor) => void;
   closing: boolean;
   onExited: () => void;
+  onRegisterBackClose?: (handler: (() => boolean) | null) => void;
 }) {
   const { dispatch } = useStore();
   const { user } = useAccount();
@@ -196,6 +205,24 @@ function EditorContent({
     if (message) setPending({ message, action });
     else action();
   }
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+  useEffect(() => {
+    if (!onRegisterBackClose) return;
+    const handleBack = () => {
+      const message = exit.message();
+      if (message) {
+        setPending({ message, action: () => onCloseRef.current() });
+        return false;
+      }
+      onCloseRef.current();
+      return true;
+    };
+    onRegisterBackClose(handleBack);
+    return () => onRegisterBackClose(null);
+  }, [exit, onRegisterBackClose]);
   const title = {
     meal: editor.id ? "Edit meal" : "Log a meal",
     dish: "Edit dish",
@@ -444,7 +471,11 @@ function MealForm({
           <T kind="small" style={{ color: C.muted }}>
             Use a saved dish
           </T>
-          <View style={styles.wrap}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8 }}
+          >
             {state.dishes.map((d) => (
               <Button
                 key={d.id}
@@ -461,7 +492,7 @@ function MealForm({
                 }}
               />
             ))}
-          </View>
+          </ScrollView>
         </View>
       )}
       <View style={styles.wrap}>
@@ -484,13 +515,17 @@ function MealForm({
         const p = Math.max(0, Number(values.protein) || 0) * 4;
         const c = Math.max(0, Number(values.carbs) || 0) * 4;
         const f = Math.max(0, Number(values.fat) || 0) * 9;
-        const sum = p + c + f;
+        const sum = Math.round(p + c + f);
         if (sum <= 0) return null;
         const pp = Math.round((p / sum) * 100);
         const cp = Math.round((c / sum) * 100);
         const fp = Math.max(0, 100 - pp - cp);
+        const curCal = Number(values.calories);
+        const showUseMacroCal =
+          !values.calories.trim() ||
+          (Number.isFinite(curCal) && Math.abs(curCal - sum) >= 25);
         return (
-          <View style={{ gap: 6 }}>
+          <View style={{ gap: 8 }}>
             <Row>
               <T kind="small" style={{ color: C.muted }}>
                 Macro energy split
@@ -533,14 +568,38 @@ function MealForm({
                 />
               )}
             </View>
+            {showUseMacroCal && (
+              <Row
+                style={{
+                  backgroundColor: "#141414",
+                  borderWidth: 1,
+                  borderColor: "#2a2a2a",
+                  borderRadius: 14,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                }}
+              >
+                <T kind="small" style={{ color: C.muted, flex: 1 }}>
+                  Macros total {sum} kcal
+                </T>
+                <Button
+                  compact
+                  label={`Use ${sum} kcal`}
+                  onPress={() =>
+                    setValues((x) => ({ ...x, calories: String(sum) }))
+                  }
+                />
+              </Row>
+            )}
           </View>
         );
       })()}
-      <Field
-        label="Meal date (YYYY-MM-DD)"
-        value={day}
-        onChangeText={setDay}
-        maxLength={10}
+      <T kind="small" style={{ color: C.muted }}>
+        Meal date
+      </T>
+      <DateControl
+        date={validDate(day) ? day : date}
+        onChange={setDay}
       />
       <Button
         selected={saveDish}
@@ -845,9 +904,9 @@ function RecoveryForm({
   date: string;
   onClose: () => void;
 }) {
-  const { state, dispatch } = useStore(),
-    old = state.recovery[date];
-  const day = date;
+  const { state, dispatch } = useStore();
+  const [day, setDay] = useState(date);
+  const old = state.recovery[day];
   const [hours, setHours] = useState(
       old?.sleepMinutes == null
         ? ""
@@ -863,10 +922,36 @@ function RecoveryForm({
       old?.totalCalories == null ? "" : String(old.totalCalories),
     ),
     [error, setError] = useState("");
-  const [initial] = useState(() =>
-    JSON.stringify({ hours, minutes, active, total }),
+  const [initial, setInitial] = useState(() =>
+    JSON.stringify({ day, hours, minutes, active, total }),
   );
-  useDraftGuard(JSON.stringify({ hours, minutes, active, total }) !== initial);
+  useDraftGuard(
+    JSON.stringify({ day, hours, minutes, active, total }) !== initial,
+  );
+  function changeDay(next: string) {
+    const rec = state.recovery[next];
+    const nextH =
+      rec?.sleepMinutes == null ? "" : String(Math.floor(rec.sleepMinutes / 60));
+    const nextM =
+      rec?.sleepMinutes == null ? "" : String(rec.sleepMinutes % 60);
+    const nextA = rec?.workoutCalories == null ? "" : String(rec.workoutCalories);
+    const nextT = rec?.totalCalories == null ? "" : String(rec.totalCalories);
+    setDay(next);
+    setHours(nextH);
+    setMinutes(nextM);
+    setActive(nextA);
+    setTotal(nextT);
+    setInitial(
+      JSON.stringify({
+        day: next,
+        hours: nextH,
+        minutes: nextM,
+        active: nextA,
+        total: nextT,
+      }),
+    );
+    setError("");
+  }
   function submit() {
     try {
       if (!validDate(day)) throw Error("Enter a valid date.");
@@ -891,11 +976,11 @@ function RecoveryForm({
   }
   return (
     <>
-      <T style={{ color: C.muted }}>Log date · {day}</T>
-      <ImportedRecovery date={day} />
       <T kind="small" style={{ color: C.muted }}>
-        Choose a different day on the page before opening this form.
+        Log date
       </T>
+      <DateControl date={day} onChange={changeDay} />
+      <ImportedRecovery date={day} />
       <Row style={{ alignItems: "flex-start" }}>
         <Field
           label="Sleep hours"
@@ -1807,20 +1892,53 @@ function RoutineForm({
         </T>
       )}
       {ids.map((key, i) => (
-        <View key={key} style={{ gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <T>
+        <View
+          key={key}
+          style={{
+            gap: 10,
+            backgroundColor: "#141414",
+            borderWidth: 1,
+            borderColor: "#2a2a2a",
+            borderRadius: 16,
+            padding: 12,
+          }}
+        >
+          <Row>
+            <T style={{ flex: 1 }}>
               {i + 1}. {exerciseById[key]?.name ?? key}
             </T>
-          </View>
+            <Row style={{ gap: 4 }}>
+              <IconButton
+                label={`Move ${exerciseById[key]?.name} up`}
+                disabled={i === 0}
+                onPress={() => setIds((xs) => moveExercise(xs, key, -1))}
+              >
+                <T>↑</T>
+              </IconButton>
+              <IconButton
+                label={`Move ${exerciseById[key]?.name} down`}
+                disabled={i === ids.length - 1}
+                onPress={() => setIds((xs) => moveExercise(xs, key, 1))}
+              >
+                <T>↓</T>
+              </IconButton>
+              <Button
+                compact
+                label="Remove"
+                accessibilityLabel={`Remove ${exerciseById[key]?.name ?? key}`}
+                onPress={() => setIds((xs) => xs.filter((x) => x !== key))}
+              />
+            </Row>
+          </Row>
           {(alternatives[key] ?? []).map((alt) => (
             <Row key={alt}>
               <T kind="small" style={{ flex: 1, color: C.muted }}>
-                Alternative: {exerciseById[alt]?.name ?? alt}
+                Alt: {exerciseById[alt]?.name ?? alt}
               </T>
               <Button
                 compact
-                label={`Remove alternative ${exerciseById[alt]?.name ?? alt}`}
+                label="Remove"
+                accessibilityLabel={`Remove alternative ${exerciseById[alt]?.name ?? alt}`}
                 onPress={() =>
                   setAlternatives((all) => ({
                     ...all,
@@ -1832,7 +1950,8 @@ function RoutineForm({
           ))}
           <Button
             compact
-            label={`Add alternative for ${exerciseById[key]?.name ?? key}`}
+            label="+ Add alternative"
+            accessibilityLabel={`Add alternative for ${exerciseById[key]?.name ?? key}`}
             disabled={(alternatives[key] ?? []).length >= 20}
             onPress={() => {
               setAlternativeFor(alternativeFor === key ? null : key);
@@ -1869,27 +1988,6 @@ function RoutineForm({
                 ))}
             </Panel>
           )}
-          <Row style={{ justifyContent: "flex-end" }}>
-            <IconButton
-              label={`Move ${exerciseById[key]?.name} up`}
-              disabled={i === 0}
-              onPress={() => setIds((xs) => moveExercise(xs, key, -1))}
-            >
-              <T>↑</T>
-            </IconButton>
-            <IconButton
-              label={`Move ${exerciseById[key]?.name} down`}
-              disabled={i === ids.length - 1}
-              onPress={() => setIds((xs) => moveExercise(xs, key, 1))}
-            >
-              <T>↓</T>
-            </IconButton>
-            <Button
-              compact
-              label="Remove"
-              onPress={() => setIds((xs) => xs.filter((x) => x !== key))}
-            />
-          </Row>
         </View>
       ))}
       <Field
@@ -2091,14 +2189,14 @@ function SessionForm({
                     });
                 }}
               />
-              <Field
-                label="Workout date (YYYY-MM-DD)"
-                value={day}
-                maxLength={10}
-                onChangeText={(v) => {
-                  setDay(v);
-                  if (validDate(v))
-                    dispatch({ type: "patchSession", id, patch: { date: v } });
+              <T kind="small" style={{ color: C.muted }}>
+                Workout date
+              </T>
+              <DateControl
+                date={validDate(day) ? day : session.date}
+                onChange={(next) => {
+                  setDay(next);
+                  dispatch({ type: "patchSession", id, patch: { date: next } });
                 }}
               />
             </Panel>
@@ -2108,6 +2206,7 @@ function SessionForm({
       {groups.map((key) => {
         const exercise = exerciseById[key];
         const previous = previousExercise(state, key, session.id);
+        const weightUnit: WeightUnit = state.preferences?.weightUnit ?? "kg";
         return (
           <View key={key} style={{ gap: 12 }}>
             <T kind="heading">{exercise?.name ?? key}</T>
@@ -2118,7 +2217,7 @@ function SessionForm({
                   {previous.sets
                     .map(
                       (set) =>
-                        `${set.weightKg} kg × ${trackingKind(key) === "duration" ? `${set.durationSeconds ?? 0}s` : trackingKind(key) === "distance" ? `${set.distanceMetres ?? 0}m` : set.reps}`,
+                        `${formatWeight(set.weightKg, weightUnit)} × ${trackingKind(key) === "duration" ? `${set.durationSeconds ?? 0}s` : trackingKind(key) === "distance" ? `${set.distanceMetres ?? 0}m` : set.reps}`,
                     )
                     .join(" · ")}
                 </T>
@@ -2174,9 +2273,10 @@ function SessionForm({
               .filter((s) => s.exerciseId === key)
               .map((set, i) => (
                 <SetRow
-                  key={`${set.id}:${reuseVersion}`}
+                  key={`${set.id}:${reuseVersion}:${weightUnit}`}
                   index={i + 1}
                   set={set}
+                  weightUnit={weightUnit}
                   onSave={(patch) => changeSet(set.id, patch, Date.now())}
                   onRemove={() => {
                     if (finished && set.complete && done === 1) {
@@ -2362,28 +2462,40 @@ function SessionTimer({
 function SetRow({
   set,
   index,
+  weightUnit = "kg",
   onSave,
   onRemove,
   readonly,
 }: {
   set: LoggedSet;
   index: number;
+  weightUnit?: WeightUnit;
   onSave: (patch: SetPatch) => void;
   onRemove: () => void;
   readonly: boolean;
 }) {
   const tracking = trackingKind(set.exerciseId);
+  const isLb = weightUnit === "lb";
   const missingMetric =
     tracking === "duration"
       ? set.durationSeconds === undefined
       : tracking === "distance" && set.distanceMetres === undefined;
-  const [weight, setWeight] = useState(String(set.weightKg)),
+  const [weight, setWeight] = useState(
+      String(isLb ? kgToLb(set.weightKg) : set.weightKg),
+    ),
     [amount, setAmount] = useState(initialSetAmount(set, tracking)),
     [error, setError] = useState(""),
     [removing, setRemoving] = useState(false);
+  function toKgText(displayWeight: string) {
+    if (!isLb) return displayWeight;
+    const trimmed = displayWeight.trim();
+    if (!trimmed) return "";
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? String(lbToKg(n)) : displayWeight;
+  }
   let invalid: string | null = null;
   try {
-    parseSetEntry(weight, amount, tracking);
+    parseSetEntry(toKgText(weight), amount, tracking);
   } catch (e) {
     invalid = (e as Error).message;
   }
@@ -2398,7 +2510,7 @@ function SetRow({
     showError = false,
   ) {
     try {
-      const patch = parseSetEntry(nextWeight, nextAmount, tracking);
+      const patch = parseSetEntry(toKgText(nextWeight), nextAmount, tracking);
       onSave({ ...patch, ...(complete === undefined ? {} : { complete }) });
       setError("");
     } catch (e) {
@@ -2412,7 +2524,7 @@ function SetRow({
           {index}
         </T>
         <Field
-          label="kg"
+          label={weightUnit}
           value={weight}
           onChangeText={(v) => {
             setWeight(v);

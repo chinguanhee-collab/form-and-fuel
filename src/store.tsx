@@ -7,7 +7,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { AppState as NativeAppState } from "react-native";
+import { AppState as NativeAppState, Platform } from "react-native";
 import { STORAGE_KEY } from "./model";
 import { createWorkspace, WorkspaceSnapshot } from "./workspace";
 import { readMobileCloud, writeMobileCloud } from "./cloud-storage";
@@ -77,7 +77,23 @@ export function StoreProvider({
         if (accountId) void workspace.retryCloud();
       } else void workspace.flush();
     });
-    return () => sub.remove();
+    if (Platform.OS !== "web" || typeof window === "undefined") {
+      return () => sub.remove();
+    }
+    const onOnline = () => {
+      workspace.retry();
+      if (accountId) void workspace.retryCloud();
+    };
+    const onPageHide = () => {
+      void workspace.flush();
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      sub.remove();
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("pagehide", onPageHide);
+    };
   }, [workspace, accountId]);
   const actions = useMemo<StoreActions>(
     () => ({

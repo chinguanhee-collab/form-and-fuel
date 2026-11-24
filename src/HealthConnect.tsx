@@ -563,10 +563,33 @@ function WatchSummaryContent({ date }: { date: string }) {
   function showDetail(next: WatchWorkout | "heart") {
     setDetail(next);
   }
+  const syncedAt = Math.max(
+    googleHealth?.syncedAt ?? 0,
+    healthConnect?.syncedAt ?? 0,
+  );
   if (!healthConnect && !googleHealth) return null;
   return (
     <Panel>
-      <T kind="heading">From your watch</T>
+      <Row>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T kind="heading">From your watch</T>
+          {syncedAt > 0 && (
+            <T kind="small" style={{ color: C.muted }}>
+              Synced{" "}
+              {new Date(syncedAt).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </T>
+          )}
+        </View>
+        <Button
+          compact
+          label="Sync"
+          accessibilityLabel="Open watch sync settings"
+          onPress={() => open({ kind: "services", date })}
+        />
+      </Row>
       {detail && (
         <WatchDetail
           key={date + (detail === "heart" ? "heart" : detail.id)}
@@ -576,6 +599,10 @@ function WatchSummaryContent({ date }: { date: string }) {
           onOpenSession={(id, sessionDate) =>
             open({ kind: "session", date: sessionDate, id })
           }
+          onOpenServices={() => {
+            setDetail(null);
+            open({ kind: "services", date });
+          }}
           onClose={() => setDetail(null)}
         />
       )}

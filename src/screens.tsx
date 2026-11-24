@@ -89,6 +89,14 @@ function routineSession(
     ),
   };
 }
+function formatDisplayDate(iso: string) {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+}
+
 function quickWorkoutSession(date: string): Session {
   return {
     id: uid(),
@@ -580,23 +588,25 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
                 )
                   .slice(0, expanded[r.id] ? undefined : 2)
                   .map((id, i) => (
-                    <Row key={id}>
-                      <T kind="small" style={{ color: C.faint, width: 20 }}>
-                        {String(i + 1).padStart(2, "0")}
-                      </T>
-                      <Pressable
-                        accessibilityRole="button"
-                        style={{
-                          flex: 1,
-                          minHeight: 44,
-                          justifyContent: "center",
-                        }}
-                        onPress={() => open({ kind: "exercise", date, id })}
-                      >
-                        <T>{exerciseById[id]?.name}</T>
-                      </Pressable>
-                      <ChevronRight size={16} color={C.muted} />
-                    </Row>
+                    <Pressable
+                      key={id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${exerciseById[id]?.name ?? id}`}
+                      style={({ pressed }) => ({
+                        minHeight: 44,
+                        justifyContent: "center",
+                        opacity: pressed ? 0.75 : 1,
+                      })}
+                      onPress={() => open({ kind: "exercise", date, id })}
+                    >
+                      <Row>
+                        <T kind="small" style={{ color: C.faint, width: 20 }}>
+                          {String(i + 1).padStart(2, "0")}
+                        </T>
+                        <T style={{ flex: 1 }}>{exerciseById[id]?.name}</T>
+                        <ChevronRight size={16} color={C.muted} />
+                      </Row>
+                    </Pressable>
                   ))}
                 {r.exerciseIds.length > 2 && (
                   <Button
@@ -650,7 +660,7 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
                   <View style={{ flex: 1 }}>
                     <T>{s.name}</T>
                     <T kind="small" style={{ color: C.muted }}>
-                      {s.date}
+                      {formatDisplayDate(s.date)}
                     </T>
                   </View>
                   <T kind="small">
@@ -952,11 +962,17 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
           <Button
             compact
             label="All"
-            selected={!selectedOnly && !favourites && !demonstrations}
+            selected={
+              !selectedOnly &&
+              !favourites &&
+              !demonstrations &&
+              equipmentFilter === "All gear"
+            }
             onPress={() => {
               setSelectedOnly(false);
               setFavourites(false);
               setDemonstrations(false);
+              setEquipmentFilter("All gear");
               setVisible(12);
             }}
           />
@@ -1006,9 +1022,9 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
                   setVisible(12);
                 }}
                 style={({ pressed }) => ({
-                  paddingHorizontal: 12,
-                  paddingVertical: 6,
-                  minHeight: 34,
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  minHeight: 44,
                   justifyContent: "center",
                   borderRadius: 999,
                   borderWidth: 1,
@@ -1762,7 +1778,7 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
         </Panel>
         <View style={{ flex: wide ? 1 : undefined, width: "100%", gap: 24 }}>
           <Section
-            title={date}
+            title={formatDisplayDate(date)}
             action={
               <Button
                 compact

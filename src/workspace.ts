@@ -223,7 +223,10 @@ export function createWorkspace(options: Options) {
       clearTimeout(cloudTimer);
       cloudTimer = null;
       const atVersion = version;
-      void sync.save(snapshot.state).then((result) => apply(result, atVersion));
+      void sync
+        .save(snapshot.state)
+        .then((result) => apply(result, atVersion))
+        .catch(() => {});
     }
     return queue.flush();
   }

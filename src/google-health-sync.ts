@@ -299,76 +299,87 @@ export async function readGoogleHealth(
       }
     }
   }
-  await stream("Resting heart rate", () =>
-    readGoogleRestingHeartRate(token, googleUserId, dates, signal, request),
-  );
-  for (const type of ["sleep", "exercise"] as const) {
-    const field =
-      type === "sleep"
-        ? "sleep.interval.civil_end_time"
-        : "exercise.interval.civil_start_time";
-    await stream(type === "sleep" ? "Sleep" : "Workouts", async () =>
-      parseGoogleSessions(
-        await reconciled(
-          type,
-          `${field} >= "${start}" AND ${field} < "${end}"`,
-          token,
-          signal,
-          request,
-        ),
-        type,
+  await Promise.all([
+    stream("Resting heart rate", () =>
+      readGoogleRestingHeartRate(
+        token,
+        googleUserId,
         dates,
-        syncedAt,
+        signal,
+        request,
+        true,
       ),
-    );
-  }
-  for (const [type, key, metric] of [
-    ["total-calories", "totalCalories", "totalCalories"],
-    ["active-energy-burned", "activeEnergyBurned", "activeCalories"],
-  ] as const) {
-    await stream(
-      metric === "totalCalories" ? "Total calories" : "Active calories",
-      async () => {
-        const body = await googleHealthJson(
-          `${root}${type}/dataPoints:dailyRollUp`,
-          token,
-          signal,
-          request,
-          {
-            range: { start: civil(start), end: civil(end) },
-            windowSizeDays: 1,
-            pageSize: 14,
-            dataSourceFamily: family,
-          },
-        );
-        if (
-          body.rollupDataPoints !== undefined &&
-          !Array.isArray(body.rollupDataPoints)
-        )
-          throw new GoogleHealthError("response");
-        const days: HealthHistory["days"] = Object.fromEntries(
-          dates.map((d) => [d, { [metric]: null }]),
-        );
-        const seen = new Set<string>();
-        for (const point of (body.rollupDataPoints ?? []) as unknown[]) {
-          if (!object(point) || !object(point.civilStartTime))
-            throw new GoogleHealthError("response");
-          const date = dateObject(point.civilStartTime.date);
-          if (!dates.includes(date)) continue;
-          if (seen.has(date)) throw new GoogleHealthError("response");
-          seen.add(date);
-          if (point[key] === undefined) continue;
-          if (!object(point[key])) throw new GoogleHealthError("response");
-          days[date][metric] = healthValue(
-            amount(point[key].kcalSum, 30000),
-            syncedAt,
-            [],
+    ),
+    ...(["sleep", "exercise"] as const).map((type) => {
+      const field =
+        type === "sleep"
+          ? "sleep.interval.civil_end_time"
+          : "exercise.interval.civil_start_time";
+      return stream(type === "sleep" ? "Sleep" : "Workouts", async () =>
+        parseGoogleSessions(
+          await reconciled(
+            type,
+            `${field} >= "${start}" AND ${field} < "${end}"`,
+            token,
+            signal,
+            request,
+          ),
+          type,
+          dates,
+          syncedAt,
+        ),
+      );
+    }),
+    ...(
+      [
+        ["total-calories", "totalCalories", "totalCalories"],
+        ["active-energy-burned", "activeEnergyBurned", "activeCalories"],
+      ] as const
+    ).map(([type, key, metric]) =>
+      stream(
+        metric === "totalCalories" ? "Total calories" : "Active calories",
+        async () => {
+          const body = await googleHealthJson(
+            `${root}${type}/dataPoints:dailyRollUp`,
+            token,
+            signal,
+            request,
+            {
+              range: { start: civil(start), end: civil(end) },
+              windowSizeDays: 1,
+              pageSize: 14,
+              dataSourceFamily: family,
+            },
           );
-        }
-        return { days, syncedAt };
-      },
-    );
-  }
+          if (
+            body.rollupDataPoints !== undefined &&
+            !Array.isArray(body.rollupDataPoints)
+          )
+            throw new GoogleHealthError("response");
+          const days: HealthHistory["days"] = Object.fromEntries(
+            dates.map((d) => [d, { [metric]: null }]),
+          );
+          const seen = new Set<string>();
+          for (const point of (body.rollupDataPoints ?? []) as unknown[]) {
+            if (!object(point) || !object(point.civilStartTime))
+              throw new GoogleHealthError("response");
+            const date = dateObject(point.civilStartTime.date);
+            if (!dates.includes(date)) continue;
+            if (seen.has(date)) throw new GoogleHealthError("response");
+            seen.add(date);
+            if (point[key] === undefined) continue;
+            if (!object(point[key])) throw new GoogleHealthError("response");
+            days[date][metric] = healthValue(
+              amount(point[key].kcalSum, 30000),
+              syncedAt,
+              [],
+            );
+          }
+          return { days, syncedAt };
+        },
+      ),
+    ),
+  ]);
   if (unavailable.length === 5) throw new GoogleHealthError("permission");
   return { history, unavailable };
 }

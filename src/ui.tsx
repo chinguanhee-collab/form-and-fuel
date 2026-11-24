@@ -390,6 +390,12 @@ export function Sheet({
                 bottomSheet && width < 600 ? "flex-end" : "center",
             }}
           >
+            <Pressable
+              accessible={false}
+              disabled={isClosing}
+              onPress={requestClose}
+              style={StyleSheet.absoluteFill}
+            />
             <Animated.View
               ref={surface}
               testID="app-sheet"
@@ -765,7 +771,7 @@ export const styles = StyleSheet.create({
     paddingVertical: 12,
     color: C.ink,
     fontFamily: font.regular,
-    fontSize: 15,
+    fontSize: 16,
   },
   backdrop: {
     flex: 1,

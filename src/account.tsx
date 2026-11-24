@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Image, View } from "react-native";
 import { onAuthStateChanged, User } from "firebase/auth";
 import {
@@ -65,8 +73,10 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
           ),
     [],
   );
-  async function act(action: () => Promise<void>) {
-    if (busy) return;
+  const busyRef = useRef(false);
+  const act = useCallback(async (action: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -74,29 +84,25 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       setError(friendly(e));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
-  }
-  return (
-    <Context.Provider
-      value={{
-        user,
-        ready,
-        busy,
-        error,
-        signIn: () => act(googleSignIn),
-        signOut: () => act(googleSignOut),
-      }}
-    >
-      {children}
-    </Context.Provider>
+  }, []);
+  const signIn = useCallback(() => act(googleSignIn), [act]);
+  const signOut = useCallback(() => act(googleSignOut), [act]);
+  const value = useMemo<Account>(
+    () => ({ user, ready, busy, error, signIn, signOut }),
+    [user, ready, busy, error, signIn, signOut],
   );
+  return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 export function useAccount() {
   const account = useContext(Context);
   if (!account) throw Error("Missing account provider");
   return account;
 }
+const EMPTY_STATE_JSON = JSON.stringify(emptyState());
+
 export function AccountPanel({
   disabled = false,
   onRecordsLoaded,
@@ -151,7 +157,10 @@ export function AccountPanel({
     }
     await signOut();
   }
-  const isEmpty = JSON.stringify(state) === JSON.stringify(emptyState());
+  const isEmpty = useMemo(
+    () => JSON.stringify(state) === EMPTY_STATE_JSON,
+    [state],
+  );
   if (compact)
     return (
       <Panel style={{ gap: 12, padding: 18 }}>

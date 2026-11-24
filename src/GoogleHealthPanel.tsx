@@ -66,6 +66,7 @@ export function GoogleHealthPanel({
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const blocked =
     !ready || state.sample || hasConflict || cloudStatus === "loading" || !user;
   const current = useRef({ blocked, uid: user?.uid, storageKey });
@@ -74,10 +75,13 @@ export function GoogleHealthPanel({
   }, [blocked, user?.uid, storageKey]);
   useEffect(
     () => () => {
-      request.current?.abort();
-      request.current = null;
+      mounted.current = false;
+      if (automatic) {
+        request.current?.abort();
+        request.current = null;
+      }
     },
-    [],
+    [automatic],
   );
 
   async function sync(silent = false) {
@@ -117,7 +121,7 @@ export function GoogleHealthPanel({
       );
       if (!valid()) return;
       dispatch({ type: "googleHealthSync", history });
-      setMessage("Saving workout charts…");
+      if (mounted.current) setMessage("Saving workout charts…");
       const previous = await readChartCache(authorization.accountId);
       const charts: ChartCache = Object.fromEntries(
         Object.entries(previous).filter(
@@ -126,81 +130,98 @@ export function GoogleHealthPanel({
       );
       let chartFailures = 0;
       let chartReason = "";
-      for (const [day, records] of Object.entries(history.days)) {
+      const dayEntries = Object.entries(history.days);
+      const chunkSize = 3;
+      for (let i = 0; i < dayEntries.length; i += chunkSize) {
         if (!valid()) return;
-        const workouts = records.workouts ?? [];
-        const start = new Date(`${day}T00:00:00`).getTime();
-        const next = new Date(start);
-        next.setDate(next.getDate() + 1);
-        const from = Math.min(
-          start,
-          ...workouts.map((w) => Date.parse(w.startTime)),
-        );
-        const to = Math.max(
-          next.getTime(),
-          ...workouts.map((w) => Date.parse(w.endTime)),
-        );
-        try {
-          const samples = await readHeartTimeline(
-            authorization.token,
-            authorization.googleUserId,
-            from,
-            to,
-            controller.signal,
-            undefined,
-            true,
-          );
-          charts[day] = {
-            syncedAt: Date.now(),
-            samples: samples.filter(
-              (p) => p.time >= start && p.time < next.getTime(),
-            ),
-            ...(previous[day]?.sleepWindow
-              ? { sleepWindow: previous[day].sleepWindow }
-              : {}),
-          };
-          for (const workout of workouts) {
-            const key = workoutChartKey(workout.startTime, workout.endTime);
-            const cat = watchCategory(workout);
-            let route = previous[key]?.route;
-            if (cat === "run" || cat === "walk" || cat === "cycle") {
-              const fetched = await readWorkoutRoute(
+        await Promise.all(
+          dayEntries.slice(i, i + chunkSize).map(async ([day, records]) => {
+            if (!valid()) return;
+            const workouts = records.workouts ?? [];
+            const start = new Date(`${day}T00:00:00`).getTime();
+            const next = new Date(start);
+            next.setDate(next.getDate() + 1);
+            const from = Math.min(
+              start,
+              ...workouts.map((w) => Date.parse(w.startTime)),
+            );
+            const to = Math.max(
+              next.getTime(),
+              ...workouts.map((w) => Date.parse(w.endTime)),
+            );
+            try {
+              const samples = await readHeartTimeline(
                 authorization.token,
-                workout.id,
-                Date.parse(workout.startTime),
-                Date.parse(workout.endTime),
+                authorization.googleUserId,
+                from,
+                to,
                 controller.signal,
+                undefined,
+                true,
               );
-              if (fetched.length >= 2) route = fetched;
+              charts[day] = {
+                syncedAt: Date.now(),
+                samples: samples.filter(
+                  (p) => p.time >= start && p.time < next.getTime(),
+                ),
+                ...(previous[day]?.sleepWindow
+                  ? { sleepWindow: previous[day].sleepWindow }
+                  : {}),
+              };
+              await Promise.all(
+                workouts.map(async (workout) => {
+                  const workoutKey = workoutChartKey(
+                    workout.startTime,
+                    workout.endTime,
+                  );
+                  const cat = watchCategory(workout);
+                  let route = previous[workoutKey]?.route;
+                  if (cat === "run" || cat === "walk" || cat === "cycle") {
+                    const fetched = await readWorkoutRoute(
+                      authorization.token,
+                      workout.id,
+                      Date.parse(workout.startTime),
+                      Date.parse(workout.endTime),
+                      controller.signal,
+                    );
+                    if (fetched.length >= 2) route = fetched;
+                  }
+                  charts[workoutKey] = {
+                    syncedAt: Date.now(),
+                    samples: samples.filter(
+                      (p) =>
+                        p.time >= Date.parse(workout.startTime) &&
+                        p.time < Date.parse(workout.endTime),
+                    ),
+                    ...(route?.length ? { route } : {}),
+                  };
+                }),
+              );
+            } catch (err) {
+              chartFailures++;
+              if (!chartReason) {
+                const code = (err as { code?: string })?.code;
+                chartReason =
+                  typeof code === "string" &&
+                  /^[a-zA-Z0-9/_-]{1,32}$/.test(code)
+                    ? code
+                    : err instanceof Error &&
+                        /^[a-zA-Z0-9_-]{1,24}$/.test(err.name)
+                      ? err.name
+                      : "fetch";
+              }
+              if (previous[day]) charts[day] = previous[day];
+              for (const workout of workouts) {
+                const workoutKey = workoutChartKey(
+                  workout.startTime,
+                  workout.endTime,
+                );
+                if (previous[workoutKey])
+                  charts[workoutKey] = previous[workoutKey];
+              }
             }
-            charts[key] = {
-              syncedAt: Date.now(),
-              samples: samples.filter(
-                (p) =>
-                  p.time >= Date.parse(workout.startTime) &&
-                  p.time < Date.parse(workout.endTime),
-              ),
-              ...(route?.length ? { route } : {}),
-            };
-          }
-        } catch (err) {
-          chartFailures++;
-          if (!chartReason) {
-            const code = (err as { code?: string })?.code;
-            chartReason =
-              typeof code === "string" && /^[a-zA-Z0-9/_-]{1,32}$/.test(code)
-                ? code
-                : err instanceof Error &&
-                    /^[a-zA-Z0-9_-]{1,24}$/.test(err.name)
-                  ? err.name
-                  : "fetch";
-          }
-          if (previous[day]) charts[day] = previous[day];
-          for (const workout of workouts) {
-            const key = workoutChartKey(workout.startTime, workout.endTime);
-            if (previous[key]) charts[key] = previous[key];
-          }
-        }
+          }),
+        );
       }
       if (!valid()) return;
       try {
@@ -238,11 +259,12 @@ export function GoogleHealthPanel({
           Array.isArray(value) ? value.length > 0 : value != null,
         ),
       ).length;
-      setMessage(
-        count
-          ? `Synced ${count} days.${chartFailures ? " Some charts could not update; sync again later." : " Workout charts saved."}${unavailable.length ? ` Permission not granted: ${unavailable.join(", ")}. Previously imported values for those categories were kept.` : ""}`
-          : `No accessible records returned for these seven days.${unavailable.length ? ` Permission not granted: ${unavailable.join(", ")}.` : ""}`,
-      );
+      if (mounted.current)
+        setMessage(
+          count
+            ? `Synced ${count} days.${chartFailures ? " Some charts could not update; sync again later." : " Workout charts saved."}${unavailable.length ? ` Permission not granted: ${unavailable.join(", ")}. Previously imported values for those categories were kept.` : ""}`
+            : `No accessible records returned for these seven days.${unavailable.length ? ` Permission not granted: ${unavailable.join(", ")}.` : ""}`,
+        );
     } catch (e) {
       if ((e as { code?: string })?.code === "expired") forgetHealthAccess();
       if (uid && current.current.uid === uid && request.current === controller)
@@ -261,7 +283,7 @@ export function GoogleHealthPanel({
       if (uid) releaseHealthSync(uid);
       if (request.current === controller) {
         request.current = null;
-        setBusy(false);
+        if (mounted.current) setBusy(false);
       }
     }
   }
