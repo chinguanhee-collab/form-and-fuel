@@ -181,38 +181,73 @@ const extra: Record<string, Entry & { muscles: string[] }> = {
     tip: "A shorter controlled hold is preferable to a longer strained one.",
   },
 };
+function withMoves(
+  group: (typeof existing.muscles)[keyof typeof existing.muscles],
+  additions: Record<number, string[]>,
+) {
+  return {
+    ...group,
+    parts: group.parts.map((part, i) => ({
+      ...part,
+      moves: [...new Set([...part.moves, ...(additions[i] ?? [])])],
+    })),
+  };
+}
 export const muscles = {
   ...existing.muscles,
-  abs: {
-    ...existing.muscles.abs,
-    parts: existing.muscles.abs.parts.map((part, i) => ({
-      ...part,
-      moves: [
-        ...part.moves,
-        ...(i === 0 ? Object.keys(gymAbsAdditions) : []),
-        ...(i === 0
-          ? ["deadBugHeelTap", "tabletopMarch", "plankShoulderTap"]
-          : [
-              "supineHeelSlide",
-              "kneelingForearmPlank",
-              "bearHover",
-              "stabilityBallRollout",
-            ]),
-      ],
-    })),
-  },
-  obliques: {
-    ...existing.muscles.obliques,
-    parts: existing.muscles.obliques.parts.map((part, i) => ({
-      ...part,
-      moves: [
-        ...part.moves,
-        ...(i === 0
-          ? ["sidePlankHipLift", "kneelingCableChop", "standingBandLift"]
-          : ["bentKneeSidePlank", "standingPallofHold", "bearHover"]),
-      ],
-    })),
-  },
+  biceps: withMoves(existing.muscles.biceps, {
+    0: ["dbCurl"],
+    1: ["dbCurl"],
+  }),
+  chest: withMoves(existing.muscles.chest, {
+    0: ["barbellBench"],
+    1: ["barbellBench", "kneePushup"],
+  }),
+  shoulders: withMoves(existing.muscles.shoulders, {
+    2: ["bandPullApart"],
+  }),
+  triceps: withMoves(existing.muscles.triceps, {
+    1: ["barbellBench"],
+  }),
+  forearms: withMoves(existing.muscles.forearms, {
+    0: ["farmerCarry"],
+    2: ["farmerCarry"],
+  }),
+  abs: withMoves(existing.muscles.abs, {
+    0: [
+      ...Object.keys(gymAbsAdditions),
+      "deadBugHeelTap",
+      "tabletopMarch",
+      "plankShoulderTap",
+      "frontPlank",
+    ],
+    1: [
+      "supineHeelSlide",
+      "kneelingForearmPlank",
+      "bearHover",
+      "stabilityBallRollout",
+      "frontPlank",
+    ],
+  }),
+  obliques: withMoves(existing.muscles.obliques, {
+    0: ["sidePlankHipLift", "kneelingCableChop", "standingBandLift"],
+    1: ["bentKneeSidePlank", "standingPallofHold", "bearHover"],
+  }),
+  quads: withMoves(existing.muscles.quads, {
+    0: ["reverseLunge", "stepUp"],
+    1: ["backSquat", "bodySquat", "legPress"],
+    2: ["legPress", "reverseLunge", "stepUp"],
+    3: ["backSquat", "bodySquat", "legPress"],
+  }),
+  back: withMoves(existing.muscles.back, {
+    0: ["dbBentRow"],
+    1: ["bandPullApart", "farmerCarry"],
+    2: ["dbBentRow", "bandPullApart"],
+  }),
+  glutes: withMoves(existing.muscles.glutes, {
+    0: ["backSquat", "bodySquat", "legPress", "reverseLunge", "stepUp"],
+    1: ["reverseLunge", "stepUp"],
+  }),
 };
 // Keep the old ID readable in saved routines without listing the same lift twice.
 const all: Record<string, Entry & { muscles?: string[] }> = {
