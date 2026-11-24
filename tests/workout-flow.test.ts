@@ -276,3 +276,24 @@ test("weightUnit preference validates and round-trips through backup", () => {
     "lb",
   );
 });
+test("completing a set carries weight and reps forward to the next unedited set", () => {
+  const session: Session = {
+    ...fixture(),
+    sets: [
+      { id: "a1", exerciseId: "bench", weightKg: 0, reps: 8, complete: false },
+      { id: "a2", exerciseId: "bench", weightKg: 0, reps: 8, complete: false },
+      { id: "a3", exerciseId: "bench", weightKg: 50, reps: 5, complete: false },
+    ],
+  };
+  const afterSet1 = transitionWorkout(session, {
+    kind: "complete",
+    setId: "a1",
+    now: 2000,
+    entry: { weightKg: 60, reps: 10 },
+  });
+  assert.equal(afterSet1.sets[1].weightKg, 60);
+  assert.equal(afterSet1.sets[1].reps, 10);
+  // Set 3 already has an explicit weight, so it must stay untouched.
+  assert.equal(afterSet1.sets[2].weightKg, 50);
+  assert.equal(afterSet1.sets[2].reps, 5);
+});

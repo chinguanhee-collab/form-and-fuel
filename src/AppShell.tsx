@@ -1,5 +1,6 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -173,8 +174,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const desktop = width >= 1100;
   const { user } = useAccount();
   const editorRef = useRef(editor);
+  const backCloseRef = useRef<(() => boolean) | null>(null);
   const pushedHistory = useRef(false);
   const closingFromPop = useRef(false);
+  const registerBackClose = useCallback(
+    (handler: (() => boolean) | null) => {
+      backCloseRef.current = handler;
+    },
+    [],
+  );
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
@@ -197,6 +205,17 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     if (Platform.OS !== "web" || typeof window === "undefined") return;
     const onPop = () => {
       if (editorRef.current) {
+        if (backCloseRef.current) {
+          const closed = backCloseRef.current();
+          if (closed) {
+            closingFromPop.current = true;
+            pushedHistory.current = false;
+          } else {
+            window.history.pushState({ ffEditor: true }, "");
+            pushedHistory.current = true;
+          }
+          return;
+        }
         closingFromPop.current = true;
         pushedHistory.current = false;
         setEditor(null);
@@ -469,6 +488,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           editor={editor}
           onClose={() => setEditor(null)}
           onOpen={setEditor}
+          onRegisterBackClose={registerBackClose}
         />
       )}
     </SafeAreaView>

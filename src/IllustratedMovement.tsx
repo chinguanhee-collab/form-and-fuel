@@ -37,8 +37,9 @@ function IllustratedBenchMovement() {
   const autoplay = state.preferences?.autoplayDemos ?? true;
   const [playback, setPlayback] = useState<"auto" | "play" | "pause">("auto");
   const [rate, setRate] = useState(1);
-  const [phase, setPhase] = useState(0);
+  const [activeFrame, setActiveFrame] = useState(0);
   const elapsed = useRef(0);
+  const activeFrameRef = useRef(0);
   const playing =
     playback === "play" || (playback === "auto" && !reduce && autoplay);
 
@@ -67,23 +68,26 @@ function IllustratedBenchMovement() {
       const dt = Math.min(50, Math.max(0, now - last));
       last = now;
       elapsed.current = (elapsed.current + dt * rate) % 3200;
-      const next = (1 - Math.cos((elapsed.current / 3200) * Math.PI * 2)) / 2;
-      setPhase(next);
+      const phase = (1 - Math.cos((elapsed.current / 3200) * Math.PI * 2)) / 2;
+      let nextFrame = 0;
+      let bestDist = 99;
+      for (let i = 0; i < benchPositions.length; i++) {
+        const d = Math.abs(phase - benchPositions[i]);
+        if (d < bestDist) {
+          bestDist = d;
+          nextFrame = i;
+        }
+      }
+      if (nextFrame !== activeFrameRef.current) {
+        activeFrameRef.current = nextFrame;
+        setActiveFrame(nextFrame);
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [playing, rate]);
 
-  let activeFrame = 0;
-  let bestDist = 99;
-  for (let i = 0; i < benchPositions.length; i++) {
-    const d = Math.abs(phase - benchPositions[i]);
-    if (d < bestDist) {
-      bestDist = d;
-      activeFrame = i;
-    }
-  }
   const layerStyle = {
     position: "absolute" as const,
     top: 0,

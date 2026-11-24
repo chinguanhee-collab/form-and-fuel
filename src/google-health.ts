@@ -204,17 +204,20 @@ export async function readGoogleRestingHeartRate(
   dates: string[],
   signal?: AbortSignal,
   request = fetch,
+  verified = false,
 ): Promise<HealthHistory> {
   if (!dates.length || dates.length > 28 || dates.some((d) => !validDate(d)))
     throw new GoogleHealthError("date");
   const syncedAt = Date.now();
-  const identity = await googleHealthJson(
-    "https://openidconnect.googleapis.com/v1/userinfo",
-    token,
-    signal,
-    request,
-  );
-  if (identity.sub !== googleUserId) throw new GoogleHealthError("account");
+  if (!verified) {
+    const identity = await googleHealthJson(
+      "https://openidconnect.googleapis.com/v1/userinfo",
+      token,
+      signal,
+      request,
+    );
+    if (identity.sub !== googleUserId) throw new GoogleHealthError("account");
+  }
   const sorted = [...dates].sort();
   const filter = `daily_resting_heart_rate.date >= "${sorted[0]}" AND daily_resting_heart_rate.date < "${shiftDate(sorted[sorted.length - 1], 1)}"`;
   const points: unknown[] = [];
