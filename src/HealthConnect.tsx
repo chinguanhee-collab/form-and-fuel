@@ -569,8 +569,14 @@ function WatchSummaryContent({ date }: { date: string }) {
   );
   if (!healthConnect && !googleHealth) return null;
   return (
-    <Panel>
-      <Row>
+    <Panel style={{ padding: 16, borderRadius: 22, gap: 0 }}>
+      <Row
+        style={{
+          paddingBottom: 12,
+          borderBottomWidth: 1,
+          borderBottomColor: "#222222",
+        }}
+      >
         <View style={{ flex: 1, gap: 2 }}>
           <T kind="heading">From your watch</T>
           {syncedAt > 0 && (
@@ -585,6 +591,7 @@ function WatchSummaryContent({ date }: { date: string }) {
         </View>
         <Button
           compact
+          variant="subtle"
           label="Sync"
           accessibilityLabel="Open watch sync settings"
           onPress={() => open({ kind: "services", date })}
@@ -611,12 +618,25 @@ function WatchSummaryContent({ date }: { date: string }) {
         accessibilityLabel="View heart-rate details"
         onPress={() => showDetail("heart")}
         style={({ pressed }) => ({
-          minHeight: 48,
+          paddingVertical: 12,
+          borderBottomWidth: day?.workouts?.length ? 1 : 0,
+          borderBottomColor: "#222222",
           opacity: pressed ? 0.75 : 1,
         })}
       >
-        <Row>
-          <WatchRestingHeartIcon />
+        <Row style={{ gap: 12 }}>
+          <View
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 12,
+              backgroundColor: C.raised,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <WatchRestingHeartIcon />
+          </View>
           <View style={{ flex: 1, gap: 2 }}>
             <T>Resting heart rate</T>
             <T kind="small" style={{ color: C.muted }}>
@@ -634,8 +654,9 @@ function WatchSummaryContent({ date }: { date: string }) {
         </Row>
       </Pressable>
       {day?.workouts?.length ? (
-        day.workouts.map((workout) => {
+        day.workouts.map((workout, idx) => {
           const avgHr = workout.averageHeartRate ?? workout.heartRate?.average;
+          const peakHr = workout.heartRate?.peak;
           const cat = watchCategory(workout);
           const meta = [
             new Date(workout.startTime).toLocaleTimeString([], {
@@ -645,7 +666,11 @@ function WatchSummaryContent({ date }: { date: string }) {
             workout.distanceMeters
               ? formatDistance(workout.distanceMeters, cat === "swim")
               : null,
-            avgHr != null ? `${avgHr} bpm` : null,
+            avgHr != null && peakHr != null
+              ? `${avgHr} avg / ${peakHr} peak bpm`
+              : avgHr != null
+                ? `${avgHr} bpm`
+                : null,
             workout.caloriesKcal != null
               ? `${Math.round(workout.caloriesKcal)} kcal`
               : null,
@@ -659,16 +684,26 @@ function WatchSummaryContent({ date }: { date: string }) {
               onPress={() => showDetail(workout)}
               key={workout.id}
               style={({ pressed }) => ({
-                borderTopWidth: 1,
-                borderTopColor: C.line,
-                paddingTop: 14,
-                minHeight: 48,
+                borderBottomWidth: idx === day.workouts!.length - 1 ? 0 : 1,
+                borderBottomColor: "#222222",
+                paddingVertical: 12,
                 justifyContent: "center",
                 opacity: pressed ? 0.75 : 1,
               })}
             >
-              <Row>
-                <WatchActivityIcon workout={workout} />
+              <Row style={{ gap: 12 }}>
+                <View
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: 12,
+                    backgroundColor: C.raised,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <WatchActivityIcon workout={workout} />
+                </View>
                 <View style={{ flex: 1, gap: 2 }}>
                   <T>{workout.title}</T>
                   <T kind="small" style={{ color: C.muted }}>
@@ -682,7 +717,7 @@ function WatchSummaryContent({ date }: { date: string }) {
           );
         })
       ) : (
-        <T kind="small" style={{ color: C.muted }}>
+        <T kind="small" style={{ color: C.muted, paddingTop: 4 }}>
           No synced workouts
         </T>
       )}

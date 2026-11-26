@@ -50,8 +50,8 @@ const navigationMotionCss = `
 [data-motion-nav] [data-nav-content] { transform: scale(1); transition: transform ${motionTiming.hover}ms ${motionEase}; }
 [data-nav-track] { position: absolute; pointer-events: none; inset: 6px 8px; }
 [data-nav-track="rail"] { inset: 0; }
-[data-nav-highlight] { position: absolute; border-radius: 999px; background: #303030; transition: transform 210ms ${motionEase}; }
-[data-nav-track="rail"] [data-nav-highlight] { border-radius: 8px; background: #1c1c1c; }
+[data-nav-highlight] { position: absolute; border-radius: 999px; background: rgba(255, 255, 255, 0.12); transition: transform 210ms ${motionEase}; }
+[data-nav-track="rail"] [data-nav-highlight] { border-radius: 12px; background: rgba(255, 255, 255, 0.08); }
 @media (prefers-reduced-motion: reduce) { [data-nav-highlight] { transition: none; } }
 @media (hover: hover) and (pointer: fine) {
   [data-motion-nav]:hover [data-nav-content] { transform: scale(1.015); }
@@ -311,9 +311,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <Row
             style={{
               paddingHorizontal: desktop ? 36 : 20,
-              paddingVertical: 14,
+              paddingVertical: desktop ? 14 : 10,
               borderBottomWidth: 1,
-              borderBottomColor: C.line,
+              borderBottomColor: C.lineSubtle,
             }}
           >
             {desktop ? (
@@ -348,10 +348,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               )}
               <View
                 style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 20,
-                  backgroundColor: "#262626",
+                  width: 38,
+                  height: 38,
+                  borderRadius: 19,
+                  backgroundColor: C.raised,
+                  borderWidth: 1,
+                  borderColor: C.line,
                   alignItems: "center",
                   justifyContent: "center",
                   position: "relative",
@@ -360,21 +362,21 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 {user?.photoURL ? (
                   <Image
                     source={{ uri: user.photoURL }}
-                    style={{ width: 40, height: 40, borderRadius: 20 }}
+                    style={{ width: 38, height: 38, borderRadius: 19 }}
                     accessibilityLabel="Your Google profile photo"
                   />
                 ) : avatar ? (
                   <T kind="small">{avatar}</T>
                 ) : (
-                  <UserRound size={18} color={C.ink} />
+                  <UserRound size={17} color={C.ink} />
                 )}
                 <View
                   pointerEvents="none"
                   testID="sync-status-dot"
                   style={{
                     position: "absolute",
-                    right: -1,
-                    bottom: -1,
+                    right: -2,
+                    bottom: -2,
                     width: 11,
                     height: 11,
                     borderRadius: 6,
@@ -386,8 +388,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                         : state.sample ||
                             saveStatus === "saving" ||
                             (user && cloudStatus !== "saved")
-                          ? "#e6bc72"
-                          : "#8dcfa5",
+                          ? C.warning
+                          : C.success,
                   }}
                 />
               </View>
@@ -396,14 +398,29 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {(state.sample ||
             saveStatus !== "saved" ||
             (user && cloudStatus !== "saved")) && (
-            <View
+            <Row
               style={{
+                justifyContent: "flex-start",
+                gap: 8,
                 paddingHorizontal: desktop ? 36 : 20,
-                paddingVertical: 9,
-                backgroundColor: "#111111",
+                paddingVertical: 6,
+                backgroundColor: "rgba(255,255,255,0.03)",
+                borderBottomWidth: 1,
+                borderBottomColor: C.lineSubtle,
               }}
             >
-              <T kind="small" style={{ color: C.muted }}>
+              <View
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor:
+                    saveStatus === "error" || cloudStatus === "conflict"
+                      ? C.error
+                      : C.warning,
+                }}
+              />
+              <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
                 {state.sample
                   ? "Sample data · preview workspace"
                   : saveStatus === "saving"
@@ -418,7 +435,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                             : "Device saved · cloud save pending"
                         : "Saved on this device"}
               </T>
-            </View>
+            </Row>
           )}
           {ready && (
             <WebUpdateNotice disabled={!!editor || !!activeSession(state)} />
@@ -499,10 +516,13 @@ function Brand() {
     <Row style={{ justifyContent: "flex-start", gap: 9 }}>
       <View
         style={{
-          width: 44,
-          height: 44,
+          width: 34,
+          height: 34,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: C.lineSubtle,
           overflow: "hidden",
-          backgroundColor: "#000000",
+          backgroundColor: C.surfaceSubtle,
         }}
       >
         <Image
@@ -512,18 +532,18 @@ function Brand() {
           resizeMode="contain"
           style={{
             position: "absolute",
-            width: 70,
-            height: 70,
-            left: -13,
-            top: -13,
+            width: 54,
+            height: 54,
+            left: -10,
+            top: -10,
           }}
         />
       </View>
       <T
         style={{
           fontFamily: font.semibold,
-          fontSize: 18,
-          letterSpacing: -0.6,
+          fontSize: 17,
+          letterSpacing: -0.5,
         }}
       >
         form & fuel.

@@ -49,6 +49,7 @@ import {
   Empty,
   Field,
   IconButton,
+  metricColors,
   Panel,
   ProgressBar,
   Row,
@@ -133,6 +134,7 @@ function quickWorkoutSession(date: string): Session {
 }
 export function Today({ date, setDate, open, go }: ScreenProps) {
   const { state, dispatch } = useStore();
+  const wide = useWide();
   const { active, pending, completed, status } = dailyTraining(state, date);
   const { start, chooser } = useWorkoutStart(date, open);
   function startQuickWorkout() {
@@ -194,169 +196,300 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
       />
       {chooser}
       <DailyOverview date={date} open={open} go={go} />
-      <View style={{ gap: 20 }}>
-        <Panel>
-          <Section
-            title={
-              active
+      <View
+        style={{
+          flexDirection: wide ? "row" : "column",
+          gap: 16,
+          alignItems: "stretch",
+        }}
+      >
+        <Panel
+          style={{
+            flex: wide ? 1 : undefined,
+            padding: 18,
+            borderRadius: 22,
+            gap: 12,
+            ...(active
+              ? {
+                  borderColor: "rgba(242, 119, 126, 0.45)",
+                  backgroundColor: "#1b1617",
+                }
+              : {}),
+          }}
+        >
+          <Row>
+            <T accessibilityRole="header" kind="heading" style={{ flex: 1 }}>
+              {active
                 ? "Workout in progress"
                 : status === "complete"
                   ? "Training complete"
-                  : "Your training"
-            }
-            action={
-              <IconButton label="Open training" onPress={() => go("Training")}>
-                <ArrowUpRight size={20} color={C.muted} />
-              </IconButton>
-            }
-          >
-            {active ? (
-              <>
-                <T kind="heading">{active.name}</T>
-                <T style={{ color: C.muted }}>
-                  {active.sets.filter((set) => set.complete).length}/
-                  {active.sets.length} sets complete · {active.date}
+                  : "Your training"}
+            </T>
+            <IconButton label="Open training" onPress={() => go("Training")}>
+              <ArrowUpRight size={18} color={C.muted} />
+            </IconButton>
+          </Row>
+          {active ? (
+            <View style={{ gap: 10 }}>
+              <Row>
+                <T kind="heading" style={{ flex: 1 }}>
+                  {active.name}
                 </T>
-              </>
-            ) : pending.length ? (
-              <>
-                {pending.map((routine) => (
-                  <View key={routine.id} style={{ gap: 6 }}>
-                    <T kind="heading">{routine.name}</T>
+                <T kind="small" style={{ color: C.muted }}>
+                  {active.sets.filter((set) => set.complete).length}/
+                  {active.sets.length} sets · {formatDisplayDate(active.date)}
+                </T>
+              </Row>
+              <View
+                style={{
+                  height: 6,
+                  borderRadius: 999,
+                  backgroundColor: "#2d2627",
+                  overflow: "hidden",
+                }}
+              >
+                <View
+                  style={{
+                    height: 6,
+                    width: `${
+                      active.sets.length
+                        ? Math.round(
+                            (active.sets.filter((set) => set.complete).length /
+                              active.sets.length) *
+                              100,
+                          )
+                        : 0
+                    }%`,
+                    backgroundColor: C.accent,
+                    borderRadius: 999,
+                  }}
+                />
+              </View>
+            </View>
+          ) : pending.length ? (
+            <View
+              style={{
+                backgroundColor: C.surfaceSubtle,
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: C.lineSubtle,
+                paddingHorizontal: 12,
+              }}
+            >
+              {pending.map((routine, idx) => (
+                <Row
+                  key={routine.id}
+                  style={{
+                    paddingVertical: 12,
+                    borderBottomWidth: idx === pending.length - 1 ? 0 : 1,
+                    borderBottomColor: "#222222",
+                  }}
+                >
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <T style={{ fontFamily: font.semibold }}>{routine.name}</T>
                     <T kind="small" style={{ color: C.muted }}>
-                      {countLabel(routine.exerciseIds.length, "exercise")} ·
-                      Scheduled
+                      {countLabel(routine.exerciseIds.length, "exercise")} · ~
+                      {estimateRoutineMinutes(routine)} min · Scheduled
                     </T>
-                    {pending.length > 1 && (
-                      <Button
-                        primary
-                        label="Start workout"
-                        accessibilityLabel={`Start ${routine.name}`}
-                        onPress={() => start(routine.id)}
-                      />
-                    )}
                   </View>
-                ))}
-              </>
-            ) : completed.length ? (
-              <>
-                {completed.map((session) => (
-                  <Button
+                  {pending.length > 1 && (
+                    <Button
+                      primary
+                      compact
+                      label="Start workout"
+                      accessibilityLabel={`Start ${routine.name}`}
+                      onPress={() => start(routine.id)}
+                    />
+                  )}
+                </Row>
+              ))}
+            </View>
+          ) : completed.length ? (
+            <View style={{ gap: 10 }}>
+              <View
+                style={{
+                  backgroundColor: C.surfaceSubtle,
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: C.lineSubtle,
+                  paddingHorizontal: 12,
+                }}
+              >
+                {completed.map((session, idx) => (
+                  <Pressable
                     key={session.id}
-                    compact
-                    label={session.name}
+                    accessibilityRole="button"
                     onPress={() =>
                       open({ kind: "session", date, id: session.id })
                     }
-                  />
+                    style={({ pressed }) => ({
+                      paddingVertical: 12,
+                      borderBottomWidth: idx === completed.length - 1 ? 0 : 1,
+                      borderBottomColor: "#222222",
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
+                    <Row>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <T style={{ fontFamily: font.medium }}>
+                          {session.name}
+                        </T>
+                        <T kind="small" style={{ color: C.muted }}>
+                          {countLabel(
+                            session.sets.filter((set) => set.complete).length,
+                            "set",
+                          )}{" "}
+                          logged
+                        </T>
+                      </View>
+                      <ChevronRight size={16} color={C.muted} />
+                    </Row>
+                  </Pressable>
                 ))}
-                <T kind="small" style={{ color: C.muted }}>
-                  {countLabel(
-                    completed.reduce(
-                      (sum, session) =>
-                        sum + session.sets.filter((set) => set.complete).length,
-                      0,
-                    ),
-                    "set",
-                  )}{" "}
-                  logged.
-                </T>
-              </>
-            ) : (
-              <T style={{ color: C.muted }}>
-                {state.routines.length
-                  ? "Rest day · choose any saved workout."
-                  : "Build a routine that fits your week."}
-              </T>
-            )}
-            {status === "empty" && (
-              <View style={styles.wrap}>
-                <Button
-                  compact
-                  label="Quick workout"
-                  onPress={startQuickWorkout}
-                />
-                <Button
-                  compact
-                  label="Build my own"
-                  onPress={() => open({ kind: "routine", date })}
-                />
               </View>
-            )}
-            {status === "rest" && (
+            </View>
+          ) : (
+            <T style={{ color: C.muted }}>
+              {state.routines.length
+                ? "Rest day · choose any saved workout."
+                : "Build a routine that fits your week."}
+            </T>
+          )}
+          {status === "empty" && (
+            <View style={styles.wrap}>
               <Button
                 compact
+                variant="subtle"
                 label="Quick workout"
                 onPress={startQuickWorkout}
               />
-            )}
-          </Section>
+              <Button
+                compact
+                variant="subtle"
+                label="Build my own"
+                onPress={() => open({ kind: "routine", date })}
+              />
+            </View>
+          )}
+          {status === "rest" && (
+            <Button
+              compact
+              variant="subtle"
+              label="Quick workout"
+              onPress={startQuickWorkout}
+            />
+          )}
         </Panel>
-        <WatchSummary date={date} />
+        <View style={{ flex: wide ? 1 : undefined }}>
+          <WatchSummary date={date} />
+        </View>
       </View>
       <Section
         title="Your week"
         action={
-          <Button compact label="Calendar" onPress={() => go("Progress")} />
+          <Button
+            compact
+            variant="subtle"
+            label="Calendar"
+            onPress={() => go("Progress")}
+          />
         }
       >
-        <T kind="small" style={{ color: C.muted }}>
-          {weekSessions.length} completed{" "}
-          {weekSessions.length === 1 ? "session" : "sessions"} this week
-        </T>
-        <View style={{ flexDirection: "row", gap: 0 }}>
-          {week.map((d) => {
-            const selected = d === date,
-              hasWorkout = state.routines.some((r) =>
-                r.weekdays.includes(weekday(d)),
-              ),
-              done = state.sessions.some((s) => s.date === d && s.completedAt);
-            return (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                {...(Platform.OS === "web" ? { "aria-pressed": selected } : {})}
-                accessibilityLabel={`${d}, ${done ? "workout completed" : hasWorkout ? "workout scheduled" : "no workout scheduled"}`}
-                key={d}
-                onPress={() => setDate(d)}
-                style={{
-                  flex: 1,
-                  alignItems: "center",
-                  gap: 8,
-                  backgroundColor: selected ? C.raised : "transparent",
-                  paddingVertical: 14,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: d === localDate() ? "#777777" : "transparent",
-                }}
-              >
-                <T kind="small" style={{ color: C.muted }}>
-                  {new Date(d + "T12:00:00")
-                    .toLocaleDateString("en", { weekday: "short" })
-                    .slice(0, 2)}
-                </T>
-                <T
+        <View
+          style={{
+            backgroundColor: C.surfaceSubtle,
+            borderWidth: 1,
+            borderColor: C.lineSubtle,
+            borderRadius: 20,
+            padding: 10,
+            gap: 10,
+          }}
+        >
+          <View style={{ flexDirection: "row", gap: 4 }}>
+            {week.map((d) => {
+              const selected = d === date,
+                isToday = d === localDate(),
+                hasWorkout = state.routines.some((r) =>
+                  r.weekdays.includes(weekday(d)),
+                ),
+                done = state.sessions.some((s) => s.date === d && s.completedAt),
+                hasWatch =
+                  (state.googleHealth?.days[d]?.workouts?.length ?? 0) > 0 ||
+                  (state.healthConnect?.days[d]?.workouts?.length ?? 0) > 0;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  {...(Platform.OS === "web"
+                    ? { "aria-pressed": selected }
+                    : {})}
+                  accessibilityLabel={`${d}, ${done ? "workout completed" : hasWatch ? "watch workout synced" : hasWorkout ? "workout scheduled" : "no workout scheduled"}`}
+                  key={d}
+                  onPress={() => setDate(d)}
                   style={{
-                    fontFamily: selected ? font.semibold : font.regular,
+                    flex: 1,
+                    alignItems: "center",
+                    gap: 4,
+                    backgroundColor: selected ? "#292929" : "transparent",
+                    paddingVertical: 10,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor:
+                      isToday && !selected ? "#444444" : "transparent",
                   }}
                 >
-                  {Number(d.slice(-2))}
-                </T>
-                <View
-                  style={{
-                    height: 4,
-                    width: 4,
-                    borderRadius: 2,
-                    backgroundColor: done
-                      ? C.accent
-                      : hasWorkout
-                        ? C.muted
-                        : "transparent",
-                  }}
-                />
-              </Pressable>
-            );
-          })}
+                  <T
+                    kind="small"
+                    style={{
+                      color: selected ? C.ink : C.muted,
+                      fontSize: 11,
+                      lineHeight: 14,
+                    }}
+                  >
+                    {new Date(d + "T12:00:00")
+                      .toLocaleDateString("en", { weekday: "short" })
+                      .slice(0, 2)}
+                  </T>
+                  <T
+                    style={{
+                      fontSize: 14,
+                      lineHeight: 18,
+                      fontFamily: selected ? font.semibold : font.regular,
+                    }}
+                  >
+                    {Number(d.slice(-2))}
+                  </T>
+                  <View
+                    style={{
+                      height: 6,
+                      width: 6,
+                      borderRadius: 3,
+                      backgroundColor: done
+                        ? C.accent
+                        : hasWatch
+                          ? "#efa474"
+                          : "transparent",
+                      borderWidth: !done && !hasWatch && hasWorkout ? 1.5 : 0,
+                      borderColor: "#8c8c8c",
+                    }}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+          <T
+            kind="small"
+            style={{
+              color: C.muted,
+              borderTopWidth: 1,
+              borderTopColor: "#222222",
+              paddingTop: 8,
+              paddingHorizontal: 4,
+            }}
+          >
+            {weekSessions.length} completed{" "}
+            {weekSessions.length === 1 ? "session" : "sessions"} this week
+          </T>
         </View>
       </Section>
     </>
@@ -1888,46 +2021,71 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
           />
         }
       />
-      <Panel style={{ padding: 20, gap: 16 }}>
-        <Row style={{ alignItems: "flex-end" }}>
-          <View style={{ flex: 1, gap: 2 }}>
+      <Panel style={{ padding: 18, borderRadius: 22, gap: 14 }}>
+        <Row>
+          <T kind="small" style={{ color: C.muted }}>
+            {target
+              ? total.calories > target.calories
+                ? "Calories over goal"
+                : "Calories remaining"
+              : "Calories logged"}
+          </T>
+          <Button
+            compact
+            variant="subtle"
+            label="Targets"
+            onPress={() => open({ kind: "targets", date })}
+          />
+        </Row>
+        <Row style={{ alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+          <T kind="number" style={{ fontSize: 36, lineHeight: 42 }}>
+            {(target
+              ? Math.abs(target.calories - total.calories)
+              : total.calories
+            ).toLocaleString()}
             <T kind="small" style={{ color: C.muted }}>
-              {target
-                ? total.calories > target.calories
-                  ? "Calories over goal"
-                  : "Calories remaining"
-                : "Calories logged"}
+              {" "}
+              kcal
             </T>
-            <T kind="number">
-              {(target
-                ? Math.abs(target.calories - total.calories)
-                : total.calories
-              ).toLocaleString()}
-              <T kind="small" style={{ color: C.muted }}>
-                {" "}
-                kcal
-              </T>
+          </T>
+          {target && (
+            <T kind="small" style={{ color: C.muted }}>
+              {total.calories.toLocaleString()} /{" "}
+              {target.calories.toLocaleString()} kcal
             </T>
-          </View>
-          <View style={{ alignItems: "flex-end", gap: 6 }}>
-            {target && (
-              <View style={{ alignItems: "flex-end" }}>
-                <T kind="small" style={{ color: C.ink }}>
-                  {total.calories.toLocaleString()} eaten
-                </T>
-                <T kind="small" style={{ color: C.muted }}>
-                  {target.calories.toLocaleString()} target
-                </T>
-              </View>
-            )}
-            <Button
-              compact
-              label="Targets"
-              onPress={() => open({ kind: "targets", date })}
+          )}
+        </Row>
+        {target && (
+          <View
+            style={{
+              height: 6,
+              borderRadius: 999,
+              backgroundColor: "rgba(255,255,255,0.09)",
+              overflow: "hidden",
+            }}
+          >
+            <View
+              style={{
+                height: 6,
+                width: `${Math.min(100, Math.round((total.calories / target.calories) * 100))}%`,
+                backgroundColor:
+                  total.calories > target.calories ? "#efa474" : "#e6bc72",
+                borderRadius: 999,
+              }}
             />
           </View>
-        </Row>
-        <View style={{ flexDirection: wide ? "row" : "column", gap: 16 }}>
+        )}
+        <View
+          style={{
+            backgroundColor: C.surfaceSubtle,
+            borderWidth: 1,
+            borderColor: C.lineSubtle,
+            borderRadius: 16,
+            padding: 14,
+            flexDirection: wide ? "row" : "column",
+            gap: 14,
+          }}
+        >
           {(["protein", "carbs", "fat"] as const).map((key) => {
             const label = { protein: "Protein", carbs: "Carbs", fat: "Fat" }[
               key
@@ -1954,6 +2112,7 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
         {!target && (
           <Button
             compact
+            variant="subtle"
             label="Calculate targets"
             onPress={() => open({ kind: "calculateTargets", date })}
           />
@@ -1970,17 +2129,31 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
           <QuickMeals date={date} />
           <Section title="Meal journal">
             {meals.length ? (
-              meals.map((m) => (
-                <Pressable
-                  key={m.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Edit ${m.name}`}
-                  onPress={() => open({ kind: "meal", date, id: m.id })}
-                >
-                  <Panel style={{ padding: 16, gap: 6 }}>
+              <Panel
+                style={{
+                  padding: 0,
+                  paddingHorizontal: 16,
+                  paddingVertical: 4,
+                  borderRadius: 22,
+                  gap: 0,
+                }}
+              >
+                {meals.map((m, idx) => (
+                  <Pressable
+                    key={m.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${m.name}`}
+                    onPress={() => open({ kind: "meal", date, id: m.id })}
+                    style={({ pressed }) => ({
+                      paddingVertical: 14,
+                      borderBottomWidth: idx === meals.length - 1 ? 0 : 1,
+                      borderBottomColor: "#222222",
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
                     <Row>
-                      <View style={{ flex: 1, gap: 4 }}>
-                        <T>{m.name}</T>
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <T style={{ fontFamily: font.medium }}>{m.name}</T>
                         <T kind="small" style={{ color: C.muted }}>
                           P {m.protein} g · C {m.carbs} g · F {m.fat} g
                         </T>
@@ -1988,9 +2161,9 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
                       <T style={styles.numeric}>{m.calories} kcal</T>
                       <ChevronRight size={16} color={C.muted} />
                     </Row>
-                  </Panel>
-                </Pressable>
-              ))
+                  </Pressable>
+                ))}
+              </Panel>
             ) : (
               <Empty message="No meals logged." />
             )}
@@ -2002,6 +2175,7 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
             action={
               <Button
                 compact
+                variant="subtle"
                 label={showDishes ? "Hide" : "Manage"}
                 onPress={() => setShowDishes((v) => !v)}
               />
@@ -2009,53 +2183,78 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
           >
             {showDishes &&
               (state.dishes.length ? (
-                state.dishes.map((d) => (
-                  <View key={d.id} style={{ gap: 8 }}>
-                    <Row>
-                      <View style={{ flex: 1 }}>
-                        <T>{d.name}</T>
-                        <T kind="small" style={{ color: C.muted }}>
-                          {d.calories} kcal · P {d.protein}g · C {d.carbs}g · F{" "}
-                          {d.fat}g
-                        </T>
-                      </View>
-                      <Button
-                        label="Edit"
-                        accessibilityLabel={`Edit ${d.name}`}
-                        compact
-                        onPress={() => open({ kind: "dish", date, id: d.id })}
-                      />
-                      <Button
-                        label="Remove"
-                        accessibilityLabel={`Remove ${d.name}`}
-                        compact
-                        onPress={() =>
-                          setConfirmDishId((cur) => (cur === d.id ? null : d.id))
-                        }
-                      />
-                    </Row>
-                    {confirmDishId === d.id && (
-                      <Row style={{ justifyContent: "flex-end", gap: 8 }}>
-                        <T kind="small" style={{ color: C.muted, flex: 1 }}>
-                          Remove “{d.name}” from saved dishes?
-                        </T>
+                <Panel
+                  style={{
+                    padding: 0,
+                    paddingHorizontal: 16,
+                    paddingVertical: 4,
+                    borderRadius: 22,
+                    gap: 0,
+                  }}
+                >
+                  {state.dishes.map((d, idx) => (
+                    <View
+                      key={d.id}
+                      style={{
+                        gap: 10,
+                        paddingVertical: 12,
+                        borderBottomWidth:
+                          idx === state.dishes.length - 1 ? 0 : 1,
+                        borderBottomColor: "#222222",
+                      }}
+                    >
+                      <Row style={{ gap: 8 }}>
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <T style={{ fontFamily: font.medium }}>{d.name}</T>
+                          <T kind="small" style={{ color: C.muted }}>
+                            {d.calories} kcal · P {d.protein}g · C {d.carbs}g ·
+                            F {d.fat}g
+                          </T>
+                        </View>
                         <Button
+                          label="Edit"
+                          accessibilityLabel={`Edit ${d.name}`}
                           compact
-                          label="Cancel"
-                          onPress={() => setConfirmDishId(null)}
+                          variant="subtle"
+                          onPress={() => open({ kind: "dish", date, id: d.id })}
                         />
                         <Button
+                          label="Remove"
+                          accessibilityLabel={`Remove ${d.name}`}
                           compact
-                          label="Confirm remove"
-                          onPress={() => {
-                            dispatch({ type: "removeDish", id: d.id });
-                            setConfirmDishId(null);
-                          }}
+                          variant="danger"
+                          onPress={() =>
+                            setConfirmDishId((cur) =>
+                              cur === d.id ? null : d.id,
+                            )
+                          }
                         />
                       </Row>
-                    )}
-                  </View>
-                ))
+                      {confirmDishId === d.id && (
+                        <Row style={{ justifyContent: "flex-end", gap: 8 }}>
+                          <T kind="small" style={{ color: C.muted, flex: 1 }}>
+                            Remove “{d.name}” from saved dishes?
+                          </T>
+                          <Button
+                            compact
+                            variant="ghost"
+                            label="Cancel"
+                            onPress={() => setConfirmDishId(null)}
+                          />
+                          <Button
+                            compact
+                            variant="danger"
+                            label="Confirm remove"
+                            onPress={() => {
+                              dispatch({ type: "removeDish", id: d.id });
+                              setConfirmDishId(null);
+                            }}
+                          />
+                        </Row>
+                      )}
+                    </View>
+                  ))}
+                </Panel>
               ) : (
                 <Empty message="No saved dishes yet. Save a dish while logging a meal to reuse it." />
               ))}
@@ -2144,31 +2343,34 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
           style={{
             flex: wide ? 1 : undefined,
             width: "100%",
-            padding: 4,
-            paddingVertical: 20,
+            padding: 8,
+            paddingVertical: 18,
+            borderRadius: 22,
+            backgroundColor: C.surfaceSubtle,
+            gap: 14,
           }}
         >
-          <Row style={{ marginHorizontal: 16, flexWrap: "wrap" }}>
+          <Row style={{ marginHorizontal: 10, flexWrap: "wrap" }}>
             <T kind="heading" style={{ flexGrow: 1, flexShrink: 1 }}>
               {first.toLocaleDateString(undefined, {
                 month: "long",
                 year: "numeric",
               })}
             </T>
-            <Row>
+            <Row style={{ gap: 8 }}>
               <IconButton
                 label="Previous month"
                 disabled={month === "0001-01"}
                 onPress={() => moveMonth(-1)}
               >
-                <ChevronLeft size={20} color={C.ink} />
+                <ChevronLeft size={18} color={C.ink} />
               </IconButton>
               <IconButton
                 label="Next month"
                 disabled={month === "9999-12"}
                 onPress={() => moveMonth(1)}
               >
-                <ChevronRight size={20} color={C.ink} />
+                <ChevronRight size={18} color={C.ink} />
               </IconButton>
             </Row>
           </Row>
@@ -2180,7 +2382,8 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
                 style={{
                   width: "14.2857%",
                   textAlign: "center",
-                  color: C.muted,
+                  color: C.faint,
+                  fontSize: 11,
                 }}
               >
                 {d}
@@ -2191,25 +2394,27 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
             {Array.from({ length: offset + days }, (_, i) => {
               if (i < offset)
                 return (
-                  <View key={i} style={{ width: "14.2857%", height: 52 }} />
+                  <View key={i} style={{ width: "14.2857%", height: 50 }} />
                 );
               const day = String(i - offset + 1).padStart(2, "0"),
                 key = `${month}-${day}`,
                 hasRecords = recordDates.has(key),
-                planned = plannedWeekdays.has(weekday(key));
+                planned = plannedWeekdays.has(weekday(key)),
+                selected = date === key,
+                isToday = key === localDate();
               return (
                 <Pressable
                   key={key}
                   accessibilityRole="button"
                   accessibilityLabel={`${key}${hasRecords ? ", records logged" : ""}${planned ? ", training scheduled" : ""}`}
-                  accessibilityState={{ selected: date === key }}
+                  accessibilityState={{ selected }}
                   {...(Platform.OS === "web"
-                    ? { "aria-pressed": date === key }
+                    ? { "aria-pressed": selected }
                     : {})}
                   onPress={() => setDate(key)}
                   style={({ pressed }) => ({
                     width: "14.2857%",
-                    minHeight: 52,
+                    minHeight: 50,
                     padding: 2,
                     opacity: pressed ? 0.7 : 1,
                   })}
@@ -2219,25 +2424,30 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
                       flex: 1,
                       alignItems: "center",
                       justifyContent: "center",
-                      gap: 5,
-                      borderRadius: 8,
-                      backgroundColor: date === key ? "#333333" : "transparent",
+                      gap: 4,
+                      borderRadius: 12,
+                      backgroundColor: selected ? "#292929" : "transparent",
                       borderWidth: 1,
                       borderColor:
-                        key === localDate() ? "#777777" : "transparent",
+                        isToday && !selected ? "#444444" : "transparent",
                     }}
                   >
-                    <T>{Number(day)}</T>
+                    <T
+                      style={{
+                        fontSize: 14,
+                        fontFamily: selected ? font.semibold : font.regular,
+                      }}
+                    >
+                      {Number(day)}
+                    </T>
                     <View
                       style={{
-                        width: 4,
-                        height: 4,
-                        borderRadius: 2,
-                        backgroundColor: hasRecords
-                          ? C.accent
-                          : planned
-                            ? C.muted
-                            : "transparent",
+                        width: 6,
+                        height: 6,
+                        borderRadius: 3,
+                        backgroundColor: hasRecords ? C.accent : "transparent",
+                        borderWidth: !hasRecords && planned ? 1.5 : 0,
+                        borderColor: "#8c8c8c",
                       }}
                     />
                   </View>
@@ -2245,101 +2455,286 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
               );
             })}
           </View>
-          <T kind="small" style={{ color: C.muted, marginHorizontal: 16 }}>
-            Pink dot: records logged · grey dot: routine scheduled
-          </T>
+          <Row
+            style={{
+              justifyContent: "flex-start",
+              gap: 16,
+              marginHorizontal: 10,
+              paddingTop: 6,
+              borderTopWidth: 1,
+              borderTopColor: "#222222",
+            }}
+          >
+            <Row style={{ gap: 6 }}>
+              <View
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor: C.accent,
+                }}
+              />
+              <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+                Records logged
+              </T>
+            </Row>
+            <Row style={{ gap: 6 }}>
+              <View
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 3,
+                  borderWidth: 1.5,
+                  borderColor: "#8c8c8c",
+                }}
+              />
+              <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+                Routine scheduled
+              </T>
+            </Row>
+          </Row>
         </Panel>
-        <View style={{ flex: wide ? 1 : undefined, width: "100%", gap: 24 }}>
+        <View style={{ flex: wide ? 1 : undefined, width: "100%", gap: 20 }}>
           <Section
             title={formatDisplayDate(date)}
             action={
               <Button
                 compact
+                variant="subtle"
                 label="Edit recovery"
                 onPress={() => open({ kind: "recovery", date })}
               />
             }
           >
-            <Panel>
-              <Row>
-                <T>Calories</T>
-                <T style={styles.numeric}>
-                  {total.calories.toLocaleString()} / {target?.calories ?? "—"}{" "}
-                  kcal
-                </T>
-              </Row>
-              <Row>
-                <T>Protein</T>
-                <T style={styles.numeric}>
-                  {total.protein.toFixed(1)} / {target?.protein ?? "—"} g
-                </T>
-              </Row>
-              <Row>
-                <T>Carbs</T>
-                <T style={styles.numeric}>
-                  {total.carbs.toFixed(1)} / {target?.carbs ?? "—"} g
-                </T>
-              </Row>
-              <Row>
-                <T>Fat</T>
-                <T style={styles.numeric}>
-                  {total.fat.toFixed(1)} / {target?.fat ?? "—"} g
-                </T>
-              </Row>
-              <View style={styles.divider} />
-              <Row>
-                <T>Sleep</T>
-                <T style={styles.numeric}>
-                  {sleepLabel(recovery?.sleepMinutes)}
-                </T>
-              </Row>
-              <Row>
-                <T style={{ flex: 1 }}>Workout burn</T>
-                <T style={styles.numeric}>
-                  {recovery?.workoutCalories ?? "—"} kcal
-                </T>
-              </Row>
-              <Row>
-                <T style={{ flex: 1 }}>Total daily burn</T>
-                <T style={styles.numeric}>
-                  {recovery?.totalCalories ?? "—"} kcal
-                </T>
-              </Row>
-              {recovery.activeCalories != null && (
-                <Row>
-                  <T style={{ flex: 1 }}>Active calories</T>
-                  <T style={styles.numeric}>{recovery.activeCalories} kcal</T>
+            <Panel style={{ padding: 16, borderRadius: 22, gap: 12 }}>
+              <View
+                style={{
+                  backgroundColor: C.surfaceSubtle,
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: C.lineSubtle,
+                  paddingHorizontal: 12,
+                }}
+              >
+                {(
+                  [
+                    [
+                      "Calories",
+                      `${total.calories.toLocaleString()} / ${target?.calories ?? "—"} kcal`,
+                      metricColors.Calories,
+                    ],
+                    [
+                      "Protein",
+                      `${total.protein.toFixed(1)} / ${target?.protein ?? "—"} g`,
+                      metricColors.Protein,
+                    ],
+                    [
+                      "Carbs",
+                      `${total.carbs.toFixed(1)} / ${target?.carbs ?? "—"} g`,
+                      metricColors.Carbs,
+                    ],
+                    [
+                      "Fat",
+                      `${total.fat.toFixed(1)} / ${target?.fat ?? "—"} g`,
+                      metricColors.Fat,
+                    ],
+                  ] as const
+                ).map(([label, val, dot], idx, arr) => (
+                  <Row
+                    key={label}
+                    style={{
+                      paddingVertical: 10,
+                      borderBottomWidth: idx === arr.length - 1 ? 0 : 1,
+                      borderBottomColor: "#222222",
+                    }}
+                  >
+                    <Row style={{ gap: 8 }}>
+                      <View
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 4,
+                          backgroundColor: dot,
+                        }}
+                      />
+                      <T style={{ fontSize: 14.5 }}>{label}</T>
+                    </Row>
+                    <T style={[styles.numeric, { fontSize: 14.5 }]}>{val}</T>
+                  </Row>
+                ))}
+              </View>
+              <View
+                style={{
+                  backgroundColor: C.surfaceSubtle,
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: C.lineSubtle,
+                  paddingHorizontal: 12,
+                }}
+              >
+                <Row
+                  style={{
+                    paddingVertical: 10,
+                    borderBottomWidth: 1,
+                    borderBottomColor: "#222222",
+                  }}
+                >
+                  <Row style={{ gap: 8 }}>
+                    <View
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 4,
+                        backgroundColor: metricColors.Sleep,
+                      }}
+                    />
+                    <T style={{ fontSize: 14.5 }}>Sleep</T>
+                  </Row>
+                  <T style={[styles.numeric, { fontSize: 14.5 }]}>
+                    {sleepLabel(recovery?.sleepMinutes)}
+                  </T>
                 </Row>
-              )}
+                <Row
+                  style={{
+                    paddingVertical: 10,
+                    borderBottomWidth: 1,
+                    borderBottomColor: "#222222",
+                  }}
+                >
+                  <Row style={{ gap: 8, flex: 1 }}>
+                    <View
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 4,
+                        backgroundColor: metricColors["Workout burn"],
+                      }}
+                    />
+                    <T style={{ fontSize: 14.5 }}>Workout burn</T>
+                  </Row>
+                  <T style={[styles.numeric, { fontSize: 14.5 }]}>
+                    {recovery?.workoutCalories ?? "—"} kcal
+                  </T>
+                </Row>
+                <Row
+                  style={{
+                    paddingVertical: 10,
+                    borderBottomWidth:
+                      recovery.activeCalories != null ? 1 : 0,
+                    borderBottomColor: "#222222",
+                  }}
+                >
+                  <Row style={{ gap: 8, flex: 1 }}>
+                    <View
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 4,
+                        backgroundColor: metricColors["Total daily burn"],
+                      }}
+                    />
+                    <T style={{ fontSize: 14.5 }}>Total daily burn</T>
+                  </Row>
+                  <T style={[styles.numeric, { fontSize: 14.5 }]}>
+                    {recovery?.totalCalories ?? "—"} kcal
+                  </T>
+                </Row>
+                {recovery.activeCalories != null && (
+                  <Row style={{ paddingVertical: 10 }}>
+                    <Row style={{ gap: 8, flex: 1 }}>
+                      <View
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 4,
+                          backgroundColor: metricColors["Active calories"],
+                        }}
+                      />
+                      <T style={{ fontSize: 14.5 }}>Active calories</T>
+                    </Row>
+                    <T style={[styles.numeric, { fontSize: 14.5 }]}>
+                      {recovery.activeCalories} kcal
+                    </T>
+                  </Row>
+                )}
+              </View>
               <HealthSourceNote date={date} />
               <T kind="small" style={{ color: C.muted }}>
                 {target
                   ? `Protein: ${total.protein >= target.protein ? "target met" : `${Math.round((target.protein - total.protein) * 10) / 10} g remaining`} · sleep: ${recovery?.sleepMinutes == null ? "not recorded" : recovery.sleepMinutes >= target.sleepMinutes ? "target met" : `${sleepLabel(target.sleepMinutes - recovery.sleepMinutes)} remaining`}`
                   : "Set targets to compare this day."}
               </T>
-              <Button
-                label="View and edit meals"
-                onPress={() => go("Nutrition")}
-              />
+              <View style={styles.wrap}>
+                <Button
+                  compact
+                  variant="subtle"
+                  label="View and edit meals"
+                  onPress={() => go("Nutrition")}
+                />
+                <Button
+                  compact
+                  variant="subtle"
+                  label="Edit this day’s targets"
+                  onPress={() => open({ kind: "targets", date })}
+                />
+              </View>
             </Panel>
           </Section>
           <Section title="Completed workouts">
             {sessions.length ? (
-              sessions.map((s) => (
-                <Button
-                  key={s.id}
-                  label={s.name}
-                  onPress={() => open({ kind: "session", date, id: s.id })}
-                />
-              ))
+              <Panel
+                style={{
+                  padding: 0,
+                  paddingHorizontal: 16,
+                  paddingVertical: 4,
+                  borderRadius: 22,
+                  gap: 0,
+                }}
+              >
+                {sessions.map((s, idx) => (
+                  <Pressable
+                    key={s.id}
+                    accessibilityRole="button"
+                    onPress={() => open({ kind: "session", date, id: s.id })}
+                    style={({ pressed }) => ({
+                      paddingVertical: 12,
+                      borderBottomWidth: idx === sessions.length - 1 ? 0 : 1,
+                      borderBottomColor: "#222222",
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
+                    <Row style={{ gap: 12 }}>
+                      <View
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 11,
+                          backgroundColor: C.raised,
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Dumbbell size={16} color={C.accent} />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <T style={{ fontFamily: font.medium }}>{s.name}</T>
+                        <T kind="small" style={{ color: C.muted }}>
+                          {countLabel(
+                            s.sets.filter((x) => x.complete).length,
+                            "set",
+                          )}{" "}
+                          completed
+                        </T>
+                      </View>
+                      <ChevronRight size={16} color={C.muted} />
+                    </Row>
+                  </Pressable>
+                ))}
+              </Panel>
             ) : (
               <Empty message="No completed workouts." />
             )}
           </Section>
-          <Button
-            label="Edit this day’s targets"
-            onPress={() => open({ kind: "targets", date })}
-          />
         </View>
       </View>
     </>

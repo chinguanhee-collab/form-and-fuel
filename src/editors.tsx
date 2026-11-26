@@ -7,12 +7,21 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Platform, ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import * as DocumentPicker from "expo-document-picker";
-import { Check, Star } from "./icons";
+import {
+  Activity,
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  Dumbbell,
+  Goal,
+  Star,
+  UserRound,
+} from "./icons";
 import { useStore } from "./store";
 import {
   activeSession,
@@ -1184,16 +1193,24 @@ function ProfileForm({
   return (
     <>
       {section && !confirmBack && (
-        <Button compact label="Back to profile" onPress={back} />
+        <Button
+          compact
+          variant="ghost"
+          icon={<ChevronLeft size={16} color={C.muted} />}
+          label="Back to profile"
+          onPress={back}
+        />
       )}
       {confirmBack && (
         <Panel>
           <T kind="heading">Discard these edits?</T>
           <Button
+            primary
             label="Keep editing details"
             onPress={() => setConfirmBack(false)}
           />
           <Button
+            variant="danger"
             label="Discard profile edits"
             onPress={() => {
               resetDraft();
@@ -1203,7 +1220,7 @@ function ProfileForm({
           />
         </Panel>
       )}
-      <View style={{ gap: 20, display: confirmBack ? "none" : "flex" }}>
+      <View style={{ gap: 18, display: confirmBack ? "none" : "flex" }}>
         {section === null && (
           <>
             <AccountPanel compact onRecordsLoaded={onRecordsLoaded} />
@@ -1214,6 +1231,7 @@ function ProfileForm({
                 </T>
                 <Button
                   primary
+                  fullWidth
                   label="Review updated targets"
                   onPress={() =>
                     onOpen({ kind: "calculateTargets", date: localDate() })
@@ -1221,8 +1239,9 @@ function ProfileForm({
                 />
               </Panel>
             )}
-            <Panel style={{ paddingVertical: 4, gap: 0 }}>
+            <Panel style={{ paddingVertical: 4, paddingHorizontal: 16, gap: 0 }}>
               <ProfileSectionRow
+                icon={<UserRound size={17} color={C.ink} />}
                 label="Personal details"
                 detail={[
                   state.profile.name || "Add your details",
@@ -1233,23 +1252,28 @@ function ProfileForm({
                 onPress={() => openSection("personal")}
               />
               <ProfileSectionRow
+                icon={<Goal size={17} color={C.accent} />}
                 label="Goals"
                 detail={state.profile.goal}
                 onPress={() => openSection("goals")}
               />
               <ProfileSectionRow
+                icon={<Activity size={17} color={metricPalette.sleep} />}
                 label="Connections"
                 detail="Google account, watch and app install"
                 onPress={() => openSection("connections")}
               />
               <ProfileSectionRow
+                icon={<CalendarDays size={17} color={metricPalette.nutrition} />}
                 label="Backup & data"
                 detail="Export, restore and manage records"
                 onPress={() => openSection("backup")}
               />
               <ProfileSectionRow
+                icon={<Dumbbell size={17} color={metricPalette.protein} />}
                 label="Preferences"
-                detail="Exercise playback"
+                detail={`Demos & weight unit (${(state.preferences?.weightUnit ?? "kg").toUpperCase()})`}
+                last
                 onPress={() => openSection("preferences")}
               />
             </Panel>
@@ -1263,7 +1287,7 @@ function ProfileForm({
           </>
         )}
         {section === "preferences" && (
-          <Panel>
+          <Panel style={{ padding: 18, borderRadius: 22, gap: 14 }}>
             <T kind="heading">Preferences</T>
             <Row>
               <T kind="small" style={{ color: C.muted }}>
@@ -1274,6 +1298,7 @@ function ProfileForm({
               </T>
             </Row>
             <Button
+              fullWidth
               label="Autoplay exercise demos"
               selected={state.preferences?.autoplayDemos !== false}
               onPress={() =>
@@ -1286,7 +1311,8 @@ function ProfileForm({
                 })
               }
             />
-            <Row style={{ marginTop: 8 }}>
+            <View style={styles.divider} />
+            <Row>
               <T kind="small" style={{ color: C.muted }}>
                 Workout weight unit
               </T>
@@ -1294,26 +1320,51 @@ function ProfileForm({
                 {(state.preferences?.weightUnit ?? "kg").toUpperCase()}
               </T>
             </Row>
-            <Row style={{ justifyContent: "flex-start", gap: 8 }}>
-              {(["kg", "lb"] as const).map((unit) => (
-                <Button
-                  key={unit}
-                  compact
-                  label={unit}
-                  selected={(state.preferences?.weightUnit ?? "kg") === unit}
-                  onPress={() =>
-                    dispatch({
-                      type: "preferences",
-                      preferences: {
-                        autoplayDemos:
-                          state.preferences?.autoplayDemos !== false,
-                        weightUnit: unit,
-                      },
-                    })
-                  }
-                />
-              ))}
-            </Row>
+            <View
+              style={{
+                flexDirection: "row",
+                backgroundColor: C.surfaceSubtle,
+                borderWidth: 1,
+                borderColor: C.lineSubtle,
+                borderRadius: 999,
+                padding: 4,
+                gap: 4,
+              }}
+            >
+              {(["kg", "lb"] as const).map((unit) => {
+                const active = (state.preferences?.weightUnit ?? "kg") === unit;
+                return (
+                  <Pressable
+                    key={unit}
+                    accessibilityRole="button"
+                    accessibilityLabel={unit}
+                    accessibilityState={{ selected: active }}
+                    onPress={() =>
+                      dispatch({
+                        type: "preferences",
+                        preferences: {
+                          autoplayDemos:
+                            state.preferences?.autoplayDemos !== false,
+                          weightUnit: unit,
+                        },
+                      })
+                    }
+                    style={{
+                      flex: 1,
+                      minHeight: 40,
+                      borderRadius: 999,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: active ? "#2c2c2c" : "transparent",
+                    }}
+                  >
+                    <T kind="small" style={{ color: active ? C.ink : C.muted }}>
+                      {unit}
+                    </T>
+                  </Pressable>
+                );
+              })}
+            </View>
           </Panel>
         )}
         {profileChanged && (
@@ -1329,7 +1380,7 @@ function ProfileForm({
           </T>
         )}
         {section === "personal" && (
-          <>
+          <Panel style={{ padding: 18, borderRadius: 22, gap: 14 }}>
             <T kind="heading">Personal details</T>
             <Field
               label="Name"
@@ -1344,7 +1395,9 @@ function ProfileForm({
               onChange={(birthDate) => setProfile((p) => ({ ...p, birthDate }))}
             />
             {ageAt(profile.birthDate) !== null && (
-              <T kind="small">Age: {ageAt(profile.birthDate)}</T>
+              <T kind="small" style={{ color: C.muted }}>
+                Age: {ageAt(profile.birthDate)}
+              </T>
             )}
             <Row style={{ alignItems: "flex-start" }}>
               <Field
@@ -1364,14 +1417,15 @@ function ProfileForm({
             </Row>
             <Button
               compact
+              variant="subtle"
               label="Log a weigh-in"
               disabled={!ready || profileDirty}
               onPress={() => onOpen({ kind: "weighIn", date: localDate() })}
             />
-          </>
+          </Panel>
         )}
         {section === "goals" && (
-          <>
+          <Panel style={{ padding: 18, borderRadius: 22, gap: 14 }}>
             <T kind="heading">Your goal</T>
             <View style={styles.wrap}>
               {goals.map((goal) => (
@@ -1387,25 +1441,27 @@ function ProfileForm({
             </View>
             <Button
               compact
+              variant="subtle"
               label="Review updated targets"
               disabled={profileDirty}
               onPress={() =>
                 onOpen({ kind: "calculateTargets", date: localDate() })
               }
             />
-          </>
+          </Panel>
         )}
         <ErrorText message={error} />
         {(section === "personal" || section === "goals") && (
           <Button
             primary
+            fullWidth
             label="Save profile"
             onPress={save}
             disabled={!ready || profileChanged}
           />
         )}
         {section === "backup" && (
-          <>
+          <Panel style={{ padding: 18, borderRadius: 22, gap: 14 }}>
             <T kind="heading">Backup & data</T>
             {(() => {
               const bytes = snapshotByteSize(state);
@@ -1428,8 +1484,8 @@ function ProfileForm({
                   <View
                     style={{
                       height: 6,
-                      borderRadius: 3,
-                      backgroundColor: "#262626",
+                      borderRadius: 999,
+                      backgroundColor: "rgba(255,255,255,0.09)",
                       overflow: "hidden",
                     }}
                   >
@@ -1437,6 +1493,7 @@ function ProfileForm({
                       style={{
                         height: 6,
                         width: `${pct}%`,
+                        borderRadius: 999,
                         backgroundColor:
                           pct >= 85 ? C.error : metricPalette.weight,
                       }}
@@ -1446,6 +1503,7 @@ function ProfileForm({
               );
             })()}
             <Button
+              fullWidth
               label={
                 backingUp
                   ? "Preparing backup…"
@@ -1462,20 +1520,25 @@ function ProfileForm({
             <View style={styles.divider} />
             <Button
               compact
+              variant="ghost"
               label={
                 showTools ? "Hide advanced data tools" : "Advanced data tools"
               }
               onPress={() => setShowTools((value) => !value)}
             />
             {showTools && (
-              <>
+              <View style={{ gap: 12 }}>
                 <T kind="heading">Preview tools</T>
                 <Button
+                  fullWidth
+                  variant="subtle"
                   label="Try sample data"
                   disabled={!!user}
                   onPress={() => onOpen({ kind: "confirmSample", date })}
                 />
                 <Button
+                  fullWidth
+                  variant="danger"
                   label="Clear preview records"
                   onPress={() => onOpen({ kind: "confirmReset", date })}
                 />
@@ -1484,9 +1547,9 @@ function ProfileForm({
                     ? "Sign out to try sample data. App and website records are separate."
                     : "Sample records replace this app’s signed-out records. Export a backup before switching to samples."}
                 </T>
-              </>
+              </View>
             )}
-          </>
+          </Panel>
         )}
       </View>
     </>
