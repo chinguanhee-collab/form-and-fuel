@@ -6,6 +6,24 @@ import {
   trainingFocus,
 } from "../src/anatomy-rig";
 import { motionIds, Point } from "../src/exercise-poses";
+import { exercises } from "../src/library";
+
+test("every exercise in the library has an anatomical rig and training focus", () => {
+  for (const exercise of exercises) {
+    assert.ok(
+      motionIds.includes(exercise.id),
+      `${exercise.id} is missing an anatomical rig`,
+    );
+    assert.ok(
+      trainingFocus[exercise.id]?.label,
+      `${exercise.id} is missing trainingFocus.label`,
+    );
+    assert.ok(
+      trainingFocus[exercise.id]?.regions.length > 0,
+      `${exercise.id} is missing trainingFocus.regions`,
+    );
+  }
+});
 
 test("anatomical rig keeps bones attached and constant-length through the entire repetition", () => {
   const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);

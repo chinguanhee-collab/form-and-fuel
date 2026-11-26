@@ -4,6 +4,7 @@ import { movementClock } from "../src/exercise-playback";
 import { anatomyFrame } from "../src/anatomy-frame";
 import { anatomyRig } from "../src/anatomy-rig";
 import { motionIds } from "../src/exercise-poses";
+import { exercises } from "../src/library";
 
 test("display-capped exercise clock retains fractional frames at 60/120/144Hz", () => {
   for (const rate of [60, 120, 144]) {
@@ -43,8 +44,8 @@ test("jittered display callbacks retain real elapsed time instead of truncating 
   assert.ok(draws >= 285 && draws <= 288);
   assert.ok(Math.abs(last - (now % 4000)) < 17);
 });
-test("all seven anatomical drawings retain finite transform/foot geometry through a repetition", () => {
-  assert.equal(motionIds.length, 7);
+test("all anatomical drawings retain finite transform/foot geometry through a repetition", () => {
+  assert.equal(motionIds.length, exercises.length);
   for (const id of motionIds)
     for (let step = 0; step <= 200; step++) {
       const frame = anatomyFrame(id, anatomyRig(id, step / 200)!);

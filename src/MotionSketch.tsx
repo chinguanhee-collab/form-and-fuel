@@ -10,6 +10,7 @@ import {
   type AnatomicalFigureHandle,
 } from "./AnatomicalFigure";
 import { movementClock } from "./exercise-playback";
+import { MotionProp } from "./MotionProps";
 import { exerciseById } from "./library";
 import { illustratedMovementFor } from "./exercise-media";
 import { IllustratedMovement } from "./IllustratedMovement";
@@ -102,7 +103,15 @@ function AnatomicalMotionSketch({ id }: { id: string }) {
           ? { viewBox: "30 120 260 165", height: 220 }
           : id === "barbellBench"
             ? { viewBox: "20 90 265 195", height: 235 }
-            : { viewBox: "0 -8 300 300", height: 290 };
+            : rig.framing === "plank"
+              ? { viewBox: "15 105 270 180", height: 225 }
+              : rig.framing === "floor"
+                ? { viewBox: "20 120 270 165", height: 215 }
+                : rig.framing === "bench"
+                  ? { viewBox: "20 90 265 195", height: 235 }
+                  : rig.framing === "hanging"
+                    ? { viewBox: "0 -6 300 296", height: 285 }
+                    : { viewBox: "0 -8 300 300", height: 290 };
   return (
     <View
       style={{
@@ -276,6 +285,9 @@ function AnatomicalMotionSketch({ id }: { id: string }) {
                 strokeWidth={1}
               />
             </G>
+          )}
+          {id !== "shoulderPress" && id !== "barbellBench" && (
+            <MotionProp prop={rig.prop} />
           )}
           <AnatomicalFigure ref={figure} id={id} rig={rig} />
         </Svg>
