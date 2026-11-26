@@ -9,6 +9,7 @@ import {
   transitionWorkout,
   workoutElapsed,
 } from "../src/workout-flow";
+import { recommendSwapExercises } from "../src/workout-swap";
 
 function fixture(): Session {
   return {
@@ -296,4 +297,67 @@ test("completing a set carries weight and reps forward to the next unedited set"
   // Set 3 already has an explicit weight, so it must stay untouched.
   assert.equal(afterSet1.sets[2].weightKg, 50);
   assert.equal(afterSet1.sets[2].reps, 5);
+});
+test("swapExercise replaces only incomplete sets, preserves completed work and rest timer, and recommends related alternatives first", () => {
+  const session: Session = {
+    ...fixture(),
+    sets: [
+      { id: "a1", exerciseId: "barbellBench", weightKg: 60, reps: 8, complete: true },
+      { id: "a2", exerciseId: "barbellBench", weightKg: 60, reps: 8, complete: false },
+      { id: "b1", exerciseId: "pulldown", weightKg: 40, reps: 10, complete: false },
+    ],
+    restUntil: 92000,
+    runner: {
+      exerciseOrder: ["barbellBench", "pulldown"],
+      currentSetId: "a2",
+      phase: "rest",
+      restSeconds: 90,
+      pausedAt: null,
+      pausedMs: 0,
+      remainingRestMs: null,
+      lastCompletedSetId: "a1",
+    },
+  };
+  const swapped = transitionWorkout(session, {
+    kind: "swapExercise",
+    now: 5000,
+    fromExerciseId: "barbellBench",
+    toExerciseId: "flatPress",
+    prefill: { weightKg: 24, reps: 10 },
+  });
+  // Completed set 1 stays Barbell bench press; pending set 2 becomes Flat dumbbell press.
+  assert.equal(swapped.sets[0].exerciseId, "barbellBench");
+  assert.equal(swapped.sets[0].complete, true);
+  assert.equal(swapped.sets[1].exerciseId, "flatPress");
+  assert.equal(swapped.sets[1].weightKg, 24);
+  assert.equal(swapped.sets[1].reps, 10);
+  assert.equal(swapped.restUntil, 92000);
+  assert.deepEqual(swapped.runner?.exerciseOrder, [
+    "barbellBench",
+    "flatPress",
+    "pulldown",
+  ]);
+
+  const { recommended, others } = recommendSwapExercises({
+    currentExerciseId: "barbellBench",
+    session,
+    routines: [
+      {
+        id: "routine",
+        name: "Push",
+        exerciseIds: ["barbellBench", "pulldown"],
+        weekdays: [1],
+        alternatives: { barbellBench: ["machineChestPress"] },
+      },
+    ],
+    favourites: [],
+  });
+  assert.equal(recommended[0].exercise.id, "machineChestPress");
+  assert.equal(recommended[0].isRoutineAlt, true);
+  assert.ok(recommended.some((item) => item.exercise.muscles.includes("chest")));
+  assert.ok(others.length > 0);
+  assert.equal(
+    recommended.some((item) => item.exercise.id === "barbellBench"),
+    false,
+  );
 });
