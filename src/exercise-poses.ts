@@ -1,35 +1,12 @@
-export type Point = readonly [x: number, y: number];
-type Pose = {
-  head: Point;
-  body: Point[][];
-  joint: Point;
-  weight?: Point;
-};
+import { bentJoint, Point, Pose, reach } from "./pose-helpers";
+import { upperBodyPoses } from "./poses-upper";
+import { lowerBodyPoses } from "./poses-lower";
+import { coreAndNeckPoses } from "./poses-core-neck";
 
-function reach([x, y]: Point, length: number, radians: number): Point {
-  return [x + length * Math.cos(radians), y + length * Math.sin(radians)];
-}
+export { bentJoint, reach } from "./pose-helpers";
+export type { Point, Pose, PoseFraming, PoseProp } from "./pose-helpers";
 
-// Intersect two circles to keep connected limb segments at a fixed length.
-export function bentJoint(
-  start: Point,
-  end: Point,
-  upper: number,
-  lower: number,
-  side: number,
-): Point {
-  const dx = end[0] - start[0],
-    dy = end[1] - start[1];
-  const distance = Math.hypot(dx, dy);
-  const along = (upper ** 2 - lower ** 2 + distance ** 2) / (2 * distance);
-  const offset = side * Math.sqrt(Math.max(0, upper ** 2 - along ** 2));
-  return [
-    start[0] + (along * dx - offset * dy) / distance,
-    start[1] + (along * dy + offset * dx) / distance,
-  ];
-}
-
-export const exercisePoses = {
+const legacyPoses: Record<string, (phase: number) => Pose> = {
   shoulderPress(phase): Pose {
     const shoulder: Point = [128, 105];
     const elbow = reach(shoulder, 42, 0.15 - 1.55 * phase);
@@ -173,11 +150,18 @@ export const exercisePoses = {
       weight: hand,
     };
   },
-} satisfies Record<string, (phase: number) => Pose>;
+};
+
+export const exercisePoses: Record<string, (phase: number) => Pose> = {
+  ...legacyPoses,
+  ...upperBodyPoses,
+  ...lowerBodyPoses,
+  ...coreAndNeckPoses,
+};
 
 export const motionIds = Object.keys(exercisePoses);
 
 export function exercisePose(id: string, phase: number): Pose | undefined {
   if (!Object.hasOwn(exercisePoses, id)) return undefined;
-  return exercisePoses[id as keyof typeof exercisePoses](phase);
+  return exercisePoses[id](phase);
 }

@@ -160,15 +160,13 @@ test("the catalogue contains unique guides with valid anatomy and honest motion 
   for (const side of Object.values(anatomy))
     for (const region of side.regions)
       assert.ok((muscles as any)[region.muscle]);
-  assert.deepEqual(motionIds, [
-    "shoulderPress",
-    "dbCurl",
-    "bodySquat",
-    "pushUp",
-    "gluteBridge",
-    "dumbbellFloorPress",
-    "barbellBench",
-  ]);
+  assert.equal(motionIds.length, exercises.length);
+  for (const exercise of exercises) {
+    assert.ok(
+      motionIds.includes(exercise.id),
+      `${exercise.id} missing from motionIds`,
+    );
+  }
   for (const id of motionIds) {
     assert.ok(exerciseById[id]);
     assert.notDeepEqual(exercisePose(id, 0), exercisePose(id, 1));

@@ -5,6 +5,7 @@ import {
   Defs,
   Ellipse,
   G,
+  Line,
   LinearGradient,
   Path,
   Rect,
@@ -71,7 +72,10 @@ const Atlas = memo(function Atlas({
           stroke={edge}
           strokeWidth={0.8}
         />
-        {muscle("M-6 -4 Q-18 2 -17 19 Q-16 36 -9 48 L-3 66 Q1 41 -1 24 Z")}
+        {muscle(
+          "M-6 -4 Q-18 2 -17 19 Q-16 36 -9 48 L-3 66 Q1 41 -1 24 Z",
+          "back",
+        )}
         {muscle("M2 2 Q15 -2 20 10 Q25 22 13 31 Q6 31 0 23 Z", "chest")}
         <Path
           d="M2 3 Q8 12 18 12 M2 7 Q8 16 19 16 M2 11 Q8 21 19 20 M2 16 Q7 25 17 25"
@@ -80,7 +84,7 @@ const Atlas = memo(function Atlas({
           strokeWidth={0.6}
           opacity={0.55}
         />
-        {muscle("M-3 31 Q-12 26 -15 17 Q-13 42 -5 61 L0 66 Z")}
+        {muscle("M-3 31 Q-12 26 -15 17 Q-13 42 -5 61 L0 66 Z", "back")}
         <Path
           d="M-13 22 Q-8 33 -4 36 M-12 28 Q-8 40 -3 42 M-10 36 Q-5 46 -2 48"
           fill="none"
@@ -88,10 +92,10 @@ const Atlas = memo(function Atlas({
           strokeWidth={0.55}
           opacity={0.45}
         />
-        {muscle("M7 34 Q15 34 15 41 L6 42 Q3 40 7 34 Z")}
-        {muscle("M6 44 L14 44 L13 51 L5 51 Q3 47 6 44 Z")}
-        {muscle("M5 54 L12 54 Q12 64 6 69 Q2 66 5 54 Z")}
-        {muscle("M0 35 Q4 43 2 54 L3 70 L-5 66 Q-8 52 -8 42 Z")}
+        {muscle("M7 34 Q15 34 15 41 L6 42 Q3 40 7 34 Z", "abs")}
+        {muscle("M6 44 L14 44 L13 51 L5 51 Q3 47 6 44 Z", "abs")}
+        {muscle("M5 54 L12 54 Q12 64 6 69 Q2 66 5 54 Z", "abs")}
+        {muscle("M0 35 Q4 43 2 54 L3 70 L-5 66 Q-8 52 -8 42 Z", "obliques")}
         <Path
           d="M-6 42 L0 47 M-5 48 L0 53 M-4 55 L1 60 M-9 10 L-5 28 M-10 17 L-6 34"
           fill="none"
@@ -121,7 +125,7 @@ const Atlas = memo(function Atlas({
       <G id={`${prefix}-head`}>
         <Path
           d="M-6 11 L-9 31 L5 35 L7 11 Z"
-          fill={fill()}
+          fill={fill("neck")}
           stroke={edge}
           strokeWidth={0.7}
         />
@@ -184,7 +188,10 @@ const Atlas = memo(function Atlas({
           opacity={0.65}
         />
         <Path d="M-3 58 L-2 68 M2 58 L1 68" stroke={tendon} strokeWidth={1.4} />
-        {muscle("M-7 -5 Q5 -10 11 0 Q16 9 9 20 L1 29 Q-7 15 -10 5 Z")}
+        {muscle(
+          "M-7 -5 Q5 -10 11 0 Q16 9 9 20 L1 29 Q-7 15 -10 5 Z",
+          "deltoids",
+        )}
         {muscle("M2 -6 Q10 -5 12 3 Q15 13 8 21 L1 29 L3 12 Z", "deltoids")}
         <Path
           d="M-5 -2 Q0 7 1 22 M-1 -3 Q5 5 5 20 M4 -2 Q12 7 8 16"
@@ -202,8 +209,8 @@ const Atlas = memo(function Atlas({
           stroke={edge}
           strokeWidth={0.7}
         />
-        {muscle("M-4 1 Q-12 10 -7 29 L-2 51 L0 28 Z")}
-        {muscle("M1 0 Q11 7 7 27 L3 49 L-1 27 Z")}
+        {muscle("M-4 1 Q-12 10 -7 29 L-2 51 L0 28 Z", "forearms")}
+        {muscle("M1 0 Q11 7 7 27 L3 49 L-1 27 Z", "forearms")}
         <Path
           d="M-6 8 L-1 43 M-3 6 L0 39 M4 7 L2 43 M-2 42 L0 66 M1 43 L2 66 M4 37 L3 64"
           stroke={fibre}
@@ -257,9 +264,9 @@ const Atlas = memo(function Atlas({
           stroke={edge}
           strokeWidth={0.7}
         />
-        {muscle("M-5 1 Q-17 12 -12 29 L-5 48 L-1 34 L0 13 Z")}
-        {muscle("M-1 2 Q-9 16 -4 31 L-2 44 L3 27 L5 9 Z")}
-        {muscle("M7 4 Q12 16 5 35 L2 57 L-1 44 L3 20 Z")}
+        {muscle("M-5 1 Q-17 12 -12 29 L-5 48 L-1 34 L0 13 Z", "calves")}
+        {muscle("M-1 2 Q-9 16 -4 31 L-2 44 L3 27 L5 9 Z", "calves")}
+        {muscle("M7 4 Q12 16 5 35 L2 57 L-1 44 L3 20 Z", "calves")}
         <Path
           d="M-9 9 Q-14 24 -5 38 M-5 9 Q-9 24 -3 35 M7 10 L2 39 M-4 45 L-3 68 M0 45 L-1 69 M5 35 L1 65"
           fill="none"
@@ -407,6 +414,13 @@ export const AnatomicalFigure = memo(function AnatomicalFigure({
             for (const [name, value] of Object.entries(attributes))
               node.setAttribute(name, value);
         }
+        const cable = nodes.current.cable;
+        if (cable && next.cableAnchor) {
+          cable.setAttribute("x1", String(next.cableAnchor[0]));
+          cable.setAttribute("y1", String(next.cableAnchor[1]));
+          cable.setAttribute("x2", String(next.wrist[0]));
+          cable.setAttribute("y2", String(next.wrist[1]));
+        }
       },
     }),
     [id],
@@ -451,14 +465,27 @@ export const AnatomicalFigure = memo(function AnatomicalFigure({
       )}
       {atlasPart("hand", `${far ? "far" : "near"}-hand`)}
       {rig.weight &&
-        (id === "barbellBench"
+        (id === "barbellBench" || rig.barbell
           ? !far && atlasPart("barbell", "near-dumbbell")
-          : atlasPart("dumbbell", `${far ? "far" : "near"}-dumbbell`))}
+          : (!rig.farArm || !far) &&
+            atlasPart("dumbbell", `${far ? "far" : "near"}-dumbbell`))}
     </G>
   );
   return (
     <G>
       <Atlas prefix={prefix} id={id} />
+      {rig.cableAnchor && (
+        <Line
+          ref={capture("cable")}
+          x1={rig.cableAnchor[0]}
+          y1={rig.cableAnchor[1]}
+          x2={rig.wrist[0]}
+          y2={rig.wrist[1]}
+          stroke="#4b504c"
+          strokeWidth={1.8}
+          strokeDasharray="4 2"
+        />
+      )}
       {rig.farLeg ? (
         limb(true)
       ) : (

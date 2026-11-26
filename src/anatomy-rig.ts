@@ -1,4 +1,11 @@
-import { bentJoint, exercisePose, Point } from "./exercise-poses";
+import {
+  bentJoint,
+  exercisePose,
+  Point,
+  PoseFraming,
+  PoseProp,
+} from "./exercise-poses";
+import type { ArmPoints, LimbPoints } from "./pose-helpers";
 
 export type TrainingRegion =
   | "biceps"
@@ -8,7 +15,13 @@ export type TrainingRegion =
   | "deltoids"
   | "quads"
   | "glutes"
-  | "hamstrings";
+  | "hamstrings"
+  | "back"
+  | "abs"
+  | "obliques"
+  | "forearms"
+  | "calves"
+  | "neck";
 
 // Qualitative exercise targets, not an EMG reading or an activation score.
 // References and illustration limits: ANATOMY-DEMONSTRATIONS.md.
@@ -16,6 +29,7 @@ export const trainingFocus: Record<
   string,
   { regions: readonly TrainingRegion[]; label: string }
 > = {
+  // === 7 ORIGINAL ANIMATED EXERCISES ===
   shoulderPress: {
     regions: ["deltoids", "triceps"],
     label: "Shoulders · triceps",
@@ -38,6 +52,214 @@ export const trainingFocus: Record<
     regions: ["chest", "triceps", "deltoids"],
     label: "Chest · triceps · front shoulders",
   },
+
+  // === CHEST ===
+  flatPress: {
+    regions: ["chest", "triceps", "deltoids"],
+    label: "Chest · triceps · front shoulders",
+  },
+  inclinePress: {
+    regions: ["chest", "deltoids", "triceps"],
+    label: "Upper chest · front shoulders · triceps",
+  },
+  kneePushup: {
+    regions: ["chest", "triceps", "deltoids"],
+    label: "Chest · triceps · front shoulders",
+  },
+  inclinePushup: {
+    regions: ["chest", "triceps", "deltoids"],
+    label: "Chest · triceps · front shoulders",
+  },
+  machineChestPress: {
+    regions: ["chest", "triceps", "deltoids"],
+    label: "Chest · triceps · front shoulders",
+  },
+  cableChestFly: {
+    regions: ["chest", "deltoids"],
+    label: "Chest · front shoulders",
+  },
+  closePushup: {
+    regions: ["triceps", "chest", "deltoids"],
+    label: "Triceps · chest · front shoulders",
+  },
+
+  // === SHOULDERS ===
+  lateralRaise: { regions: ["deltoids"], label: "Side shoulders (deltoids)" },
+  reverseFly: {
+    regions: ["deltoids", "back"],
+    label: "Rear shoulders · upper back",
+  },
+  bandPullApart: {
+    regions: ["deltoids", "back"],
+    label: "Rear shoulders · upper back",
+  },
+  standingDbPress: {
+    regions: ["deltoids", "triceps"],
+    label: "Shoulders · triceps",
+  },
+  cableLateralRaise: {
+    regions: ["deltoids"],
+    label: "Side shoulders (deltoids)",
+  },
+  cableFacePull: {
+    regions: ["deltoids", "back"],
+    label: "Rear shoulders · upper back",
+  },
+  proneWRaise: {
+    regions: ["back", "deltoids"],
+    label: "Upper back · rear shoulders",
+  },
+
+  // === BACK ===
+  pulldown: { regions: ["back", "biceps"], label: "Lats · upper back · biceps" },
+  row: { regions: ["back", "deltoids", "biceps"], label: "Mid-back · rear shoulders" },
+  shrug: { regions: ["back"], label: "Upper traps · upper back" },
+  dbBentRow: { regions: ["back", "biceps"], label: "Lats · mid-back · biceps" },
+  pullup: {
+    regions: ["back", "biceps", "forearms"],
+    label: "Lats · upper back · biceps",
+  },
+  assistedPullup: {
+    regions: ["back", "biceps"],
+    label: "Lats · upper back · biceps",
+  },
+  chinUp: {
+    regions: ["back", "biceps", "forearms"],
+    label: "Lats · biceps · forearms",
+  },
+  seatedCableRow: {
+    regions: ["back", "biceps", "deltoids"],
+    label: "Mid-back · lats · biceps",
+  },
+  oneArmDbRow: {
+    regions: ["back", "biceps"],
+    label: "Lats · mid-back · biceps",
+  },
+  standingBandRow: {
+    regions: ["back", "biceps", "deltoids"],
+    label: "Mid-back · rear shoulders · biceps",
+  },
+
+  // === BICEPS & FOREARMS ===
+  inclineCurl: { regions: ["biceps", "brachialis"], label: "Biceps · brachialis" },
+  preacherCurl: { regions: ["biceps", "brachialis"], label: "Biceps · brachialis" },
+  cableCurl: {
+    regions: ["biceps", "brachialis", "forearms"],
+    label: "Biceps · forearms",
+  },
+  hammerCurl: {
+    regions: ["biceps", "brachialis", "forearms"],
+    label: "Brachialis · biceps · forearms",
+  },
+  ezBarCurl: {
+    regions: ["biceps", "brachialis", "forearms"],
+    label: "Biceps · forearms",
+  },
+  dbReverseCurl: {
+    regions: ["forearms", "brachialis", "biceps"],
+    label: "Forearms · brachialis · biceps",
+  },
+  wristCurl: { regions: ["forearms"], label: "Forearm flexors" },
+  reverseWrist: { regions: ["forearms"], label: "Forearm extensors" },
+  farmerCarry: {
+    regions: ["forearms", "abs", "back"],
+    label: "Forearms · core · upper back",
+  },
+  suitcaseCarry: {
+    regions: ["obliques", "forearms", "back"],
+    label: "Obliques · forearms · upper back",
+  },
+
+  // === TRICEPS ===
+  overheadExtension: { regions: ["triceps"], label: "Triceps (long head)" },
+  pushdown: { regions: ["triceps"], label: "Triceps" },
+  dbOverheadTriceps: { regions: ["triceps"], label: "Triceps (long head)" },
+  lyingDbTriceps: { regions: ["triceps"], label: "Triceps" },
+
+  // === LOWER BODY ===
+  squat: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
+  backSquat: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
+  splitSquat: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
+  bodySplitSquat: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
+  reverseLunge: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
+  lateralLunge: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
+  stepUp: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
+  legPress: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
+  legExtension: { regions: ["quads"], label: "Quadriceps" },
+  rdl: {
+    regions: ["hamstrings", "glutes", "back"],
+    label: "Hamstrings · glutes · lower back",
+  },
+  singleLegRdl: {
+    regions: ["hamstrings", "glutes", "back"],
+    label: "Hamstrings · glutes · lower back",
+  },
+  trapBarDeadlift: {
+    regions: ["quads", "glutes", "hamstrings", "back"],
+    label: "Quads · glutes · hamstrings · back",
+  },
+  legCurl: { regions: ["hamstrings"], label: "Hamstrings" },
+  lyingLegCurl: { regions: ["hamstrings"], label: "Hamstrings" },
+  hipThrust: { regions: ["glutes", "hamstrings"], label: "Glutes · hamstrings" },
+  hipAbduction: { regions: ["glutes"], label: "Outer glutes (glute medius)" },
+  lateralBandWalk: { regions: ["glutes"], label: "Outer glutes (glute medius)" },
+  singleLegBridge: {
+    regions: ["glutes", "hamstrings", "abs"],
+    label: "Glutes · hamstrings · core",
+  },
+  standingCalf: { regions: ["calves"], label: "Calves (gastrocnemius · soleus)" },
+  seatedCalf: { regions: ["calves"], label: "Calves (soleus)" },
+  singleLegCalf: { regions: ["calves"], label: "Calves (single leg)" },
+  seatedDbCalf: { regions: ["calves"], label: "Calves (soleus)" },
+
+  // === CORE (ABS & OBLIQUES) ===
+  crunch: { regions: ["abs"], label: "Abdominals" },
+  deadBug: { regions: ["abs"], label: "Deep core · abdominals" },
+  sidePlank: { regions: ["obliques", "abs"], label: "Obliques · deep core" },
+  pallof: { regions: ["obliques", "abs"], label: "Obliques · anti-rotation core" },
+  birdDog: { regions: ["abs", "back"], label: "Deep core · lower back" },
+  frontPlank: { regions: ["abs", "obliques"], label: "Abdominals · deep core" },
+  hollowHold: { regions: ["abs"], label: "Abdominals · deep core" },
+  reverseCrunch: { regions: ["abs"], label: "Lower abdominals" },
+  supineHeelSlide: { regions: ["abs"], label: "Deep core · abdominals" },
+  tabletopMarch: { regions: ["abs"], label: "Deep core · abdominals" },
+  deadBugHeelTap: { regions: ["abs"], label: "Deep core · abdominals" },
+  bentKneeSidePlank: { regions: ["obliques", "abs"], label: "Obliques · deep core" },
+  kneelingForearmPlank: { regions: ["abs"], label: "Abdominals · deep core" },
+  bearHover: {
+    regions: ["abs", "obliques", "deltoids"],
+    label: "Deep core · obliques · shoulders",
+  },
+  plankShoulderTap: {
+    regions: ["abs", "obliques", "deltoids"],
+    label: "Core · obliques · shoulders",
+  },
+  sidePlankHipLift: { regions: ["obliques", "abs"], label: "Obliques · core" },
+  kneelingCableChop: { regions: ["obliques", "abs"], label: "Obliques · core" },
+  standingBandLift: { regions: ["obliques", "abs"], label: "Obliques · core" },
+  stabilityBallRollout: { regions: ["abs"], label: "Abdominals · deep core" },
+  standingPallofHold: {
+    regions: ["obliques", "abs"],
+    label: "Obliques · anti-rotation core",
+  },
+  lyingLegRaise: { regions: ["abs"], label: "Lower abdominals" },
+  hangingLegRaise: {
+    regions: ["abs", "forearms"],
+    label: "Abdominals · grip",
+  },
+  hangingKneeRaise: {
+    regions: ["abs", "forearms"],
+    label: "Abdominals · grip",
+  },
+  captainChairKneeRaise: { regions: ["abs"], label: "Abdominals" },
+  kneelingCableCrunch: { regions: ["abs"], label: "Abdominals" },
+  machineAbCrunch: { regions: ["abs"], label: "Abdominals" },
+
+  // === NECK ===
+  chinNod: { regions: ["neck"], label: "Deep neck flexors" },
+  neckFrontHold: { regions: ["neck"], label: "Front neck muscles" },
+  neckSideHold: { regions: ["neck"], label: "Side neck muscles" },
+  neckBackHold: { regions: ["neck"], label: "Back neck muscles" },
 };
 
 export type AnatomyRig = {
@@ -49,8 +271,15 @@ export type AnatomyRig = {
   toe: Point;
   elbow: Point;
   wrist: Point;
-  farLeg?: { hip: Point; knee: Point; ankle: Point; toe: Point };
+  farLeg?: LimbPoints;
+  farArm?: ArmPoints;
   weight: boolean;
+  weightPoint?: Point;
+  barbell?: boolean;
+  unplanted?: boolean;
+  cableAnchor?: Point;
+  prop?: PoseProp;
+  framing?: PoseFraming;
 };
 
 export function between(a: Point, b: Point, t: number): Point {
@@ -79,7 +308,7 @@ export function anatomyRig(id: string, phase: number): AnatomyRig | undefined {
     arm = pose.body.at(-1)!;
   let shoulder: Point, hip: Point, knee: Point, ankle: Point, toe: Point;
   let elbow: Point, wrist: Point;
-  let farLeg: AnatomyRig["farLeg"];
+  let farLeg: AnatomyRig["farLeg"] = pose.farLeg;
   if (id === "dbCurl") {
     shoulder = arm[0];
     hip = body[1];
@@ -129,6 +358,13 @@ export function anatomyRig(id: string, phase: number): AnatomyRig | undefined {
     elbow,
     wrist,
     farLeg,
+    farArm: pose.farArm,
     weight: !!pose.weight,
+    weightPoint: pose.weight,
+    barbell: pose.barbell,
+    unplanted: pose.unplanted,
+    cableAnchor: pose.cableAnchor,
+    prop: pose.prop,
+    framing: pose.framing,
   };
 }
