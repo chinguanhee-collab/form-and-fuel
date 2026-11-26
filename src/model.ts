@@ -384,6 +384,7 @@ export type Action =
   | { type: "googleHealthSync"; history: HealthHistory }
   | { type: "clearGoogleHealthData" }
   | { type: "clearHealthData" }
+  | { type: "reorderRoutines"; ids: string[] }
   | { type: "favourite"; id: string };
 function upsert<T extends { id: string }>(items: T[], item: T): T[] {
   return items.some((x) => x.id === item.id)
@@ -492,6 +493,21 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         routines: state.routines.filter((r) => r.id !== action.id),
       };
+    case "reorderRoutines": {
+      if (
+        action.ids.length !== state.routines.length ||
+        !unique(action.ids)
+      )
+        return state;
+      const byId = new Map(state.routines.map((r) => [r.id, r]));
+      const next: Routine[] = [];
+      for (const id of action.ids) {
+        const found = byId.get(id);
+        if (!found) return state;
+        next.push(found);
+      }
+      return { ...state, routines: next };
+    }
     case "session":
       if (!validSession(action.session)) return state;
       if (

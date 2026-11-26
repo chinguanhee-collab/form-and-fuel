@@ -9,7 +9,6 @@ import {
   Pressable,
   ScrollView,
   View,
-  useWindowDimensions,
 } from "react-native";
 import {
   ArrowUpRight,
@@ -17,10 +16,13 @@ import {
   ChevronRight,
   Dumbbell,
   Plus,
+  Star,
+  Zap,
 } from "./icons";
 import { useStore } from "./store";
 import {
   activeSession,
+  AppState,
   localDate,
   recoveryFor,
   Routine,
@@ -63,6 +65,10 @@ import {
   resolveRoutineExercises,
 } from "./routine-alternatives";
 import { TrainingOverview, TrainingActivity } from "./TrainingOverview";
+import { TrainingHistory } from "./TrainingHistory";
+import { estimateRoutineMinutes } from "./planning";
+import { previousExercise } from "./progress-core";
+import { lastPerformedLabel } from "./training-insights";
 import {
   CompactDatePill,
   countLabel,
@@ -71,10 +77,12 @@ import {
   type ScreenProps,
 } from "./screen-layout";
 function routineSession(
+  state: AppState,
   routine: Routine,
   date: string,
   exerciseIds: string[],
 ): Session {
+  const count = routine.setsPerExercise ?? 3;
   return {
     id: uid(),
     routineId: routine.id,
@@ -82,11 +90,26 @@ function routineSession(
     date,
     startedAt: Date.now(),
     completedAt: null,
-    sets: exerciseIds.flatMap((exerciseId) =>
-      Array.from({ length: routine.setsPerExercise ?? 3 }, () =>
-        createLoggedSet(exerciseId, uid()),
-      ),
-    ),
+    sets: exerciseIds.flatMap((exerciseId) => {
+      const prev = previousExercise(state, exerciseId, "");
+      const fallback = prev?.sets[prev.sets.length - 1] ?? null;
+      return Array.from({ length: count }, (_, index) => {
+        const base = createLoggedSet(exerciseId, uid());
+        const source = prev?.slots[index] ?? fallback;
+        if (!source) return base;
+        return {
+          ...base,
+          weightKg: source.weightKg,
+          reps: source.reps,
+          ...(source.durationSeconds !== undefined
+            ? { durationSeconds: source.durationSeconds }
+            : {}),
+          ...(source.distanceMetres !== undefined
+            ? { distanceMetres: source.distanceMetres }
+            : {}),
+        };
+      });
+    }),
   };
 }
 function formatDisplayDate(iso: string) {
@@ -362,7 +385,7 @@ function useWorkoutStart(date: string, open: ScreenProps["open"]) {
     }
     dispatch({ type: "routine", routine: { ...r, lastChoices: usedChoices } });
     setChoosing(null);
-    const s = routineSession(r, date, selected);
+    const s = routineSession(state, r, date, selected);
     dispatch({ type: "session", session: s });
     open({ kind: "session", date, id: s.id });
   }
@@ -427,9 +450,9 @@ function useWorkoutStart(date: string, open: ScreenProps["open"]) {
   };
 }
 export function Training({ date, setDate, open, go }: ScreenProps) {
-  const { state, dispatch } = useStore(),
-    wide = useWindowDimensions().width >= 1000,
-    active = activeSession(state);
+  const { state, dispatch } = useStore();
+  const wide = useWide();
+  const active = activeSession(state);
   const { start, chooser, changeExercises } = useWorkoutStart(date, open);
   function startQuickWorkout() {
     if (active) {
@@ -441,43 +464,115 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
     open({ kind: "session", date, id: session.id });
   }
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const hasHistory = state.sessions.some(
-    (session) => session.completedAt != null,
+  const [view, setView] = useState<"overview" | "workouts" | "history">(
+    "overview",
   );
+  const [reordering, setReordering] = useState(false);
+  const completedCount = state.sessions.filter(
+    (session) => session.completedAt != null,
+  ).length;
+  const hasHistory = completedCount > 0;
+  const week = weekDates(date);
+  const selectedWeekday = weekday(date);
+  const scheduledToday = state.routines.filter((r) =>
+    r.weekdays.includes(selectedWeekday),
+  );
+  const doneSelectedDay = state.sessions.some(
+    (s) => s.date === date && s.completedAt != null,
+  );
+  const activeDone = active
+    ? active.sets.filter((set) => set.complete).length
+    : 0;
+  const activeTotal = active ? active.sets.length : 0;
+  const activeRatio = activeTotal > 0 ? activeDone / activeTotal : 0;
+
+  function moveRoutine(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= state.routines.length) return;
+    const ids = state.routines.map((r) => r.id);
+    const [item] = ids.splice(index, 1);
+    ids.splice(target, 0, item);
+    dispatch({ type: "reorderRoutines", ids });
+  }
+
   return (
     <>
       <Heading
         title="Training"
         sub={<CompactDatePill date={date} setDate={setDate} />}
-        action={
-          <Button
-            primary
-            label="Suggest a routine"
-            onPress={() => open({ kind: "suggestRoutine", date })}
-          />
-        }
       />
       {chooser}
 
-      {hasHistory && (
-        <TrainingOverview
-          wide={wide}
-          sessions={state.sessions}
-          date={date}
-          weight={state.profile.weightKg}
-          onProfile={() => open({ kind: "profile", date })}
-          onProgress={() => go("Progress")}
-        />
-      )}
       {active && (
-        <Panel>
-          <T kind="heading">Continue {active.name}</T>
-          <T style={{ color: C.muted }}>
-            {active.sets.filter((set) => set.complete).length}/
-            {active.sets.length} sets complete
-          </T>
+        <Panel
+          style={{
+            padding: 16,
+            borderRadius: 22,
+            gap: 10,
+            borderColor: "rgba(242, 119, 126, 0.45)",
+            backgroundColor: "#1b1617",
+          }}
+        >
+          <Row>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: 999,
+                backgroundColor: "rgba(242, 119, 126, 0.14)",
+                borderWidth: 1,
+                borderColor: "rgba(242, 119, 126, 0.35)",
+              }}
+            >
+              <View
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor: C.accent,
+                }}
+              />
+              <T
+                kind="small"
+                style={{
+                  color: C.accent,
+                  fontSize: 11,
+                  lineHeight: 14,
+                  fontFamily: font.semibold,
+                }}
+              >
+                Workout in progress
+              </T>
+            </View>
+            <T kind="small" style={{ color: C.muted }}>
+              {activeDone}/{activeTotal} sets
+              {active.date !== date ? ` · ${formatDisplayDate(active.date)}` : ""}
+            </T>
+          </Row>
+          <T kind="heading">{active.name}</T>
+          <View
+            style={{
+              height: 6,
+              borderRadius: 4,
+              backgroundColor: "#2d2627",
+              overflow: "hidden",
+            }}
+          >
+            <View
+              style={{
+                height: 6,
+                width: `${Math.round(activeRatio * 100)}%`,
+                backgroundColor: C.accent,
+                borderRadius: 4,
+              }}
+            />
+          </View>
           <Button
             primary
+            fullWidth
             label="Resume workout"
             onPress={() =>
               open({ kind: "session", date: active.date, id: active.id })
@@ -485,202 +580,576 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
           />
         </Panel>
       )}
-      <Section
-        title="My workouts"
-        action={
-          <Row style={{ gap: 8 }}>
+
+      <View
+        style={{
+          backgroundColor: "#141414",
+          borderWidth: 1,
+          borderColor: "#262626",
+          borderRadius: 20,
+          padding: 10,
+          gap: 10,
+        }}
+      >
+        <View style={{ flexDirection: "row", gap: 4 }}>
+          {week.map((d) => {
+            const selected = d === date;
+            const isToday = d === localDate();
+            const planned = state.routines.some((r) =>
+              r.weekdays.includes(weekday(d)),
+            );
+            const done = state.sessions.some(
+              (s) => s.date === d && s.completedAt != null,
+            );
+            const hasWatch =
+              (state.googleHealth?.days[d]?.workouts?.length ?? 0) > 0 ||
+              (state.healthConnect?.days[d]?.workouts?.length ?? 0) > 0;
+            return (
+              <Pressable
+                key={d}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                {...(Platform.OS === "web" ? { "aria-pressed": selected } : {})}
+                accessibilityLabel={`${d}, ${done ? "workout completed" : hasWatch ? "watch workout synced" : planned ? "workout scheduled" : "rest day"}`}
+                onPress={() => setDate(d)}
+                style={{
+                  flex: 1,
+                  alignItems: "center",
+                  gap: 4,
+                  paddingVertical: 8,
+                  borderRadius: 12,
+                  backgroundColor: selected ? "#292929" : "transparent",
+                  borderWidth: 1,
+                  borderColor:
+                    isToday && !selected ? "#444444" : "transparent",
+                }}
+              >
+                <T
+                  kind="small"
+                  style={{
+                    color: selected ? C.ink : C.muted,
+                    fontSize: 11,
+                    lineHeight: 14,
+                  }}
+                >
+                  {new Date(`${d}T12:00:00`)
+                    .toLocaleDateString("en", { weekday: "short" })
+                    .slice(0, 2)}
+                </T>
+                <T
+                  style={{
+                    fontSize: 14,
+                    lineHeight: 18,
+                    fontFamily: selected ? font.semibold : font.regular,
+                  }}
+                >
+                  {Number(d.slice(-2))}
+                </T>
+                <View
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: done
+                      ? C.accent
+                      : hasWatch
+                        ? "#efa474"
+                        : "transparent",
+                    borderWidth: !done && !hasWatch && planned ? 1.5 : 0,
+                    borderColor: "#8c8c8c",
+                  }}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+        <Row
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: "#222222",
+            paddingTop: 8,
+            paddingHorizontal: 4,
+          }}
+        >
+          <T kind="small" style={{ color: C.muted, flex: 1 }}>
+            {doneSelectedDay
+              ? `Completed on ${formatDisplayDate(date)}`
+              : scheduledToday.length
+                ? `Scheduled: ${scheduledToday.map((r) => `${r.name} (~${estimateRoutineMinutes(r)} min)`).join(", ")}`
+                : state.routines.length
+                  ? "Rest day · Pick any routine or start a quick workout"
+                  : "Build or suggest your first workout routine"}
+          </T>
+        </Row>
+      </View>
+
+      <View
+        style={{
+          flexDirection: "row",
+          backgroundColor: "#141414",
+          borderWidth: 1,
+          borderColor: "#262626",
+          borderRadius: 999,
+          padding: 4,
+          gap: 4,
+        }}
+      >
+        {(
+          [
+            ["overview", "Overview"],
+            ["workouts", `Workouts (${state.routines.length})`],
+            ["history", `History (${completedCount})`],
+          ] as const
+        ).map(([key, label]) => {
+          const selected = view === key;
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              {...(Platform.OS === "web" ? { "aria-pressed": selected } : {})}
+              onPress={() => setView(key)}
+              style={{
+                flex: 1,
+                minHeight: 40,
+                borderRadius: 999,
+                alignItems: "center",
+                justifyContent: "center",
+                paddingHorizontal: 8,
+                backgroundColor: selected ? "#2c2c2c" : "transparent",
+              }}
+            >
+              <T
+                kind="small"
+                numberOfLines={1}
+                style={{
+                  color: selected ? C.ink : C.muted,
+                  fontFamily: selected ? font.semibold : font.medium,
+                }}
+              >
+                {label}
+              </T>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {hasHistory && view !== "workouts" && (
+        <TrainingOverview
+          wide={wide}
+          sessions={state.sessions}
+          date={date}
+          weight={state.profile.weightKg}
+          onProfile={() => open({ kind: "profile", date })}
+          onProgress={() => go("Progress")}
+          showActivityOnWide={view === "overview"}
+        />
+      )}
+
+      {view !== "history" && (
+        <Section
+          title="My workouts"
+          action={
+            <Row style={{ gap: 8 }}>
+              <View
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                  borderRadius: 999,
+                  backgroundColor: "#1a1a1a",
+                  borderWidth: 1,
+                  borderColor: "#2d2d2d",
+                }}
+              >
+                <T kind="small" style={{ color: C.muted }}>
+                  {countLabel(state.routines.length, "routine")}
+                </T>
+              </View>
+              {state.routines.length > 1 && (
+                <Button
+                  compact
+                  selected={reordering}
+                  label={reordering ? "Done" : "Reorder"}
+                  onPress={() => setReordering((v) => !v)}
+                />
+              )}
+            </Row>
+          }
+        >
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {!active && (
               <Button
                 compact
+                icon={<Zap size={15} color={C.ink} />}
                 label="Quick workout"
                 onPress={startQuickWorkout}
               />
             )}
             <Button
               compact
+              icon={<Plus size={15} color={C.ink} />}
               label="Build a routine"
               onPress={() => open({ kind: "routine", date })}
             />
-          </Row>
-        }
-      >
-        {!state.routines.length ? (
-          <Panel>
-            <Empty message="No saved routines." />
-          </Panel>
-        ) : (
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              justifyContent: "space-between",
-              gap: 16,
-            }}
-          >
-            {state.routines.map((r) => (
-              <Panel key={r.id} style={{ flexBasis: wide ? "48%" : "100%" }}>
-                <Row>
-                  <T kind="heading" style={{ flex: 1 }}>
-                    {r.name}
-                  </T>
-                  <Button
-                    compact
-                    label="Edit"
-                    onPress={() => open({ kind: "routine", date, id: r.id })}
-                  />
-                </Row>
-                <T kind="small" style={{ color: C.muted }}>
-                  {r.weekdays.length
-                    ? r.weekdays
-                        .slice()
-                        .sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))
-                        .map(
-                          (d) =>
-                            ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][
-                              d
-                            ],
-                        )
-                        .join(" · ")
-                    : "Unscheduled"}{" "}
-                  · {countLabel(r.exerciseIds.length, "exercise")}
-                </T>
-                <Button
-                  label={
-                    active
-                      ? "Resume active workout"
-                      : Object.values(r.alternatives ?? {}).some(
-                            (options) => options.length,
-                          )
-                        ? "Start usual workout"
-                        : "Start workout"
-                  }
-                  onPress={() => start(r.id)}
+            <Button
+              compact
+              primary={!state.routines.length && !active}
+              icon={
+                <Star
+                  size={15}
+                  color={!state.routines.length && !active ? C.bg : C.ink}
                 />
-                {!active &&
-                  Object.values(r.alternatives ?? {}).some(
-                    (options) => options.length,
-                  ) && (
-                    <Button
-                      compact
-                      label="Change exercises"
-                      onPress={() => changeExercises(r.id)}
-                    />
-                  )}
-                <T kind="small" style={{ color: C.muted }}>
-                  Approx.{" "}
-                  {5 + r.exerciseIds.length * (r.setsPerExercise ?? 3) * 2} min
-                  ·{" "}
-                  {[
-                    ...new Set(
-                      (
-                        resolveRoutineExercises(
-                          r,
-                          cleanRoutineChoices(r, r.lastChoices),
-                        ) ?? r.exerciseIds
-                      ).flatMap((id) => exerciseById[id]?.muscles ?? []),
-                    ),
-                  ]
-                    .slice(0, 4)
-                    .map((id) => (muscles as any)[id]?.name ?? id)
-                    .join(" / ")}
-                </T>
-                {(
+              }
+              label="Suggest a routine"
+              onPress={() => open({ kind: "suggestRoutine", date })}
+            />
+          </View>
+
+          {!state.routines.length ? (
+            <Panel style={{ padding: 20, borderRadius: 22, gap: 10 }}>
+              <T kind="heading">Start with a plan</T>
+              <T style={{ color: C.muted }}>
+                Generate a tailored split with Suggest a routine, build your own
+                workout, or jump straight into a Quick workout.
+              </T>
+            </Panel>
+          ) : (
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "flex-start",
+                justifyContent: "space-between",
+                gap: 14,
+              }}
+            >
+              {state.routines.map((r, rIndex) => {
+                const isScheduled = r.weekdays.includes(selectedWeekday);
+                const isActiveRoutine = active?.routineId === r.id;
+                const hasAlts = Object.values(r.alternatives ?? {}).some(
+                  (options) => options.length > 0,
+                );
+                const resolvedIds =
                   resolveRoutineExercises(
                     r,
                     cleanRoutineChoices(r, r.lastChoices),
-                  ) ?? r.exerciseIds
-                )
-                  .slice(0, expanded[r.id] ? undefined : 2)
-                  .map((id, i) => (
-                    <Pressable
-                      key={id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open ${exerciseById[id]?.name ?? id}`}
-                      style={({ pressed }) => ({
-                        minHeight: 44,
-                        justifyContent: "center",
-                        opacity: pressed ? 0.75 : 1,
-                      })}
-                      onPress={() => open({ kind: "exercise", date, id })}
-                    >
-                      <Row>
-                        <T kind="small" style={{ color: C.faint, width: 20 }}>
-                          {String(i + 1).padStart(2, "0")}
-                        </T>
-                        <T style={{ flex: 1 }}>{exerciseById[id]?.name}</T>
-                        <ChevronRight size={16} color={C.muted} />
+                  ) ?? r.exerciseIds;
+                const muscleNames = [
+                  ...new Set(
+                    resolvedIds.flatMap((id) => exerciseById[id]?.muscles ?? []),
+                  ),
+                ]
+                  .slice(0, 4)
+                  .map((id) => (muscles as any)[id]?.name ?? id);
+                const lastDone = lastPerformedLabel(state.sessions, r.id, date);
+                const estMin = estimateRoutineMinutes(r);
+                const setsCount = r.setsPerExercise ?? 3;
+                const isExpanded = !!expanded[r.id];
+                const visibleIds = resolvedIds.slice(
+                  0,
+                  isExpanded ? undefined : 3,
+                );
+                const hiddenCount = resolvedIds.length - visibleIds.length;
+                const emphasizeStart =
+                  !active && (isScheduled || state.routines.length === 1);
+
+                return (
+                  <Panel
+                    key={r.id}
+                    style={{
+                      flexBasis: wide ? "48.5%" : "100%",
+                      padding: 18,
+                      borderRadius: 24,
+                      gap: 12,
+                      borderColor: isActiveRoutine
+                        ? "rgba(242, 119, 126, 0.45)"
+                        : isScheduled
+                          ? "#444444"
+                          : "#2d2d2d",
+                    }}
+                  >
+                    <View style={{ gap: 6 }}>
+                      <Row style={{ gap: 8 }}>
+                        <View
+                          style={{
+                            flex: 1,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: 8,
+                          }}
+                        >
+                          <T kind="heading">{r.name}</T>
+                          {isScheduled && (
+                            <View
+                              style={{
+                                paddingHorizontal: 8,
+                                paddingVertical: 2,
+                                borderRadius: 999,
+                                backgroundColor: "rgba(242, 119, 126, 0.14)",
+                                borderWidth: 1,
+                                borderColor: "rgba(242, 119, 126, 0.38)",
+                              }}
+                            >
+                              <T
+                                kind="small"
+                                style={{
+                                  color: C.accent,
+                                  fontSize: 11,
+                                  lineHeight: 14,
+                                  fontFamily: font.semibold,
+                                }}
+                              >
+                                Scheduled
+                              </T>
+                            </View>
+                          )}
+                        </View>
+                        {reordering ? (
+                          <Row style={{ gap: 6 }}>
+                            <Button
+                              compact
+                              disabled={rIndex === 0}
+                              label="↑"
+                              accessibilityLabel={`Move ${r.name} up`}
+                              onPress={() => moveRoutine(rIndex, -1)}
+                            />
+                            <Button
+                              compact
+                              disabled={rIndex === state.routines.length - 1}
+                              label="↓"
+                              accessibilityLabel={`Move ${r.name} down`}
+                              onPress={() => moveRoutine(rIndex, 1)}
+                            />
+                          </Row>
+                        ) : (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Edit"
+                            onPress={() =>
+                              open({ kind: "routine", date, id: r.id })
+                            }
+                            style={({ pressed }) => ({
+                              minHeight: 40,
+                              paddingHorizontal: 13,
+                              borderRadius: 999,
+                              backgroundColor: "#242424",
+                              borderWidth: 1,
+                              borderColor: "#353535",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              opacity: pressed ? 0.75 : 1,
+                            })}
+                          >
+                            <T
+                              kind="small"
+                              style={{ fontFamily: font.semibold }}
+                            >
+                              Edit
+                            </T>
+                          </Pressable>
+                        )}
                       </Row>
-                    </Pressable>
-                  ))}
-                {r.exerciseIds.length > 2 && (
-                  <Button
-                    compact
-                    label={
-                      expanded[r.id]
-                        ? "Show fewer exercises"
-                        : `Show ${r.exerciseIds.length - 2} more exercises`
-                    }
-                    onPress={() =>
-                      setExpanded((previous) => ({
-                        ...previous,
-                        [r.id]: !previous[r.id],
-                      }))
-                    }
-                  />
-                )}
-              </Panel>
-            ))}
-          </View>
-        )}
-      </Section>
-      {hasHistory && !wide && (
+
+                      <T kind="small" style={{ color: C.muted }}>
+                        {r.weekdays.length
+                          ? r.weekdays
+                              .slice()
+                              .sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))
+                              .map(
+                                (d) =>
+                                  [
+                                    "Sun",
+                                    "Mon",
+                                    "Tue",
+                                    "Wed",
+                                    "Thu",
+                                    "Fri",
+                                    "Sat",
+                                  ][d],
+                              )
+                              .join(" · ")
+                          : "Flexible"}{" "}
+                        · {countLabel(r.exerciseIds.length, "exercise")} · ~
+                        {estMin} min
+                        {lastDone ? ` · Last: ${lastDone}` : ""}
+                      </T>
+
+                      {!!muscleNames.length && (
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            flexWrap: "wrap",
+                            gap: 6,
+                            paddingTop: 2,
+                          }}
+                        >
+                          {muscleNames.map((name) => (
+                            <View
+                              key={name}
+                              style={{
+                                paddingHorizontal: 9,
+                                paddingVertical: 3,
+                                borderRadius: 999,
+                                backgroundColor: "#232323",
+                                borderWidth: 1,
+                                borderColor: "#323232",
+                              }}
+                            >
+                              <T
+                                kind="small"
+                                style={{
+                                  color: "#d4d4d4",
+                                  fontSize: 11,
+                                  lineHeight: 14,
+                                }}
+                              >
+                                {name}
+                              </T>
+                            </View>
+                          ))}
+                        </View>
+                      )}
+                    </View>
+
+                    <View
+                      style={{
+                        backgroundColor: "#131313",
+                        borderRadius: 16,
+                        borderWidth: 1,
+                        borderColor: "#262626",
+                        paddingHorizontal: 12,
+                      }}
+                    >
+                      {visibleIds.map((id, i) => {
+                        const primaryKey = r.exerciseIds[i];
+                        const swappable =
+                          (r.alternatives?.[primaryKey] ?? []).length > 0;
+                        const isLastRow =
+                          i === visibleIds.length - 1 &&
+                          resolvedIds.length <= 3;
+                        return (
+                          <Pressable
+                            key={id}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Open ${exerciseById[id]?.name ?? id}`}
+                            style={({ pressed }) => ({
+                              minHeight: 44,
+                              justifyContent: "center",
+                              borderBottomWidth: isLastRow ? 0 : 1,
+                              borderBottomColor: "#222222",
+                              opacity: pressed ? 0.75 : 1,
+                            })}
+                            onPress={() => open({ kind: "exercise", date, id })}
+                          >
+                            <Row style={{ gap: 8 }}>
+                              <T
+                                kind="small"
+                                style={{ color: C.faint, width: 20 }}
+                              >
+                                {String(i + 1).padStart(2, "0")}
+                              </T>
+                              <T style={{ flex: 1, fontSize: 14 }} numberOfLines={1}>
+                                {exerciseById[id]?.name ?? id}
+                              </T>
+                              <T kind="small" style={{ color: C.faint }}>
+                                {setsCount} sets{swappable ? " · ⇄" : ""}
+                              </T>
+                              <ChevronRight size={15} color={C.muted} />
+                            </Row>
+                          </Pressable>
+                        );
+                      })}
+                      {resolvedIds.length > 3 && (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() =>
+                            setExpanded((previous) => ({
+                              ...previous,
+                              [r.id]: !previous[r.id],
+                            }))
+                          }
+                          style={({ pressed }) => ({
+                            minHeight: 42,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            opacity: pressed ? 0.7 : 1,
+                          })}
+                        >
+                          <T
+                            kind="small"
+                            style={{
+                              color: C.muted,
+                              fontFamily: font.medium,
+                            }}
+                          >
+                            {isExpanded
+                              ? "Show fewer exercises ▴"
+                              : `Show ${hiddenCount} more ${hiddenCount === 1 ? "exercise" : "exercises"} ▾`}
+                          </T>
+                        </Pressable>
+                      )}
+                    </View>
+
+                    {active ? (
+                      <T
+                        kind="small"
+                        style={{
+                          color: isActiveRoutine ? C.accent : C.faint,
+                          fontFamily: isActiveRoutine
+                            ? font.semibold
+                            : font.regular,
+                        }}
+                      >
+                        {isActiveRoutine
+                          ? "In progress — use Resume workout above"
+                          : "Finish your active workout before starting another."}
+                      </T>
+                    ) : (
+                      <Row style={{ gap: 8 }}>
+                        <View style={{ flex: 1 }}>
+                          <Button
+                            primary={emphasizeStart}
+                            fullWidth
+                            label={
+                              hasAlts ? "Start usual workout" : "Start workout"
+                            }
+                            onPress={() => start(r.id)}
+                          />
+                        </View>
+                        {hasAlts && (
+                          <Button
+                            compact
+                            label="Change exercises"
+                            onPress={() => changeExercises(r.id)}
+                          />
+                        )}
+                      </Row>
+                    )}
+                  </Panel>
+                );
+              })}
+            </View>
+          )}
+        </Section>
+      )}
+
+      {hasHistory && (view === "history" || (view === "overview" && !wide)) && (
         <TrainingActivity
           sessions={state.sessions}
           date={date}
           onProgress={() => go("Progress")}
         />
       )}
-      <Section title={hasHistory ? "Recent sessions" : "Workout history"}>
-        {state.sessions.filter((s) => s.completedAt).length ? (
-          state.sessions
-            .filter((s) => s.completedAt)
-            .slice()
-            .sort((a, b) => b.completedAt! - a.completedAt!)
-            .slice(0, 5)
-            .map((s) => (
-              <Pressable
-                key={s.id}
-                accessibilityRole="button"
-                onPress={() =>
-                  open({ kind: "session", date: s.date, id: s.id })
-                }
-                style={{
-                  paddingVertical: 16,
-                  borderBottomWidth: 1,
-                  borderBottomColor: C.line,
-                }}
-              >
-                <Row>
-                  <View style={{ flex: 1 }}>
-                    <T>{s.name}</T>
-                    <T kind="small" style={{ color: C.muted }}>
-                      {formatDisplayDate(s.date)}
-                    </T>
-                  </View>
-                  <T kind="small">
-                    {countLabel(
-                      s.sets.filter((x) => x.complete).length,
-                      "completed set",
-                    )}
-                  </T>
-                  <ChevronRight size={16} color={C.muted} />
-                </Row>
-              </Pressable>
-            ))
-        ) : (
-          <Empty message="Finish your first workout to see your logged sets and weekly training history." />
-        )}
-      </Section>
+
+      {view !== "workouts" && (
+        <TrainingHistory
+          date={date}
+          open={open}
+          mode={view === "history" ? "full" : "compact"}
+          onSeeAll={view === "overview" ? () => setView("history") : undefined}
+        />
+      )}
     </>
   );
 }
