@@ -371,7 +371,11 @@ function useWorkoutStart(date: string, open: ScreenProps["open"]) {
     ? resolveRoutineExercises(choosingRoutine, choices)
     : null;
   const chooser = choosingRoutine && (
-    <Sheet title="Choose your exercises" onClose={() => setChoosing(null)}>
+    <Sheet
+      title="Choose your exercises"
+      bottomSheet
+      onClose={() => setChoosing(null)}
+    >
       {choosingRoutine.exerciseIds
         .filter(
           (primary) => (choosingRoutine.alternatives?.[primary] ?? []).length,

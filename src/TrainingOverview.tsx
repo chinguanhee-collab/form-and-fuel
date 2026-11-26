@@ -28,6 +28,15 @@ export function TrainingOverview({
     () => trainingInsights(sessions, date),
     [sessions, date],
   );
+  const weightUnit = useStoreSelector(
+    (s) => s.state.preferences?.weightUnit ?? "kg",
+  );
+  const displayWeight =
+    weight == null
+      ? null
+      : weightUnit === "lb"
+        ? Math.round(kgToLb(weight) * 10) / 10
+        : weight;
   return (
     <View
       style={{
@@ -62,9 +71,9 @@ export function TrainingOverview({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              weight == null
+              displayWeight == null
                 ? "Body weight not set, update in profile"
-                : `Body weight ${weight} kg, update in profile`
+                : `Body weight ${displayWeight} ${weightUnit}, update in profile`
             }
             onPress={onProfile}
             style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.8 : 1 })}
@@ -88,13 +97,13 @@ export function TrainingOverview({
                 style={{
                   fontSize: 34,
                   lineHeight: 42,
-                  color: weight == null ? C.muted : C.ink,
+                  color: displayWeight == null ? C.muted : C.ink,
                 }}
               >
-                {weight ?? "—"}
+                {displayWeight ?? "—"}
                 <T kind="small" style={{ color: C.muted }}>
                   {" "}
-                  kg
+                  {weightUnit}
                 </T>
               </T>
               <T kind="small" style={{ color: C.muted }}>

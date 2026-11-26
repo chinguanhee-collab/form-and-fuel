@@ -668,3 +668,21 @@ test("legacy duplicate press IDs still resolve and favourite toggles handle alia
     ["shoulderPress"],
   );
 });
+
+test("routines support 1 to 6 sets per exercise and survive storage round-trip", () => {
+  for (const setsPerExercise of [1, 2, 3, 4, 5, 6]) {
+    const state = reducer(emptyState(), {
+      type: "routine",
+      routine: {
+        id: `r-${setsPerExercise}`,
+        name: `Routine ${setsPerExercise}`,
+        exerciseIds: ["squat", "barbellBench"],
+        weekdays: [1, 4],
+        setsPerExercise,
+      },
+    });
+    assert.equal(state.routines.length, 1);
+    assert.equal(state.routines[0].setsPerExercise, setsPerExercise);
+    assert.deepEqual(decodeState(JSON.stringify(state)), state);
+  }
+});
