@@ -21,6 +21,7 @@ export type WorkoutEvent =
   | { kind: "startNext"; now: number; setId: string }
   | { kind: "selectExercise"; now: number; exerciseId: string }
   | { kind: "pause" | "resume" | "skipRest"; now: number }
+  | { kind: "extendRest"; now: number; seconds: number }
   | { kind: "restDuration"; now: number; seconds: 60 | 90 | 120 };
 
 export function orderedSets(session: Session) {
@@ -204,6 +205,20 @@ export function transitionWorkout(
     return runner.phase === "rest" && restRemaining(session, now) > 0
       ? { ...session, runner, restUntil: now }
       : session;
+  }
+  if (event.kind === "extendRest") {
+    if (
+      runner.phase !== "rest" ||
+      !Number.isFinite(event.seconds) ||
+      event.seconds <= 0 ||
+      event.seconds > 600
+    )
+      return session;
+    return {
+      ...session,
+      runner,
+      restUntil: Math.max(now, session.restUntil ?? now) + event.seconds * 1000,
+    };
   }
   if (event.kind === "selectExercise") {
     const targetSet = orderedSets(session).find(

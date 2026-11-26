@@ -746,8 +746,9 @@ function validRoutine(v: unknown): v is Routine {
             unique(choices),
         ))) &&
     (v.setsPerExercise === undefined ||
-      v.setsPerExercise === 2 ||
-      v.setsPerExercise === 3)
+      (whole(v.setsPerExercise) &&
+        v.setsPerExercise >= 1 &&
+        v.setsPerExercise <= 10))
   );
 }
 function validSet(v: unknown): v is LoggedSet {

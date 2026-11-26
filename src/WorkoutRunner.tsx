@@ -233,11 +233,23 @@ function RestStage({
             }
           />
         ) : (
-          <Button
-            fullWidth
-            label="Skip rest"
-            onPress={() => event({ kind: "skipRest", now: Date.now() })}
-          />
+          <Row style={{ gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                fullWidth
+                label="Skip rest"
+                onPress={() => event({ kind: "skipRest", now: Date.now() })}
+              />
+            </View>
+            <Button
+              compact
+              label="+30s"
+              accessibilityLabel="Add 30 seconds of rest"
+              onPress={() =>
+                event({ kind: "extendRest", now: Date.now(), seconds: 30 })
+              }
+            />
+          </Row>
         )}
         <Row style={{ justifyContent: "center", flexWrap: "wrap" }}>
           {([60, 90, 120] as const).map((seconds) => (

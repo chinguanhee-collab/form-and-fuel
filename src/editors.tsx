@@ -15,6 +15,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { Check, Star } from "./icons";
 import { useStore } from "./store";
 import {
+  activeSession,
   ageAt,
   AppState,
   decodeBackup,
@@ -30,6 +31,7 @@ import {
   sampleState,
   emptyState,
   LoggedSet,
+  Session,
   type WeightUnit,
 } from "./model";
 import {
@@ -314,6 +316,8 @@ function EditorContent({
             <RoutineForm
               id={editor.id}
               addExerciseId={editor.addExerciseId}
+              date={editor.date}
+              onOpen={onOpen}
               onClose={onClose}
             />
           )}
@@ -323,6 +327,8 @@ function EditorContent({
           {editor.kind === "session" && (
             <SessionForm
               id={editor.id!}
+              date={editor.date}
+              onOpen={onOpen}
               onClose={() => requestLeave(onClose)}
               onFinished={onClose}
             />
@@ -1762,10 +1768,14 @@ function RestoreBackup({
 function RoutineForm({
   id,
   addExerciseId,
+  date,
+  onOpen,
   onClose,
 }: {
   id?: string;
   addExerciseId?: string;
+  date: string;
+  onOpen: (e: Editor) => void;
   onClose: () => void;
 }) {
   const { state, dispatch } = useStore(),
@@ -1843,6 +1853,20 @@ function RoutineForm({
       },
     });
     onClose();
+  }
+  function duplicateRoutine() {
+    if (!old) return;
+    const copyId = uid();
+    dispatch({
+      type: "routine",
+      routine: {
+        ...old,
+        id: copyId,
+        name: `${old.name.slice(0, 70)} (copy)`,
+        weekdays: [],
+      },
+    });
+    onOpen({ kind: "routine", id: copyId, date });
   }
   return (
     <>
@@ -2032,6 +2056,7 @@ function RoutineForm({
       </View>
       <ErrorText message={error} />
       <Button primary label="Save routine" onPress={submit} />
+      {old && <Button label="Duplicate routine" onPress={duplicateRoutine} />}
       {old &&
         (removing ? (
           <Panel>
@@ -2058,12 +2083,32 @@ function RoutineForm({
     </>
   );
 }
+function buildRepeatedSession(session: Session, date: string): Session {
+  const sourceSets = session.sets.filter((s) => s.complete);
+  return {
+    id: uid(),
+    routineId: session.routineId,
+    name: session.name,
+    date,
+    startedAt: Date.now(),
+    completedAt: null,
+    sets: (sourceSets.length ? sourceSets : session.sets).map((s) => ({
+      ...s,
+      id: uid(),
+      complete: false,
+    })),
+  };
+}
 function SessionForm({
   id,
+  date,
+  onOpen,
   onClose,
   onFinished,
 }: {
   id: string;
+  date: string;
+  onOpen: (e: Editor) => void;
   onClose: () => void;
   onFinished: () => void;
 }) {
@@ -2138,6 +2183,30 @@ function SessionForm({
     dispatch({ type: "finishSession", id, completedAt: Date.now() });
     onFinished();
   }
+  function repeatWorkout() {
+    const repeated = buildRepeatedSession(session!, date);
+    dispatch({ type: "session", session: repeated });
+    onOpen({ kind: "session", id: repeated.id, date });
+  }
+  function saveAsRoutine() {
+    if (!groups.length) return;
+    const routineId = uid();
+    const firstExerciseSets = session!.sets.filter(
+      (s) => s.exerciseId === groups[0],
+    ).length;
+    const clampedSets = Math.min(6, Math.max(1, firstExerciseSets || 3));
+    dispatch({
+      type: "routine",
+      routine: {
+        id: routineId,
+        name: session!.name,
+        exerciseIds: groups,
+        weekdays: [],
+        setsPerExercise: clampedSets,
+      },
+    });
+    onOpen({ kind: "routine", id: routineId, date });
+  }
   return (
     <>
       <T kind="heading">{session.name}</T>
@@ -2158,18 +2227,39 @@ function SessionForm({
       />
       {finished && (
         <>
-          <Button
-            label={editing ? "Done editing" : "Correct this workout"}
-            onPress={() => {
-              const invalid = exit?.message();
-              if (editing && invalid) {
-                setError(invalid);
-                return;
-              }
-              setEditing((v) => !v);
-              setError("");
-            }}
-          />
+          <View style={styles.wrap}>
+            {!editing && !activeSession(state) && done > 0 && (
+              <Button
+                primary
+                compact
+                label="Repeat workout"
+                onPress={repeatWorkout}
+              />
+            )}
+            {!editing &&
+              groups.length > 0 &&
+              (!session.routineId ||
+                !state.routines.some((r) => r.id === session.routineId)) && (
+                <Button
+                  compact
+                  label="Save as routine"
+                  onPress={saveAsRoutine}
+                />
+              )}
+            <Button
+              compact={!editing}
+              label={editing ? "Done editing" : "Correct this workout"}
+              onPress={() => {
+                const invalid = exit?.message();
+                if (editing && invalid) {
+                  setError(invalid);
+                  return;
+                }
+                setEditing((v) => !v);
+                setError("");
+              }}
+            />
+          </View>
           {editing && (
             <Panel>
               <T kind="small" style={{ color: C.muted }}>
