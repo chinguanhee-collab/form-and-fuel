@@ -1,4 +1,5 @@
 import type { LoggedSet, Session } from "./model";
+import { createLoggedSet } from "./library";
 
 export type WorkoutRunner = {
   exerciseOrder: string[];
@@ -20,6 +21,13 @@ export type WorkoutEvent =
   | { kind: "undoLast"; now: number; setId: string }
   | { kind: "startNext"; now: number; setId: string }
   | { kind: "selectExercise"; now: number; exerciseId: string }
+  | {
+      kind: "swapExercise";
+      now: number;
+      fromExerciseId: string;
+      toExerciseId: string;
+      prefill?: Entry;
+    }
   | { kind: "pause" | "resume" | "skipRest"; now: number }
   | { kind: "extendRest"; now: number; seconds: number }
   | { kind: "restDuration"; now: number; seconds: 60 | 90 | 120 };
@@ -233,6 +241,65 @@ export function transitionWorkout(
         currentSetId: targetSet.id,
         phase: "exercise",
         remainingRestMs: null,
+      },
+    };
+  }
+  if (event.kind === "swapExercise") {
+    const toId = event.toExerciseId.trim();
+    if (!toId || event.fromExerciseId === toId) return session;
+    const pendingFrom = session.sets.filter(
+      (set) => set.exerciseId === event.fromExerciseId && !set.complete,
+    );
+    if (!pendingFrom.length) return session;
+    const hadCompletedFrom = session.sets.some(
+      (set) => set.exerciseId === event.fromExerciseId && set.complete,
+    );
+    const sets = session.sets.map((set) => {
+      if (set.exerciseId !== event.fromExerciseId || set.complete) return set;
+      const base = createLoggedSet(toId, set.id);
+      if (!event.prefill) return base;
+      return {
+        ...base,
+        ...(event.prefill.weightKg !== undefined
+          ? { weightKg: event.prefill.weightKg }
+          : {}),
+        ...(event.prefill.reps !== undefined
+          ? { reps: event.prefill.reps }
+          : {}),
+        ...(event.prefill.durationSeconds !== undefined &&
+        base.durationSeconds !== undefined
+          ? { durationSeconds: event.prefill.durationSeconds }
+          : {}),
+        ...(event.prefill.distanceMetres !== undefined &&
+        base.distanceMetres !== undefined
+          ? { distanceMetres: event.prefill.distanceMetres }
+          : {}),
+      };
+    });
+    const baseOrder = [...new Set(runner.exerciseOrder)];
+    const replacedOrder = baseOrder.flatMap((id) =>
+      id === event.fromExerciseId
+        ? hadCompletedFrom
+          ? [id, toId]
+          : [toId]
+        : [id],
+    );
+    const exerciseOrder = [
+      ...new Set([...replacedOrder, ...sets.map((s) => s.exerciseId)]),
+    ];
+    const currentSwapped = pendingFrom.some(
+      (set) => set.id === runner.currentSetId,
+    );
+    const nextCurrentId = currentSwapped
+      ? pendingFrom[0].id
+      : runner.currentSetId;
+    return {
+      ...session,
+      sets,
+      runner: {
+        ...runner,
+        exerciseOrder,
+        currentSetId: nextCurrentId,
       },
     };
   }

@@ -67,6 +67,7 @@ import {
 } from "./routine-alternatives";
 import { TrainingOverview, TrainingActivity } from "./TrainingOverview";
 import { TrainingHistory } from "./TrainingHistory";
+import { exercisePictureFor } from "./exercise-pictures";
 import { estimateRoutineMinutes } from "./planning";
 import { previousExercise } from "./progress-core";
 import { lastPerformedLabel } from "./training-insights";
@@ -1709,94 +1710,6 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
     </>
   );
 }
-const exercisePictures: Partial<Record<string, number>> = {
-  pushUp: require("../assets/exercises/pushup-poster.jpg"),
-  inclinePress: require("../assets/exercises/chest/inclinePress.jpg"),
-  flatPress: require("../assets/exercises/chest/flatPress.jpg"),
-  barbellBench: require("../assets/exercises/chest/barbellBench-top.jpg"),
-  dumbbellFloorPress: require("../assets/exercises/chest/dumbbellFloorPress.jpg"),
-  inclinePushup: require("../assets/exercises/chest/inclinePushup.jpg"),
-  machineChestPress: require("../assets/exercises/chest/machineChestPress.jpg"),
-  cableChestFly: require("../assets/exercises/chest/cableChestFly.jpg"),
-  cableCurl: require("../assets/exercises/upper-body/cableCurl.jpg"),
-  chinUp: require("../assets/exercises/upper-body/chinUp.jpg"),
-  closePushup: require("../assets/exercises/upper-body/closePushup.jpg"),
-  dbOverheadTriceps: require("../assets/exercises/upper-body/dbOverheadTriceps.jpg"),
-  dbReverseCurl: require("../assets/exercises/upper-body/dbReverseCurl.jpg"),
-  ezBarCurl: require("../assets/exercises/upper-body/ezBarCurl.jpg"),
-  hammerCurl: require("../assets/exercises/upper-body/hammerCurl.jpg"),
-  inclineCurl: require("../assets/exercises/upper-body/inclineCurl.jpg"),
-  lyingDbTriceps: require("../assets/exercises/upper-body/lyingDbTriceps.jpg"),
-  overheadExtension: require("../assets/exercises/upper-body/overheadExtension.jpg"),
-  preacherCurl: require("../assets/exercises/upper-body/preacherCurl.jpg"),
-  pushdown: require("../assets/exercises/upper-body/pushdown.jpg"),
-  reverseWrist: require("../assets/exercises/upper-body/reverseWrist.jpg"),
-  shrug: require("../assets/exercises/upper-body/shrug.jpg"),
-  suitcaseCarry: require("../assets/exercises/upper-body/suitcaseCarry.jpg"),
-  wristCurl: require("../assets/exercises/upper-body/wristCurl.jpg"),
-  assistedPullup: require("../assets/exercises/upper-body/assistedPullup.jpg"),
-  birdDog: require("../assets/exercises/upper-body/birdDog.jpg"),
-  cableFacePull: require("../assets/exercises/upper-body/cableFacePull.jpg"),
-  cableLateralRaise: require("../assets/exercises/upper-body/cableLateralRaise.jpg"),
-  lateralRaise: require("../assets/exercises/upper-body/lateralRaise.jpg"),
-  oneArmDbRow: require("../assets/exercises/upper-body/oneArmDbRow.jpg"),
-  proneWRaise: require("../assets/exercises/upper-body/proneWRaise.jpg"),
-  pulldown: require("../assets/exercises/upper-body/pulldown.jpg"),
-  pullup: require("../assets/exercises/upper-body/pullup.jpg"),
-  rdl: require("../assets/exercises/upper-body/rdl.jpg"),
-  reverseFly: require("../assets/exercises/upper-body/reverseFly.jpg"),
-  row: require("../assets/exercises/upper-body/row.jpg"),
-  seatedCableRow: require("../assets/exercises/upper-body/seatedCableRow.jpg"),
-  shoulderPress: require("../assets/exercises/upper-body/shoulderPress.jpg"),
-  standingBandRow: require("../assets/exercises/upper-body/standingBandRow.jpg"),
-  standingDbPress: require("../assets/exercises/upper-body/standingDbPress.jpg"),
-  trapBarDeadlift: require("../assets/exercises/upper-body/trapBarDeadlift.jpg"),
-  bearHover: require("../assets/exercises/core/bearHover.jpg"),
-  bentKneeSidePlank: require("../assets/exercises/core/bentKneeSidePlank.jpg"),
-  bodySplitSquat: require("../assets/exercises/lower-body/bodySplitSquat.jpg"),
-  captainChairKneeRaise: require("../assets/exercises/core/captainChairKneeRaise.jpg"),
-  chinNod: require("../assets/exercises/neck/chinNod.jpg"),
-  crunch: require("../assets/exercises/core/crunch.jpg"),
-  deadBug: require("../assets/exercises/core/deadBug.jpg"),
-  deadBugHeelTap: require("../assets/exercises/core/deadBugHeelTap.jpg"),
-  gluteBridge: require("../assets/exercises/lower-body/gluteBridge.jpg"),
-  hangingKneeRaise: require("../assets/exercises/core/hangingKneeRaise.jpg"),
-  hangingLegRaise: require("../assets/exercises/core/hangingLegRaise.jpg"),
-  hipAbduction: require("../assets/exercises/lower-body/hipAbduction.jpg"),
-  hipThrust: require("../assets/exercises/lower-body/hipThrust.jpg"),
-  hollowHold: require("../assets/exercises/core/hollowHold.jpg"),
-  kneelingCableChop: require("../assets/exercises/core/kneelingCableChop.jpg"),
-  kneelingCableCrunch: require("../assets/exercises/core/kneelingCableCrunch.jpg"),
-  kneelingForearmPlank: require("../assets/exercises/core/kneelingForearmPlank.jpg"),
-  lateralBandWalk: require("../assets/exercises/lower-body/lateralBandWalk.jpg"),
-  lateralLunge: require("../assets/exercises/lower-body/lateralLunge.jpg"),
-  legCurl: require("../assets/exercises/lower-body/legCurl.jpg"),
-  legExtension: require("../assets/exercises/lower-body/legExtension.jpg"),
-  lyingLegCurl: require("../assets/exercises/lower-body/lyingLegCurl.jpg"),
-  lyingLegRaise: require("../assets/exercises/core/lyingLegRaise.jpg"),
-  machineAbCrunch: require("../assets/exercises/core/machineAbCrunch.jpg"),
-  neckBackHold: require("../assets/exercises/neck/neckBackHold.jpg"),
-  neckFrontHold: require("../assets/exercises/neck/neckFrontHold.jpg"),
-  neckSideHold: require("../assets/exercises/neck/neckSideHold.jpg"),
-  pallof: require("../assets/exercises/core/pallof.jpg"),
-  plankShoulderTap: require("../assets/exercises/core/plankShoulderTap.jpg"),
-  reverseCrunch: require("../assets/exercises/core/reverseCrunch.jpg"),
-  seatedCalf: require("../assets/exercises/lower-body/seatedCalf.jpg"),
-  seatedDbCalf: require("../assets/exercises/lower-body/seatedDbCalf.jpg"),
-  sidePlank: require("../assets/exercises/core/sidePlank.jpg"),
-  sidePlankHipLift: require("../assets/exercises/core/sidePlankHipLift.jpg"),
-  singleLegBridge: require("../assets/exercises/lower-body/singleLegBridge.jpg"),
-  singleLegCalf: require("../assets/exercises/lower-body/singleLegCalf.jpg"),
-  singleLegRdl: require("../assets/exercises/lower-body/singleLegRdl.jpg"),
-  splitSquat: require("../assets/exercises/lower-body/splitSquat.jpg"),
-  squat: require("../assets/exercises/lower-body/squat.jpg"),
-  stabilityBallRollout: require("../assets/exercises/core/stabilityBallRollout.jpg"),
-  standingBandLift: require("../assets/exercises/core/standingBandLift.jpg"),
-  standingCalf: require("../assets/exercises/lower-body/standingCalf.jpg"),
-  standingPallofHold: require("../assets/exercises/core/standingPallofHold.jpg"),
-  supineHeelSlide: require("../assets/exercises/core/supineHeelSlide.jpg"),
-  tabletopMarch: require("../assets/exercises/core/tabletopMarch.jpg"),
-};
 function MuscleExerciseStrip({
   ids,
   onOpen,
@@ -1856,7 +1769,7 @@ function MuscleExerciseStrip({
         {ids.map((id) => {
           const exercise = exerciseById[id];
           if (!exercise) return null;
-          const picture = exercisePictures[id];
+          const picture = exercisePictureFor(id);
           return (
             <Pressable
               key={id}
@@ -1908,7 +1821,7 @@ function ExerciseRow({
 }) {
   const e = exerciseById[id];
   if (!e) return null;
-  const picture = exercisePictures[id];
+  const picture = exercisePictureFor(id);
   const animated = motionIds.includes(id);
   return (
     <Pressable
