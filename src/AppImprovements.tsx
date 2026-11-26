@@ -38,6 +38,7 @@ export function DailyOverview({
   go: (tab: Tab) => void;
 }) {
   const { state } = useStore(),
+    wide = useWindowDimensions().width >= 800,
     target = targetsFor(state, date),
     total = totalsFor(state, date),
     recovery = recoveryFor(state, date);
@@ -59,21 +60,22 @@ export function DailyOverview({
     state.healthConnect?.days[date]?.restingHeartRate?.value ??
     null;
   const rhrDelta = useMemo(
-    () => (rhr !== null ? restingHeartDelta(state, date) : null),
+    () => (rhr !== null ? restingHeartDelta(state, date, rhr) : null),
     [state, date, rhr],
   );
   const over = !!target && total.calories > target.calories;
   const overBy = over ? Math.round(total.calories - target!.calories) : 0;
   const cardStyle = {
-    flexBasis: "47%" as const,
+    flexBasis: (wide ? "22%" : "47%") as "22%" | "47%",
     flexGrow: 1,
     minWidth: 140,
     backgroundColor: C.surface,
     borderWidth: 1,
-    borderColor: "#2d2d2d",
-    borderRadius: 24,
-    padding: 16,
+    borderColor: C.lineSubtle,
+    borderRadius: 20,
+    padding: 14,
     gap: 8,
+    justifyContent: "space-between" as const,
   };
   return (
     <View
@@ -81,7 +83,7 @@ export function DailyOverview({
       style={{
         flexDirection: "row",
         flexWrap: "wrap",
-        gap: 12,
+        gap: 10,
       }}
     >
       {hrOpen && (
@@ -101,34 +103,56 @@ export function DailyOverview({
         onPress={() => go("Nutrition")}
         style={({ pressed }) => [
           cardStyle,
-          over && { borderColor: "rgba(249,115,22,0.45)" },
+          over && { borderColor: "rgba(239,164,116,0.45)" },
           pressed && { opacity: 0.85 },
         ]}
       >
         <Row>
-          <T
-            kind="small"
-            style={{ color: over ? "#fb923c" : C.muted }}
-          >
-            {over ? `+${overBy.toLocaleString()} over` : "Calories"}
+          <T kind="small" style={{ color: C.muted }}>
+            Calories
           </T>
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: over ? "#f97316" : metricPalette.nutrition,
-            }}
-          />
+          {over ? (
+            <View
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: 999,
+                backgroundColor: "rgba(239,164,116,0.16)",
+                borderWidth: 1,
+                borderColor: "rgba(239,164,116,0.38)",
+              }}
+            >
+              <T
+                kind="small"
+                style={{ color: "#efa474", fontSize: 11, lineHeight: 14 }}
+              >
+                +{overBy.toLocaleString()}
+              </T>
+            </View>
+          ) : (
+            <View
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: metricPalette.nutrition,
+              }}
+            />
+          )}
         </Row>
-        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+        <T
+          kind="heading"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{ fontSize: 25, lineHeight: 30 }}
+        >
           {total.calories.toLocaleString()}
         </T>
         <View
           style={{
             height: 6,
-            borderRadius: 3,
-            backgroundColor: "#2a2a2a",
+            borderRadius: 999,
+            backgroundColor: "rgba(255,255,255,0.09)",
             overflow: "hidden",
           }}
         >
@@ -136,8 +160,8 @@ export function DailyOverview({
             style={{
               height: 6,
               width: `${Math.round(calRatio * 100)}%`,
-              backgroundColor: over ? "#f97316" : metricPalette.nutrition,
-              borderRadius: 3,
+              backgroundColor: over ? "#efa474" : metricPalette.nutrition,
+              borderRadius: 999,
             }}
           />
         </View>
@@ -158,18 +182,37 @@ export function DailyOverview({
           <T kind="small" style={{ color: C.muted }}>
             Protein
           </T>
-          <T kind="small" style={{ color: "#6ee7b7" }}>
-            + Log
-          </T>
+          <View
+            style={{
+              paddingHorizontal: 7,
+              paddingVertical: 2,
+              borderRadius: 999,
+              backgroundColor: "rgba(141,207,165,0.14)",
+              borderWidth: 1,
+              borderColor: "rgba(141,207,165,0.34)",
+            }}
+          >
+            <T
+              kind="small"
+              style={{ color: metricPalette.protein, fontSize: 11, lineHeight: 14 }}
+            >
+              + Log
+            </T>
+          </View>
         </Row>
-        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+        <T
+          kind="heading"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{ fontSize: 25, lineHeight: 30 }}
+        >
           {Math.round(total.protein)}g
         </T>
         <View
           style={{
             height: 6,
-            borderRadius: 3,
-            backgroundColor: "#2a2a2a",
+            borderRadius: 999,
+            backgroundColor: "rgba(255,255,255,0.09)",
             overflow: "hidden",
           }}
         >
@@ -178,7 +221,7 @@ export function DailyOverview({
               height: 6,
               width: `${Math.round(proRatio * 100)}%`,
               backgroundColor: metricPalette.protein,
-              borderRadius: 3,
+              borderRadius: 999,
             }}
           />
         </View>
@@ -206,7 +249,12 @@ export function DailyOverview({
             }}
           />
         </Row>
-        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+        <T
+          kind="heading"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{ fontSize: 25, lineHeight: 30 }}
+        >
           {recovery.sleepMinutes === null
             ? "—"
             : sleepLabel(recovery.sleepMinutes)}
@@ -214,8 +262,8 @@ export function DailyOverview({
         <View
           style={{
             height: 6,
-            borderRadius: 3,
-            backgroundColor: "#2a2a2a",
+            borderRadius: 999,
+            backgroundColor: "rgba(255,255,255,0.09)",
             overflow: "hidden",
           }}
         >
@@ -224,7 +272,7 @@ export function DailyOverview({
               height: 6,
               width: `${Math.round(sleepRatio * 100)}%`,
               backgroundColor: metricPalette.sleep,
-              borderRadius: 3,
+              borderRadius: 999,
             }}
           />
         </View>
@@ -258,9 +306,29 @@ export function DailyOverview({
             Resting HR
           </T>
           {rhrDelta ? (
-            <T kind="small" style={{ color: metricPalette.heartRate }}>
-              {rhrDelta.label}
-            </T>
+            <View
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: 999,
+                backgroundColor: "rgba(242,119,126,0.14)",
+                borderWidth: 1,
+                borderColor: "rgba(242,119,126,0.34)",
+              }}
+            >
+              <T
+                kind="small"
+                style={{
+                  color: metricPalette.heartRate,
+                  fontSize: 11,
+                  lineHeight: 14,
+                }}
+              >
+                {rhrDelta.delta === 0
+                  ? "On avg"
+                  : `${rhrDelta.delta > 0 ? "+" : ""}${rhrDelta.delta} bpm`}
+              </T>
+            </View>
           ) : (
             <View
               style={{
@@ -272,29 +340,21 @@ export function DailyOverview({
             />
           )}
         </Row>
-        <T kind="heading" style={{ fontSize: 26, lineHeight: 32 }}>
+        <T
+          kind="heading"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{ fontSize: 25, lineHeight: 30 }}
+        >
           {rhr !== null ? `${Math.round(rhr)} bpm` : "—"}
         </T>
-        <View
-          style={{
-            height: 6,
-            borderRadius: 3,
-            backgroundColor: "#2a2a2a",
-            overflow: "hidden",
-          }}
-        >
-          <View
-            style={{
-              height: 6,
-              width:
-                rhr !== null
-                  ? `${Math.min(100, Math.max(15, Math.round(((100 - rhr) / 60) * 100)))}%`
-                  : "0%",
-              backgroundColor: metricPalette.heartRate,
-              borderRadius: 3,
-            }}
-          />
-        </View>
+        <T kind="small" style={{ color: rhrDelta ? C.muted : C.faint }}>
+          {rhrDelta
+            ? `7d avg: ${rhrDelta.average} bpm`
+            : rhr !== null
+              ? "Synced from watch"
+              : "No reading yet"}
+        </T>
         <T kind="small" style={{ color: C.faint }}>
           {rhr !== null ? "Tap for HR chart" : "Connect watch"}
         </T>
@@ -442,26 +502,47 @@ export function ProgressTrends({
     <View style={{ gap: 16 }}>
       <Row>
         <T kind="heading">Your trends</T>
-        <Row>
+        <View
+          style={{
+            flexDirection: "row",
+            backgroundColor: C.surfaceSubtle,
+            borderWidth: 1,
+            borderColor: C.lineSubtle,
+            borderRadius: 999,
+            padding: 3,
+            gap: 4,
+          }}
+        >
           {[7, 30].map((count) => (
             <Button
               key={count}
               compact
+              variant={period === count ? "subtle" : "ghost"}
               selected={period === count}
               label={`${count} days`}
               onPress={() => setPeriod(count)}
             />
           ))}
-        </Row>
+        </View>
       </Row>
-      <Row style={{ gap: 8 }}>
+      <Row
+        style={{
+          gap: 8,
+          backgroundColor: C.surfaceSubtle,
+          borderWidth: 1,
+          borderColor: C.lineSubtle,
+          borderRadius: 999,
+          paddingHorizontal: 4,
+          paddingVertical: 3,
+        }}
+      >
         <IconButton
           label="Previous period"
           onPress={() => setDate(shiftDate(date, -period))}
         >
           <ChevronLeft size={18} color={C.ink} />
         </IconButton>
-        <T kind="small" style={{ flex: 1, textAlign: "center" }}>
+        <T kind="small" style={{ flex: 1, textAlign: "center", color: C.ink }}>
           {formatShortDate(shiftDate(date, 1 - period))} – {formatShortDate(date)}
         </T>
         <IconButton
@@ -483,16 +564,47 @@ export function ProgressTrends({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: 8 }}
       >
-        {series.map((metric) => (
-          <Button
-            key={metric.key}
-            compact
-            label={metric.tab}
-            selected={metric.key === activeKey}
-            accessibilityLabel={`Show ${metric.label.toLowerCase()} trend`}
-            onPress={() => setSelected(metric.key)}
-          />
-        ))}
+        {series.map((metric) => {
+          const active = metric.key === activeKey;
+          return (
+            <Pressable
+              key={metric.key}
+              accessibilityRole="button"
+              accessibilityLabel={`Show ${metric.label.toLowerCase()} trend`}
+              accessibilityState={{ selected: active }}
+              onPress={() => setSelected(metric.key)}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 7,
+                minHeight: 42,
+                paddingHorizontal: 14,
+                borderRadius: 999,
+                backgroundColor: active ? C.ink : C.surfaceSubtle,
+                borderWidth: 1,
+                borderColor: active ? C.ink : C.lineSubtle,
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <View
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 4,
+                  backgroundColor: metric.color,
+                }}
+              />
+              <T
+                kind="small"
+                style={{
+                  color: active ? C.bg : C.ink,
+                }}
+              >
+                {metric.tab}
+              </T>
+            </Pressable>
+          );
+        })}
       </ScrollView>
       {chart(featured)}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
@@ -504,24 +616,38 @@ export function ProgressTrends({
               accessibilityRole="button"
               accessibilityLabel={`View ${metric.label.toLowerCase()} summary`}
               onPress={() => setSelected(metric.key)}
-              style={{
-                width: wide ? "23.9%" : "48%",
-                paddingVertical: 12,
-                paddingHorizontal: 12,
+              style={({ pressed }) => ({
+                flexBasis: wide ? "22%" : "47%",
+                flexGrow: 1,
+                backgroundColor: C.surface,
+                borderWidth: 1,
+                borderColor: C.lineSubtle,
+                borderRadius: 20,
+                padding: 14,
                 gap: 6,
-                borderBottomWidth: 1,
-                borderBottomColor: C.line,
-              }}
+                opacity: pressed ? 0.8 : 1,
+              })}
             >
-              <T kind="small" style={{ color: C.muted }}>
-                {metric.label}
-              </T>
-              <T style={{ fontSize: 16 }}>{summary(metric)}</T>
+              <Row>
+                <T kind="small" style={{ color: C.muted, flex: 1 }}>
+                  {metric.label}
+                </T>
+                <View
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 4,
+                    backgroundColor: metric.color,
+                  }}
+                />
+              </Row>
+              <T style={{ fontSize: 17 }}>{summary(metric)}</T>
             </Pressable>
           ))}
       </View>
       <Button
         compact
+        variant="subtle"
         label={expanded ? "Hide all trends" : "All trends"}
         selected={expanded}
         onPress={() => setExpanded((value) => !value)}
@@ -604,12 +730,13 @@ export function QuickMeals({ date }: { date: string }) {
     lastTap.current = { key: "", at: 0 };
   }
   return (
-    <Panel>
+    <Panel style={{ padding: 16, borderRadius: 22, gap: 12 }}>
       <Row>
         <T kind="heading">Quick add</T>
         {(recent.length > 0 || state.dishes.length > 0) && (
           <Button
             compact
+            variant="subtle"
             label={`Portion · ${portion}×`}
             selected={editPortion}
             onPress={() => setEditPortion(!editPortion)}
@@ -633,19 +760,48 @@ export function QuickMeals({ date }: { date: string }) {
         </View>
       )}
       {state.dishes.length > 0 && recent.length > 0 && (
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <Button
-            compact
-            label="Saved dishes"
-            selected={source === "saved"}
-            onPress={() => setSource("saved")}
-          />
-          <Button
-            compact
-            label="Recent meals"
-            selected={source === "recent"}
-            onPress={() => setSource("recent")}
-          />
+        <View
+          style={{
+            flexDirection: "row",
+            backgroundColor: C.surfaceSubtle,
+            borderWidth: 1,
+            borderColor: C.lineSubtle,
+            borderRadius: 999,
+            padding: 4,
+            gap: 4,
+          }}
+        >
+          {(
+            [
+              ["saved", "Saved dishes"],
+              ["recent", "Recent meals"],
+            ] as const
+          ).map(([key, label]) => {
+            const active = source === key;
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => setSource(key)}
+                style={{
+                  flex: 1,
+                  minHeight: 40,
+                  borderRadius: 999,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: active ? "#2c2c2c" : "transparent",
+                }}
+              >
+                <T
+                  kind="small"
+                  style={{ color: active ? C.ink : C.muted }}
+                >
+                  {label}
+                </T>
+              </Pressable>
+            );
+          })}
         </View>
       )}
       {activePool.length > 3 && (
@@ -657,26 +813,47 @@ export function QuickMeals({ date }: { date: string }) {
           placeholder="Search dishes or recent meals"
         />
       )}
-      {visibleItems.map((item) => (
-        <Row key={item.id}>
-          <View style={{ flex: 1 }}>
-            <T>{item.name}</T>
-            <T kind="small" style={{ color: C.muted }}>
-              {Math.round(item.calories * portion)} kcal · P{" "}
-              {Math.round(item.protein * portion)}g
-            </T>
-          </View>
-          <Button
-            compact
-            label="Add"
-            accessibilityLabel={`Add ${item.name}`}
-            onPress={() => add([{ ...item, date }], Date.now())}
-          />
-        </Row>
-      ))}
+      {visibleItems.length > 0 && (
+        <View
+          style={{
+            backgroundColor: C.surfaceSubtle,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: C.lineSubtle,
+            paddingHorizontal: 12,
+          }}
+        >
+          {visibleItems.map((item, idx) => (
+            <Row
+              key={item.id}
+              style={{
+                paddingVertical: 10,
+                borderBottomWidth: idx === visibleItems.length - 1 ? 0 : 1,
+                borderBottomColor: "#222222",
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <T>{item.name}</T>
+                <T kind="small" style={{ color: C.muted }}>
+                  {Math.round(item.calories * portion)} kcal · P{" "}
+                  {Math.round(item.protein * portion)}g
+                </T>
+              </View>
+              <Button
+                compact
+                variant="subtle"
+                label="Add"
+                accessibilityLabel={`Add ${item.name}`}
+                onPress={() => add([{ ...item, date }], Date.now())}
+              />
+            </Row>
+          ))}
+        </View>
+      )}
       {!query.trim() && filteredPool.length > 3 && (
         <Button
           compact
+          variant="ghost"
           label={showAll ? "Show less" : `Show all (${filteredPool.length})`}
           onPress={() => setShowAll((v) => !v)}
         />
@@ -689,6 +866,7 @@ export function QuickMeals({ date }: { date: string }) {
       {yesterday.length > 0 && (
         <Button
           compact
+          variant="subtle"
           label="Copy yesterday’s meals"
           onPress={() => setPending(yesterday)}
         />
@@ -697,9 +875,15 @@ export function QuickMeals({ date }: { date: string }) {
         <View style={{ gap: 10 }}>
           <T>Add {pending.length} meals to this day?</T>
           <Row>
-            <Button compact label="Cancel" onPress={() => setPending(null)} />
             <Button
               compact
+              variant="ghost"
+              label="Cancel"
+              onPress={() => setPending(null)}
+            />
+            <Button
+              compact
+              primary
               label="Add meals"
               onPress={() => add(pending, Date.now())}
             />
@@ -707,10 +891,17 @@ export function QuickMeals({ date }: { date: string }) {
         </View>
       )}
       {!recent.length && !state.dishes.length && (
-        <T kind="small">Recent meals and saved dishes appear here.</T>
+        <T kind="small" style={{ color: C.muted }}>
+          Recent meals and saved dishes appear here.
+        </T>
       )}
       {added.length > 0 && addedDate === date && (
-        <Button compact label="Undo added meals" onPress={undo} />
+        <Button
+          compact
+          variant="subtle"
+          label="Undo added meals"
+          onPress={undo}
+        />
       )}
       {!!notice && addedDate === date && (
         <T kind="small" accessibilityLiveRegion="polite">

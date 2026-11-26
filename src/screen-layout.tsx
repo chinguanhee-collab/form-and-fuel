@@ -1,8 +1,10 @@
 import React from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
+import { ChevronLeft, ChevronRight } from "./icons";
 import { localDate, shiftDate, type Tab } from "./model";
 import type { Editor } from "./editors";
 import { Button, C, Row, T } from "./ui";
+import { font } from "./typography";
 
 export type ScreenProps = {
   date: string;
@@ -62,49 +64,54 @@ export function CompactDatePill({
         style={{
           flexDirection: "row",
           alignItems: "center",
-          backgroundColor: "#161616",
+          backgroundColor: C.surfaceSubtle,
           borderWidth: 1,
-          borderColor: "#2a2a2a",
+          borderColor: C.lineSubtle,
           borderRadius: 999,
-          paddingHorizontal: 4,
+          paddingHorizontal: 3,
           paddingVertical: 2,
-          gap: 6,
+          gap: 4,
         }}
       >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Previous day"
           onPress={() => setDate(shiftDate(date, -1))}
-          style={{
+          style={({ pressed }) => ({
             minWidth: 44,
             minHeight: 44,
             alignItems: "center",
             justifyContent: "center",
             borderRadius: 22,
+            backgroundColor: pressed ? C.raised : "transparent",
+          })}
+        >
+          <ChevronLeft size={16} color={C.muted} />
+        </Pressable>
+        <T
+          kind="small"
+          style={{
+            color: C.ink,
+            fontFamily: font.medium,
+            paddingHorizontal: 2,
           }}
         >
-          <T kind="small" style={{ color: C.muted }}>
-            ‹
-          </T>
-        </Pressable>
-        <T kind="small" style={{ color: C.ink }}>
           {dateLabel}
         </T>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Next day"
           onPress={() => setDate(shiftDate(date, 1))}
-          style={{
+          style={({ pressed }) => ({
             minWidth: 44,
             minHeight: 44,
             alignItems: "center",
             justifyContent: "center",
             borderRadius: 22,
-          }}
+            backgroundColor: pressed ? C.raised : "transparent",
+          })}
         >
-          <T kind="small" style={{ color: C.muted }}>
-            ›
-          </T>
+          <ChevronRight size={16} color={C.muted} />
         </Pressable>
       </View>
       {date !== localDate() && (

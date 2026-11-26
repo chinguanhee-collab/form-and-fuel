@@ -52,14 +52,28 @@ function usePressFeedback(disabled = false) {
 }
 export const C = {
   bg: "#080808",
-  surface: "#1b1b1b",
-  raised: "#292929",
+  surfaceSubtle: "#121212",
+  surface: "#171717",
+  raised: "#232323",
   ink: "#f5f5f3",
-  muted: "#b4b4b4",
-  faint: "#a6a6a6",
-  line: "#343434",
+  muted: "#a8a8a4",
+  faint: "#7d7d79",
+  lineSubtle: "rgba(255,255,255,0.08)",
+  line: "rgba(255,255,255,0.14)",
+  lineStrong: "rgba(255,255,255,0.24)",
   accent: "#f2777e",
   error: "#ff9ba1",
+  success: metricPalette.protein,
+  warning: metricPalette.nutrition,
+};
+export const R = {
+  xs: 4,
+  sm: 10,
+  md: 14,
+  lg: 20,
+  xl: 24,
+  sheetMobile: 28,
+  pill: 999,
 };
 export function T({
   children,
@@ -79,6 +93,7 @@ export function Button({
   label,
   onPress,
   primary = false,
+  variant,
   disabled = false,
   selected,
   icon,
@@ -90,6 +105,7 @@ export function Button({
   label: string;
   onPress: () => void;
   primary?: boolean;
+  variant?: "primary" | "secondary" | "subtle" | "ghost" | "danger";
   disabled?: boolean;
   selected?: boolean;
   icon?: React.ReactNode;
@@ -99,6 +115,11 @@ export function Button({
   fullWidth?: boolean;
 }) {
   const { scale, ...feedback } = usePressFeedback(disabled);
+  const resolved = variant ?? (primary ? "primary" : "secondary");
+  const isPrimary = resolved === "primary";
+  const isSubtle = resolved === "subtle";
+  const isGhost = resolved === "ghost";
+  const isDanger = resolved === "danger";
   return (
     <Animated.View
       style={{
@@ -124,10 +145,30 @@ export function Button({
         {...feedback}
         style={({ pressed }) => [
           styles.button,
-          compact && { paddingHorizontal: 14 },
-          selected && { backgroundColor: C.raised, borderColor: "#777777" },
-          primary && { backgroundColor: C.ink, borderColor: C.ink },
-          disabled && { backgroundColor: C.raised, borderColor: C.line },
+          compact && { paddingHorizontal: 14, minHeight: 44 },
+          isSubtle && {
+            backgroundColor: C.raised,
+            borderColor: "transparent",
+          },
+          isGhost && {
+            backgroundColor: "transparent",
+            borderColor: "transparent",
+            paddingHorizontal: 10,
+          },
+          isDanger && {
+            backgroundColor: "rgba(242,119,126,0.12)",
+            borderColor: "rgba(242,119,126,0.36)",
+          },
+          selected && {
+            backgroundColor: "#2c2c2c",
+            borderColor: C.lineStrong,
+          },
+          isPrimary && { backgroundColor: C.ink, borderColor: C.ink },
+          disabled && {
+            backgroundColor: C.surfaceSubtle,
+            borderColor: C.lineSubtle,
+            opacity: 0.5,
+          },
           pressed && { opacity: 0.8 },
         ]}
       >
@@ -135,8 +176,19 @@ export function Button({
         <T
           style={[
             styles.buttonText,
+            compact && { fontSize: 13.5 },
             { flexShrink: 1, textAlign: "center" },
-            { color: disabled ? C.muted : primary ? C.bg : C.ink },
+            {
+              color: disabled
+                ? C.faint
+                : isPrimary
+                  ? C.bg
+                  : isDanger
+                    ? C.error
+                    : isGhost
+                      ? C.muted
+                      : C.ink,
+            },
           ]}
         >
           {label}
@@ -285,7 +337,18 @@ export function Empty({
   action?: React.ReactNode;
 }) {
   return (
-    <View style={{ gap: 16, paddingVertical: 8 }}>
+    <View
+      style={{
+        gap: 12,
+        paddingVertical: 20,
+        paddingHorizontal: 16,
+        borderRadius: 18,
+        backgroundColor: "rgba(255,255,255,0.025)",
+        borderWidth: 1,
+        borderStyle: "dashed",
+        borderColor: C.lineSubtle,
+      }}
+    >
       <T style={{ color: C.muted }}>{message}</T>
       {action}
     </View>
@@ -447,18 +510,19 @@ export function Sheet({
                 <View style={{ alignItems: "center", paddingTop: 10 }}>
                   <View
                     style={{
-                      width: 40,
+                      width: 36,
                       height: 4,
-                      borderRadius: 2,
-                      backgroundColor: "#3f3f3f",
+                      borderRadius: 999,
+                      backgroundColor: "rgba(255,255,255,0.22)",
                     }}
                   />
                 </View>
               )}
               <Row
                 style={{
-                  padding: 20,
-                  borderBottomColor: C.line,
+                  paddingHorizontal: 20,
+                  paddingVertical: 16,
+                  borderBottomColor: C.lineSubtle,
                   borderBottomWidth: 1,
                 }}
               >
@@ -470,7 +534,7 @@ export function Sheet({
                   {title}
                 </T>
                 <IconButton label="Close window" onPress={requestClose}>
-                  <X size={22} color={C.ink} />
+                  <X size={20} color={C.ink} />
                 </IconButton>
               </Row>
               <ScrollView
@@ -653,9 +717,9 @@ export function ProgressBar({
             : undefined
         }
         style={{
-          height: 7,
-          backgroundColor: "#333333",
-          borderRadius: 4,
+          height: 6,
+          backgroundColor: "rgba(255,255,255,0.09)",
+          borderRadius: 999,
           overflow: "hidden",
         }}
       >
@@ -663,7 +727,7 @@ export function ProgressBar({
           <View
             {...{ dataSet: { motionFill: "true" } }}
             style={{
-              height: 7,
+              height: 6,
               width: "100%",
               transform: [{ scaleX: ratio }],
               backgroundColor: metricColors[label] ?? C.accent,
@@ -672,7 +736,7 @@ export function ProgressBar({
         ) : (
           <Animated.View
             style={{
-              height: 7,
+              height: 6,
               width: progress.interpolate({
                 inputRange: [0, 1],
                 outputRange: ["0%", "100%"],
@@ -734,15 +798,16 @@ export const styles = StyleSheet.create({
   },
   panel: {
     backgroundColor: C.surface,
-    borderRadius: 28,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: "#2d2d2d",
-    padding: 22,
-    gap: 20,
+    borderColor: C.lineSubtle,
+    padding: 20,
+    gap: 18,
   },
   button: {
     borderWidth: 1,
-    borderColor: "#505050",
+    borderColor: C.line,
+    backgroundColor: "rgba(255,255,255,0.04)",
     paddingHorizontal: 20,
     minHeight: 48,
     borderRadius: 999,
@@ -758,13 +823,13 @@ export const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
-    backgroundColor: C.raised,
+    backgroundColor: "rgba(255,255,255,0.06)",
     flexShrink: 0,
   },
   input: {
-    backgroundColor: "#242424",
+    backgroundColor: "#1f1f1f",
     borderWidth: 1,
-    borderColor: "#383838",
+    borderColor: C.line,
     borderRadius: 14,
     minHeight: 48,
     paddingHorizontal: 14,
@@ -775,18 +840,20 @@ export const styles = StyleSheet.create({
   },
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,.72)",
+    backgroundColor: "rgba(0,0,0,.68)",
     alignItems: "center",
     justifyContent: "center",
   },
   sheet: {
     width: "100%",
     maxHeight: "94%",
-    backgroundColor: "#131313",
-    borderRadius: 28,
+    backgroundColor: C.surfaceSubtle,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.10)",
     overflow: "hidden",
   },
-  divider: { height: 1, backgroundColor: C.line },
+  divider: { height: 1, backgroundColor: C.lineSubtle },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   chip: {
     borderRadius: 999,
