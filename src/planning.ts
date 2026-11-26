@@ -118,6 +118,13 @@ const movements = {
   },
 } satisfies Record<Equipment, Record<string, string[]>>;
 
+export function estimateRoutineMinutes(
+  routine: Pick<Routine, "exerciseIds" | "setsPerExercise">,
+): number {
+  const sets = routine.setsPerExercise ?? 3;
+  return Math.ceil(5 + routine.exerciseIds.length * (1 + sets * 2));
+}
+
 export function suggestRoutines({
   goal,
   equipment,

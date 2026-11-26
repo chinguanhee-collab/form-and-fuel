@@ -686,3 +686,31 @@ test("routines support 1 to 6 sets per exercise and survive storage round-trip",
     assert.deepEqual(decodeState(JSON.stringify(state)), state);
   }
 });
+
+test("reorderRoutines updates order safely and ignores invalid ID lists", () => {
+  let state = emptyState();
+  state = reducer(state, {
+    type: "addRoutines",
+    routines: [
+      { id: "r1", name: "A", exerciseIds: ["squat"], weekdays: [1] },
+      { id: "r2", name: "B", exerciseIds: ["barbellBench"], weekdays: [3] },
+    ],
+  });
+  const reordered = reducer(state, {
+    type: "reorderRoutines",
+    ids: ["r2", "r1"],
+  });
+  assert.deepEqual(
+    reordered.routines.map((r) => r.id),
+    ["r2", "r1"],
+  );
+  // Mismatched or duplicate IDs must leave routines untouched.
+  assert.equal(
+    reducer(reordered, { type: "reorderRoutines", ids: ["r2", "r2"] }),
+    reordered,
+  );
+  assert.equal(
+    reducer(reordered, { type: "reorderRoutines", ids: ["r2"] }),
+    reordered,
+  );
+});
