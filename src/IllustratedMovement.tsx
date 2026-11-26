@@ -11,14 +11,55 @@ import type { IllustratedMovementId } from "./exercise-media";
 // Bundled once for offline playback in every matching exercise context.
 const pushUpClip = require("../assets/exercises/pushup-illustrated.mp4");
 const pushUpPoster = require("../assets/exercises/pushup-poster.jpg");
-const benchFrames = [
-  require("../assets/exercises/chest/barbellBench-top.jpg"),
-  require("../assets/exercises/chest/barbellBench-f2.jpg"),
-  require("../assets/exercises/chest/barbellBench-f3.jpg"),
-  require("../assets/exercises/chest/barbellBench-f4.jpg"),
-  require("../assets/exercises/chest/barbellBench-f5.jpg"),
-];
-const benchPositions = [0.0, 0.18, 0.38, 0.58, 1.0];
+
+type FrameSequenceSpec = {
+  testID: string;
+  accessibilityLabel: string;
+  caption: string;
+  aspectRatio: number;
+  maxWidth?: number;
+  backgroundColor: string;
+  durationMs: number;
+  frames: readonly number[];
+  positions: readonly number[];
+};
+
+const frameSequences: Record<"barbellBench" | "pullup", FrameSequenceSpec> = {
+  barbellBench: {
+    testID: "illustrated-barbell-bench",
+    accessibilityLabel: "Barbell bench press illustrated demonstration",
+    caption: "Chest · Triceps · Front shoulders",
+    aspectRatio: 854 / 480,
+    backgroundColor: "#d7d7d2",
+    durationMs: 3200,
+    frames: [
+      require("../assets/exercises/chest/barbellBench-top.jpg"),
+      require("../assets/exercises/chest/barbellBench-f2.jpg"),
+      require("../assets/exercises/chest/barbellBench-f3.jpg"),
+      require("../assets/exercises/chest/barbellBench-f4.jpg"),
+      require("../assets/exercises/chest/barbellBench-f5.jpg"),
+    ],
+    positions: [0.0, 0.18, 0.38, 0.58, 1.0],
+  },
+  pullup: {
+    testID: "illustrated-pullup",
+    accessibilityLabel: "Pull-up illustrated demonstration",
+    caption: "Lats · Upper back · Biceps · Forearms",
+    aspectRatio: 1,
+    maxWidth: 420,
+    backgroundColor: "#dcdcd8",
+    durationMs: 3400,
+    frames: [
+      require("../assets/exercises/upper-body/pullup-f1.jpg"),
+      require("../assets/exercises/upper-body/pullup-f4.jpg"),
+      require("../assets/exercises/upper-body/pullup-f5.jpg"),
+      require("../assets/exercises/upper-body/pullup-f6.jpg"),
+      require("../assets/exercises/upper-body/pullup-f7.jpg"),
+      require("../assets/exercises/upper-body/pullup.jpg"),
+    ],
+    positions: [0.0, 0.54, 0.68, 0.78, 0.89, 1.0],
+  },
+};
 
 export function IllustratedMovement({
   id = "pushUp",
@@ -27,11 +68,12 @@ export function IllustratedMovement({
   id?: IllustratedMovementId;
   fallback: React.ReactNode;
 }) {
-  if (id === "barbellBench") return <IllustratedBenchMovement />;
+  if (id === "barbellBench" || id === "pullup")
+    return <IllustratedFrameSequence spec={frameSequences[id]} />;
   return <IllustratedPushUpMovement fallback={fallback} />;
 }
 
-function IllustratedBenchMovement() {
+function IllustratedFrameSequence({ spec }: { spec: FrameSequenceSpec }) {
   const reduce = useReducedMotion();
   const { state } = useStore();
   const autoplay = state.preferences?.autoplayDemos ?? true;
@@ -67,12 +109,13 @@ function IllustratedBenchMovement() {
     const tick = (now: number) => {
       const dt = Math.min(50, Math.max(0, now - last));
       last = now;
-      elapsed.current = (elapsed.current + dt * rate) % 3200;
-      const phase = (1 - Math.cos((elapsed.current / 3200) * Math.PI * 2)) / 2;
+      elapsed.current = (elapsed.current + dt * rate) % spec.durationMs;
+      const phase =
+        (1 - Math.cos((elapsed.current / spec.durationMs) * Math.PI * 2)) / 2;
       let nextFrame = 0;
       let bestDist = 99;
-      for (let i = 0; i < benchPositions.length; i++) {
-        const d = Math.abs(phase - benchPositions[i]);
+      for (let i = 0; i < spec.positions.length; i++) {
+        const d = Math.abs(phase - spec.positions[i]);
         if (d < bestDist) {
           bestDist = d;
           nextFrame = i;
@@ -86,7 +129,7 @@ function IllustratedBenchMovement() {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, rate]);
+  }, [playing, rate, spec]);
 
   const layerStyle = {
     position: "absolute" as const,
@@ -97,26 +140,35 @@ function IllustratedBenchMovement() {
   };
 
   return (
-    <View style={{ gap: 14 }} testID="illustrated-barbell-bench">
+    <View style={{ gap: 14 }} testID={spec.testID}>
       <View
-        accessibilityLabel="Barbell bench press illustrated demonstration"
         style={{
           width: "100%",
-          aspectRatio: 854 / 480,
-          backgroundColor: "#d7d7d2",
+          backgroundColor: spec.backgroundColor,
           borderRadius: 14,
           overflow: "hidden",
+          alignItems: "center",
         }}
       >
-        {benchFrames.map((src, i) => (
-          <Image
-            key={i}
-            source={src}
-            accessible={false}
-            resizeMode="contain"
-            style={[layerStyle, { opacity: i === activeFrame ? 1 : 0 }]}
-          />
-        ))}
+        <View
+          accessibilityLabel={spec.accessibilityLabel}
+          style={{
+            width: "100%",
+            maxWidth: spec.maxWidth,
+            aspectRatio: spec.aspectRatio,
+            backgroundColor: spec.backgroundColor,
+          }}
+        >
+          {spec.frames.map((src, i) => (
+            <Image
+              key={i}
+              source={src}
+              accessible={false}
+              resizeMode="contain"
+              style={[layerStyle, { opacity: i === activeFrame ? 1 : 0 }]}
+            />
+          ))}
+        </View>
       </View>
       <Row style={{ flexWrap: "wrap", gap: 10, justifyContent: "flex-start" }}>
         <Button
@@ -155,7 +207,7 @@ function IllustratedBenchMovement() {
         </T>
       )}
       <T kind="small" style={{ color: C.muted }}>
-        Chest · Triceps · Front shoulders
+        {spec.caption}
       </T>
       <T kind="small" style={{ color: C.muted }}>
         AI-generated movement study. Follow the technique steps below.
