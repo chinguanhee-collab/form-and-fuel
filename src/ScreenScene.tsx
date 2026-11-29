@@ -59,7 +59,7 @@ export function ScreenScene({ tab }: { tab: Tab }) {
         testID={`scene-scroll-${tab}`}
         style={{ flex: 1, backgroundColor: C.bg }}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
         contentContainerStyle={{
           padding: width >= 1100 ? 36 : 20,
           paddingBottom: width >= 1100 ? 40 : 110,
