@@ -265,6 +265,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     .map((x) => x[0])
     .join("")
     .toUpperCase();
+  const liveSession = activeSession(state);
+  const liveDone = liveSession
+    ? liveSession.sets.filter((s) => s.complete).length
+    : 0;
+  const showBanner =
+    state.sample || saveStatus === "error" || cloudStatus === "conflict";
   return (
     <SafeAreaView
       style={{ flex: 1, backgroundColor: C.bg }}
@@ -324,84 +330,131 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             ) : (
               <Brand />
             )}
-            <Pressable
-              {...(Platform.OS === "web"
-                ? { dataSet: { motionControl: "row" } }
-                : {})}
-              accessibilityRole="button"
-              accessibilityLabel={`Open your profile${saveStatus === "error" || cloudStatus === "conflict" ? " — sync needs attention" : saveStatus === "saving" || (user && cloudStatus === "saving") ? " — syncing" : ""}`}
-              onPress={() => setEditor({ kind: "profile", date })}
-              style={({ pressed }) => ({
-                flexDirection: "row",
-                gap: 12,
-                alignItems: "center",
-                ...(Platform.OS === "web"
-                  ? {}
-                  : { opacity: pressed ? 0.7 : 1 }),
-                minHeight: 44,
-              })}
-            >
-              {desktop && (
-                <T kind="small" style={{ color: C.muted }}>
-                  {user?.displayName || state.profile.name || "Your profile"}
-                </T>
-              )}
-              <View
-                style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: 19,
-                  backgroundColor: C.raised,
-                  borderWidth: 1,
-                  borderColor: C.line,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  position: "relative",
-                }}
-              >
-                {user?.photoURL ? (
-                  <Image
-                    source={{ uri: user.photoURL }}
-                    style={{ width: 38, height: 38, borderRadius: 19 }}
-                    accessibilityLabel="Your Google profile photo"
+            <Row style={{ gap: 8, flexShrink: 1 }}>
+              {liveSession && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Resume ${liveSession.name}, ${liveDone} of ${liveSession.sets.length} sets`}
+                  onPress={() =>
+                    setEditor({
+                      kind: "session",
+                      date: liveSession.date,
+                      id: liveSession.id,
+                    })
+                  }
+                  style={({ pressed }) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    paddingHorizontal: 10,
+                    minHeight: 36,
+                    maxWidth: 165,
+                    borderRadius: 999,
+                    backgroundColor: "rgba(61, 220, 151, 0.14)",
+                    borderWidth: 1,
+                    borderColor: "rgba(61, 220, 151, 0.42)",
+                    opacity: pressed ? 0.78 : 1,
+                  })}
+                >
+                  <View
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: 4,
+                      backgroundColor: "#3ddc97",
+                    }}
                   />
-                ) : avatar ? (
-                  <T kind="small">{avatar}</T>
-                ) : (
-                  <UserRound size={17} color={C.ink} />
+                  <T
+                    kind="small"
+                    numberOfLines={1}
+                    style={{
+                      color: "#3ddc97",
+                      fontSize: 12,
+                      fontFamily: font.semibold,
+                      flexShrink: 1,
+                    }}
+                  >
+                    {liveSession.name} · {liveDone}/{liveSession.sets.length}
+                  </T>
+                </Pressable>
+              )}
+              <Pressable
+                {...(Platform.OS === "web"
+                  ? { dataSet: { motionControl: "row" } }
+                  : {})}
+                accessibilityRole="button"
+                accessibilityLabel={`Open your profile${saveStatus === "error" || cloudStatus === "conflict" ? " — sync needs attention" : saveStatus === "saving" || (user && cloudStatus === "saving") ? " — syncing" : ""}`}
+                onPress={() => setEditor({ kind: "profile", date })}
+                style={({ pressed }) => ({
+                  flexDirection: "row",
+                  gap: 12,
+                  alignItems: "center",
+                  ...(Platform.OS === "web"
+                    ? {}
+                    : { opacity: pressed ? 0.7 : 1 }),
+                  minHeight: 44,
+                })}
+              >
+                {desktop && (
+                  <T kind="small" style={{ color: C.muted }}>
+                    {user?.displayName || state.profile.name || "Your profile"}
+                  </T>
                 )}
                 <View
-                  pointerEvents="none"
-                  testID="sync-status-dot"
                   style={{
-                    position: "absolute",
-                    right: -2,
-                    bottom: -2,
-                    width: 11,
-                    height: 11,
-                    borderRadius: 6,
-                    borderWidth: 2,
-                    borderColor: C.bg,
-                    backgroundColor:
-                      saveStatus === "error" || cloudStatus === "conflict"
-                        ? C.error
-                        : state.sample ||
-                            saveStatus === "saving" ||
-                            (user && cloudStatus !== "saved")
-                          ? C.warning
-                          : C.success,
+                    width: 38,
+                    height: 38,
+                    borderRadius: 19,
+                    backgroundColor: C.raised,
+                    borderWidth: 1,
+                    borderColor: C.line,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    position: "relative",
                   }}
-                />
-              </View>
-            </Pressable>
+                >
+                  {user?.photoURL ? (
+                    <Image
+                      source={{ uri: user.photoURL }}
+                      style={{ width: 38, height: 38, borderRadius: 19 }}
+                      accessibilityLabel="Your Google profile photo"
+                    />
+                  ) : avatar ? (
+                    <T kind="small">{avatar}</T>
+                  ) : (
+                    <UserRound size={17} color={C.ink} />
+                  )}
+                  <View
+                    pointerEvents="none"
+                    testID="sync-status-dot"
+                    style={{
+                      position: "absolute",
+                      right: -2,
+                      bottom: -2,
+                      width: 11,
+                      height: 11,
+                      borderRadius: 6,
+                      borderWidth: 2,
+                      borderColor: C.bg,
+                      backgroundColor:
+                        saveStatus === "error" || cloudStatus === "conflict"
+                          ? C.error
+                          : state.sample ||
+                              saveStatus === "saving" ||
+                              (user && cloudStatus !== "saved")
+                            ? C.warning
+                            : C.success,
+                    }}
+                  />
+                </View>
+              </Pressable>
+            </Row>
           </Row>
-          {(state.sample ||
-            saveStatus !== "saved" ||
-            (user && cloudStatus !== "saved")) && (
+          {showBanner && (
             <Row
               style={{
-                justifyContent: "flex-start",
-                gap: 8,
+                justifyContent: "space-between",
+                gap: 10,
                 paddingHorizontal: desktop ? 36 : 20,
                 paddingVertical: 6,
                 backgroundColor: "rgba(255,255,255,0.03)",
@@ -409,32 +462,41 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 borderBottomColor: C.lineSubtle,
               }}
             >
-              <View
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: 3,
-                  backgroundColor:
-                    saveStatus === "error" || cloudStatus === "conflict"
-                      ? C.error
-                      : C.warning,
-                }}
-              />
-              <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
-                {state.sample
-                  ? "Sample data · preview workspace"
-                  : saveStatus === "saving"
-                    ? "Saving on this device…"
+              <Row style={{ gap: 8, flex: 1 }}>
+                <View
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor:
+                      saveStatus === "error" || cloudStatus === "conflict"
+                        ? C.error
+                        : C.warning,
+                  }}
+                />
+                <T kind="small" style={{ color: C.muted, fontSize: 12, flex: 1 }}>
+                  {state.sample
+                    ? "Sample data · preview workspace"
                     : saveStatus === "error"
                       ? "Device save needs attention"
-                      : user
-                        ? cloudStatus === "saving"
-                          ? "Device saved · syncing…"
-                          : cloudStatus === "conflict"
-                            ? "Device saved · review cloud copies in Profile"
-                            : "Device saved · cloud save pending"
-                        : "Saved on this device"}
-              </T>
+                      : "Cloud copy needs review"}
+                </T>
+              </Row>
+              {state.sample ? (
+                <Button
+                  compact
+                  variant="subtle"
+                  label="Clear"
+                  onPress={() => setEditor({ kind: "confirmReset", date })}
+                />
+              ) : cloudStatus === "conflict" ? (
+                <Button
+                  compact
+                  variant="subtle"
+                  label="Review"
+                  onPress={() => setEditor({ kind: "profile", date })}
+                />
+              ) : null}
             </Row>
           )}
           {ready && (

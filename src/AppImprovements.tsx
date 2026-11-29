@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useRef } from "react";
-import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
+import { Pressable, View, useWindowDimensions } from "react-native";
 import { ChevronLeft, ChevronRight } from "./icons";
 import { metricPalette } from "./metric-palette";
 import { DailyValueChart } from "./DailyValueChart";
@@ -65,6 +65,12 @@ export function DailyOverview({
   );
   const over = !!target && total.calories > target.calories;
   const overBy = over ? Math.round(total.calories - target!.calories) : 0;
+  const calLeft = target ? Math.max(0, Math.round(target.calories - total.calories)) : null;
+  const proLeft = target ? Math.round(target.protein - total.protein) : null;
+  const sleepDiff =
+    target?.sleepMinutes && recovery.sleepMinutes != null
+      ? recovery.sleepMinutes - target.sleepMinutes
+      : null;
   const cardStyle = {
     flexBasis: (wide ? "22%" : "47%") as "22%" | "47%",
     flexGrow: 1,
@@ -129,6 +135,24 @@ export function DailyOverview({
                 +{overBy.toLocaleString()}
               </T>
             </View>
+          ) : calLeft !== null ? (
+            <View
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: 999,
+                backgroundColor: "rgba(230,188,114,0.14)",
+                borderWidth: 1,
+                borderColor: "rgba(230,188,114,0.34)",
+              }}
+            >
+              <T
+                kind="small"
+                style={{ color: metricPalette.nutrition, fontSize: 11, lineHeight: 14 }}
+              >
+                {calLeft === 0 ? "Goal met" : `${calLeft.toLocaleString()} left`}
+              </T>
+            </View>
           ) : (
             <View
               style={{
@@ -167,7 +191,7 @@ export function DailyOverview({
         </View>
         <T kind="small" style={{ color: C.faint }}>
           {target
-            ? `of ${target.calories.toLocaleString()} kcal`
+            ? `${Math.round(calRatio * 100)}% of ${target.calories.toLocaleString()} kcal`
             : "Set target"}
         </T>
       </Pressable>
@@ -196,7 +220,11 @@ export function DailyOverview({
               kind="small"
               style={{ color: metricPalette.protein, fontSize: 11, lineHeight: 14 }}
             >
-              + Log
+              {proLeft !== null
+                ? proLeft <= 0
+                  ? "Goal met"
+                  : `${proLeft}g left`
+                : "+ Log"}
             </T>
           </View>
         </Row>
@@ -226,7 +254,7 @@ export function DailyOverview({
           />
         </View>
         <T kind="small" style={{ color: C.faint }}>
-          {target ? `of ${target.protein}g target` : "Tap to log"}
+          {target ? `of ${target.protein}g · Tap to log` : "Tap to log"}
         </T>
       </Pressable>
 
@@ -277,15 +305,17 @@ export function DailyOverview({
           />
         </View>
         <T kind="small" style={{ color: C.faint }}>
-          {state.googleHealth?.days[date]?.sleep
-            ? target?.sleepMinutes
-              ? `of ${sleepLabel(target.sleepMinutes)} · Watch`
-              : "Google Health"
-            : state.healthConnect?.days[date]?.sleep
-              ? "Health Connect"
-              : target?.sleepMinutes
-                ? `Goal ${sleepLabel(target.sleepMinutes)}`
-                : "Tap to log"}
+          {sleepDiff !== null
+            ? sleepDiff >= 0
+              ? "Goal met"
+              : `${sleepLabel(Math.abs(sleepDiff))} under goal`
+            : state.googleHealth?.days[date]?.sleep
+              ? "Google Health"
+              : state.healthConnect?.days[date]?.sleep
+                ? "Health Connect"
+                : target?.sleepMinutes
+                  ? `Goal ${sleepLabel(target.sleepMinutes)}`
+                  : "Tap to log"}
         </T>
       </Pressable>
 
@@ -348,15 +378,29 @@ export function DailyOverview({
         >
           {rhr !== null ? `${Math.round(rhr)} bpm` : "—"}
         </T>
-        <T kind="small" style={{ color: rhrDelta ? C.muted : C.faint }}>
+        <View
+          style={{
+            height: 6,
+            borderRadius: 999,
+            backgroundColor: "rgba(255,255,255,0.09)",
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={{
+              height: 6,
+              width: `${rhr !== null ? Math.min(100, Math.max(20, Math.round(((100 - rhr) / 60) * 100))) : 0}%`,
+              backgroundColor: metricPalette.heartRate,
+              borderRadius: 999,
+            }}
+          />
+        </View>
+        <T kind="small" style={{ color: C.faint }} numberOfLines={1}>
           {rhrDelta
-            ? `7d avg: ${rhrDelta.average} bpm`
+            ? `7d avg ${rhrDelta.average} · Tap chart`
             : rhr !== null
-              ? "Synced from watch"
-              : "No reading yet"}
-        </T>
-        <T kind="small" style={{ color: C.faint }}>
-          {rhr !== null ? "Tap for HR chart" : "Connect watch"}
+              ? "Watch · Tap chart"
+              : "Connect watch"}
         </T>
       </Pressable>
     </View>
@@ -375,52 +419,63 @@ export function ProgressTrends({
     { width } = useWindowDimensions(),
     wide = width >= 800;
   const [period, setPeriod] = useState(7),
-    [selected, setSelected] = useState<string | null>(null),
-    [expanded, setExpanded] = useState(false);
+    [selected, setSelected] = useState<string | null>(null);
   const days = useMemo(
     () => progressDays(state, date, period),
     [state, date, period],
   );
+  const prevDays = useMemo(
+    () => progressDays(state, shiftDate(date, -period), period),
+    [state, date, period],
+  );
+  const target = targetsFor(state, date);
   const series = [
     {
       key: "sessions" as const,
-      label: "Completed workouts",
-      tab: "Workouts",
+      label: "Workouts",
       unit: "sessions",
       color: metricPalette.training,
+      goal: null as number | null,
     },
     {
-      key: "restingHeartRate" as const,
-      label: "Resting heart rate",
-      tab: "Heart rate",
-      unit: "bpm",
-      color: metricPalette.heartRate,
+      key: "protein" as const,
+      label: "Protein",
+      unit: "g",
+      color: metricPalette.protein,
+      goal: target?.protein ?? null,
+    },
+    {
+      key: "calories" as const,
+      label: "Calories",
+      unit: "kcal",
+      color: metricPalette.nutrition,
+      goal: target?.calories ?? null,
     },
     {
       key: "sleep" as const,
       label: "Sleep",
-      tab: "Sleep",
       unit: "h",
       color: metricPalette.sleep,
+      goal: target?.sleepMinutes ? target.sleepMinutes / 60 : null,
     },
     {
-      key: "calories" as const,
-      label: "Nutrition logged",
-      tab: "Nutrition",
-      unit: "kcal",
-      color: metricPalette.nutrition,
+      key: "restingHeartRate" as const,
+      label: "Resting HR",
+      unit: "bpm",
+      color: metricPalette.heartRate,
+      goal: null as number | null,
     },
     {
       key: "weight" as const,
-      label: "Body weight",
-      tab: "Weight",
+      label: "Weight",
       unit: "kg",
       color: metricPalette.weight,
+      goal: null as number | null,
     },
   ];
   type Metric = (typeof series)[number];
-  function values(metric: Metric) {
-    return days.map((day) => ({
+  function extractValues(source: typeof days, metric: Metric) {
+    return source.map((day) => ({
       date: day.date,
       value:
         day[metric.key] === null
@@ -430,76 +485,54 @@ export function ProgressTrends({
             : day[metric.key],
     }));
   }
-  function summary(metric: Metric) {
-    const vals = values(metric).flatMap((point) =>
-      point.value === null ? [] : [point.value],
+  function aggregate(source: typeof days, metric: Metric): number | null {
+    const vals = extractValues(source, metric).flatMap((p) =>
+      p.value === null ? [] : [p.value],
     );
-    return metric.key === "sessions"
-      ? `${vals.reduce((sum, value) => sum + value, 0)} sessions`
-      : vals.length
-        ? `${(metric.key === "weight" ? vals[vals.length - 1] : vals.reduce((sum, value) => sum + value, 0) / vals.length).toFixed(metric.key === "calories" || metric.key === "restingHeartRate" ? 0 : 1)} ${metric.unit}${metric.key === "weight" ? " latest" : " avg"}`
-        : "No entries";
+    if (!vals.length) return null;
+    if (metric.key === "sessions")
+      return vals.reduce((sum, v) => sum + v, 0);
+    if (metric.key === "weight") return vals[vals.length - 1];
+    return vals.reduce((sum, v) => sum + v, 0) / vals.length;
   }
-  function chart(metric: Metric) {
-    const points = values(metric),
-      valid = points.filter((point) => point.value !== null);
-    return (
-      <Panel key={metric.key} style={{ padding: 16, gap: 8, width: "100%" }}>
-        <Row>
-          <T kind="small" style={{ color: C.muted, flex: 1 }}>
-            {metric.label}
-          </T>
-          <T kind="heading">{summary(metric)}</T>
-        </Row>
-        {valid.length ? (
-          <DailyValueChart
-            key={`${metric.key}:${date}:${period}`}
-            points={points}
-            label={metric.label}
-            color={metric.color}
-            unit={metric.unit}
-            bars={metric.key === "sessions"}
-          />
-        ) : (
-          <T kind="small" style={{ color: C.muted }}>
-            {metric.key === "restingHeartRate"
-              ? "Sync your watch to see daily resting heart rate."
-              : "Log your first entry to see this trend."}
-          </T>
-        )}
-        {metric.key !== "sessions" && valid.length > 0 && (
-          <T kind="small" style={{ color: C.muted }}>
-            {valid.length} of {period} days recorded
-          </T>
-        )}
-        {metric.key === "weight" && (
-          <Button
-            compact
-            label="Update weight"
-            onPress={() => open({ kind: "weighIn", date })}
-          />
-        )}
-        {metric.key === "restingHeartRate" && !valid.length && (
-          <Button
-            compact
-            label="Connect watch"
-            onPress={() => open({ kind: "services", date })}
-          />
-        )}
-      </Panel>
-    );
+  function summary(metric: Metric) {
+    const val = aggregate(days, metric);
+    if (val === null) return "—";
+    if (metric.key === "sessions") return `${val} ${val === 1 ? "session" : "sessions"}`;
+    const decimals =
+      metric.key === "calories" ||
+      metric.key === "protein" ||
+      metric.key === "restingHeartRate"
+        ? 0
+        : 1;
+    return `${val.toFixed(decimals)} ${metric.unit}`;
+  }
+  function deltaLabel(metric: Metric) {
+    const cur = aggregate(days, metric);
+    const prev = aggregate(prevDays, metric);
+    if (cur === null || prev === null) return null;
+    if (metric.key === "sessions" && cur === 0 && prev === 0) return null;
+    const diff = cur - prev;
+    if (Math.abs(diff) < 0.05) return "Same";
+    const decimals =
+      metric.key === "weight" || metric.key === "sleep" ? 1 : 0;
+    const sign = diff > 0 ? "+" : "−";
+    return `${sign}${Math.abs(diff).toFixed(decimals)}${metric.key === "sessions" ? "" : ` ${metric.unit}`}`;
   }
   const autoKey =
     series.find((m) =>
       days.some((d) =>
         m.key === "sessions" ? (d.sessions ?? 0) > 0 : d[m.key] !== null,
       ),
-    )?.key ?? "restingHeartRate";
+    )?.key ?? "sessions";
   const activeKey = selected ?? autoKey;
   const featured =
     series.find((metric) => metric.key === activeKey) ?? series[0];
+  const points = extractValues(days, featured);
+  const valid = points.filter((p) => p.value !== null);
+  const featDelta = deltaLabel(featured);
   return (
-    <View style={{ gap: 16 }}>
+    <View style={{ gap: 14 }}>
       <Row>
         <T kind="heading">Your trends</T>
         <View
@@ -559,13 +592,10 @@ export function ProgressTrends({
           <ChevronRight size={18} color={C.ink} />
         </IconButton>
       </Row>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8 }}
-      >
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {series.map((metric) => {
-          const active = metric.key === activeKey;
+          const active = metric.key === featured.key;
+          const delta = deltaLabel(metric);
           return (
             <Pressable
               key={metric.key}
@@ -574,101 +604,99 @@ export function ProgressTrends({
               accessibilityState={{ selected: active }}
               onPress={() => setSelected(metric.key)}
               style={({ pressed }) => ({
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 7,
-                minHeight: 42,
-                paddingHorizontal: 14,
-                borderRadius: 999,
-                backgroundColor: active ? C.ink : C.surfaceSubtle,
-                borderWidth: 1,
-                borderColor: active ? C.ink : C.lineSubtle,
-                opacity: pressed ? 0.8 : 1,
-              })}
-            >
-              <View
-                style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: 4,
-                  backgroundColor: metric.color,
-                }}
-              />
-              <T
-                kind="small"
-                style={{
-                  color: active ? C.bg : C.ink,
-                }}
-              >
-                {metric.tab}
-              </T>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-      {chart(featured)}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-        {series
-          .filter((metric) => metric.key !== featured.key)
-          .map((metric) => (
-            <Pressable
-              key={metric.key}
-              accessibilityRole="button"
-              accessibilityLabel={`View ${metric.label.toLowerCase()} summary`}
-              onPress={() => setSelected(metric.key)}
-              style={({ pressed }) => ({
-                flexBasis: wide ? "22%" : "47%",
+                flexBasis: wide ? "15.5%" : "31%",
                 flexGrow: 1,
-                backgroundColor: C.surface,
+                minWidth: 100,
+                backgroundColor: active ? "#222423" : C.surface,
                 borderWidth: 1,
-                borderColor: C.lineSubtle,
-                borderRadius: 20,
-                padding: 14,
-                gap: 6,
+                borderColor: active ? metric.color : C.lineSubtle,
+                borderRadius: 16,
+                padding: 11,
+                gap: 4,
                 opacity: pressed ? 0.8 : 1,
               })}
             >
-              <Row>
-                <T kind="small" style={{ color: C.muted, flex: 1 }}>
+              <Row style={{ gap: 4 }}>
+                <T
+                  kind="small"
+                  numberOfLines={1}
+                  style={{ color: active ? C.ink : C.muted, flex: 1, fontSize: 12 }}
+                >
                   {metric.label}
                 </T>
                 <View
                   style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: 4,
+                    width: 6,
+                    height: 6,
+                    borderRadius: 3,
                     backgroundColor: metric.color,
                   }}
                 />
               </Row>
-              <T style={{ fontSize: 17 }}>{summary(metric)}</T>
+              <T style={{ fontSize: 16 }} numberOfLines={1} adjustsFontSizeToFit>
+                {summary(metric)}
+              </T>
+              <T kind="small" style={{ color: C.faint, fontSize: 11 }} numberOfLines={1}>
+                {delta ? `${delta} vs prev` : `Last ${period}d`}
+              </T>
             </Pressable>
-          ))}
+          );
+        })}
       </View>
-      <Button
-        compact
-        variant="subtle"
-        label={expanded ? "Hide all trends" : "All trends"}
-        selected={expanded}
-        onPress={() => setExpanded((value) => !value)}
-      />
-      {expanded && (
-        <View
-          style={{
-            flexDirection: wide ? "row" : "column",
-            flexWrap: "wrap",
-            gap: 14,
-          }}
-        >
-          {series
-            .filter((metric) => metric.key !== featured.key)
-            .map((metric) => (
-              <View key={metric.key} style={{ width: wide ? "48.8%" : "100%" }}>
-                {chart(metric)}
-              </View>
-            ))}
-        </View>
-      )}
+      <Panel style={{ padding: 16, gap: 10, width: "100%" }}>
+        <Row>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T kind="small" style={{ color: C.muted }}>
+              {featured.label}
+              {featured.goal != null
+                ? ` · Goal ${featured.key === "sleep" ? `${featured.goal.toFixed(1)} h` : `${Math.round(featured.goal)} ${featured.unit}`}`
+                : ""}
+            </T>
+            {featDelta && (
+              <T kind="small" style={{ color: featured.color }}>
+                {featDelta} vs previous {period}d
+              </T>
+            )}
+          </View>
+          <T kind="heading">{summary(featured)}</T>
+        </Row>
+        {valid.length ? (
+          <DailyValueChart
+            key={`${featured.key}:${date}:${period}`}
+            points={points}
+            label={featured.label}
+            color={featured.color}
+            unit={featured.unit}
+            bars={featured.key === "sessions"}
+            goal={featured.goal}
+          />
+        ) : (
+          <T kind="small" style={{ color: C.muted }}>
+            {featured.key === "restingHeartRate"
+              ? "Sync your watch to see daily resting heart rate."
+              : "Log your first entry to see this trend."}
+          </T>
+        )}
+        {featured.key !== "sessions" && valid.length > 0 && (
+          <T kind="small" style={{ color: C.muted }}>
+            {valid.length} of {period} days recorded
+          </T>
+        )}
+        {featured.key === "weight" && (
+          <Button
+            compact
+            label="Update weight"
+            onPress={() => open({ kind: "weighIn", date })}
+          />
+        )}
+        {featured.key === "restingHeartRate" && !valid.length && (
+          <Button
+            compact
+            label="Connect watch"
+            onPress={() => open({ kind: "services", date })}
+          />
+        )}
+      </Panel>
     </View>
   );
 }

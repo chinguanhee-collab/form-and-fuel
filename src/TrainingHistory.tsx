@@ -129,7 +129,9 @@ export function TrainingHistory({
 
     const combined =
       mode === "compact"
-        ? liftingEntries
+        ? [...liftingEntries, ...watchEntries].sort(
+            (a, b) => b.sortTime - a.sortTime,
+          )
         : filter === "lifting"
           ? liftingEntries
           : filter === "watch"
