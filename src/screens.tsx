@@ -1586,7 +1586,6 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
                 side={side}
                 selected={selected}
                 onSelect={choose}
-                heat={muscleStats.heat}
               />
             </View>
             {muscleStats.untrained.length > 0 && (

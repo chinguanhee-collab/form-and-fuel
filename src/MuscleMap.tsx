@@ -10,21 +10,15 @@ export function MuscleMap({
   side,
   selected,
   onSelect,
-  heat,
 }: {
   side: "front" | "back";
   selected: string;
   onSelect: (id: string) => void;
-  heat?: Record<string, number>;
 }) {
   const { height } = useWindowDimensions();
   const map = muscleIllustration[side];
   function regionFill(muscle: string, index: number) {
     if (selected === muscle) return C.accent;
-    const sets = heat?.[muscle] ?? 0;
-    if (sets >= 8) return "#538a6b";
-    if (sets >= 4) return "#446e57";
-    if (sets >= 1) return "#395647";
     return index % 4 < 2 ? "#525252" : "#444444";
   }
   return (
