@@ -47,7 +47,7 @@ const frameSequences: Record<"barbellBench" | "pullup", FrameSequenceSpec> = {
     caption: "Lats · Upper back · Biceps · Forearms",
     aspectRatio: 1,
     maxWidth: 420,
-    backgroundColor: "#dcdcd8",
+    backgroundColor: "#d9dad5",
     durationMs: 3400,
     frames: [
       require("../assets/exercises/upper-body/pullup-f1.jpg"),
@@ -57,9 +57,9 @@ const frameSequences: Record<"barbellBench" | "pullup", FrameSequenceSpec> = {
       require("../assets/exercises/upper-body/pullup-f5.jpg"),
       require("../assets/exercises/upper-body/pullup-f6.jpg"),
       require("../assets/exercises/upper-body/pullup-f7.jpg"),
-      require("../assets/exercises/upper-body/pullup.jpg"),
+      require("../assets/exercises/upper-body/pullup-f8.jpg"),
     ],
-    positions: [0.0, 0.18, 0.36, 0.54, 0.64, 0.78, 0.94, 1.0],
+    positions: [0.0, 0.16, 0.34, 0.5, 0.64, 0.78, 0.91, 1.0],
   },
 };
 
