@@ -51,13 +51,15 @@ const frameSequences: Record<"barbellBench" | "pullup", FrameSequenceSpec> = {
     durationMs: 3400,
     frames: [
       require("../assets/exercises/upper-body/pullup-f1.jpg"),
+      require("../assets/exercises/upper-body/pullup-f2.jpg"),
+      require("../assets/exercises/upper-body/pullup-f3.jpg"),
       require("../assets/exercises/upper-body/pullup-f4.jpg"),
       require("../assets/exercises/upper-body/pullup-f5.jpg"),
       require("../assets/exercises/upper-body/pullup-f6.jpg"),
       require("../assets/exercises/upper-body/pullup-f7.jpg"),
       require("../assets/exercises/upper-body/pullup.jpg"),
     ],
-    positions: [0.0, 0.54, 0.68, 0.78, 0.89, 1.0],
+    positions: [0.0, 0.18, 0.36, 0.54, 0.64, 0.78, 0.94, 1.0],
   },
 };
 
