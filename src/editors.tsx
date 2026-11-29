@@ -76,6 +76,8 @@ import {
   T,
 } from "./ui";
 import { previousExercise, previousSetPatches } from "./progress-core";
+import { strengthHistory } from "./strength-progress";
+import { font } from "./typography";
 import {
   CLOUD_SNAPSHOT_LIMIT_BYTES,
   snapshotByteSize,
@@ -245,7 +247,8 @@ function EditorContent({
     routine: editor.id ? "Edit routine" : "Build a routine",
     suggestRoutine: "Suggest a routine",
     session: "Workout session",
-    exercise: "Exercise guide",
+    exercise:
+      (editor.id && exerciseById[editor.id]?.name) || "Exercise guide",
     services: "Connected services",
     confirmReset: "Clear preview data?",
     confirmSample: "Try sample data?",
@@ -345,7 +348,6 @@ function EditorContent({
           {editor.kind === "exercise" && (
             <ExerciseDetail
               id={editor.id!}
-              onClose={onClose}
               onAdd={(routineId) =>
                 onOpen({
                   kind: "routine",
@@ -353,6 +355,9 @@ function EditorContent({
                   addExerciseId: editor.id,
                   date: editor.date,
                 })
+              }
+              onOpenSession={(session) =>
+                onOpen({ kind: "session", date: session.date, id: session.id })
               }
             />
           )}
@@ -2780,23 +2785,88 @@ function SetRow({
 }
 function ExerciseDetail({
   id,
-  onClose,
   onAdd,
+  onOpenSession,
 }: {
   id: string;
-  onClose: () => void;
   onAdd: (routineId?: string) => void;
+  onOpenSession: (session: Session) => void;
 }) {
   const [choosingRoutine, setChoosingRoutine] = useState(false);
   const { state, dispatch } = useStore(),
     e = exerciseById[id];
+  const weightUnit = state.preferences?.weightUnit ?? "kg";
+  const live = activeSession(state);
+  const history = useMemo(
+    () => strengthHistory(state.sessions, id, localDate()),
+    [state.sessions, id],
+  );
+  const inRoutines = useMemo(
+    () =>
+      state.routines.filter((r) =>
+        r.exerciseIds.some(
+          (key) => canonicalExerciseId(key) === canonicalExerciseId(id),
+        ),
+      ),
+    [state.routines, id],
+  );
   if (!e) return <Empty message="Exercise not found." />;
+  const kind = trackingKind(id);
+  const best = history.length
+    ? history.reduce((prior, row) => {
+        if (kind === "duration")
+          return (row.seconds ?? 0) > (prior.seconds ?? 0) ? row : prior;
+        if (kind === "distance")
+          return (row.metres ?? 0) > (prior.metres ?? 0) ? row : prior;
+        return row.bestLoad > prior.bestLoad ||
+          (row.bestLoad === prior.bestLoad && row.bestReps > prior.bestReps)
+          ? row
+          : prior;
+      })
+    : null;
+  const lastRow = history.at(-1) ?? null;
+  const bestLabel = !best
+    ? "—"
+    : kind === "duration"
+      ? `${best.seconds ?? 0}s`
+      : kind === "distance"
+        ? `${best.metres ?? 0}m`
+        : best.bestLoad > 0
+          ? `${formatWeight(best.bestLoad, weightUnit)} × ${best.bestReps}`
+          : `BW × ${best.bestReps}`;
+  const lastDateLabel = lastRow
+    ? lastRow.date === localDate()
+      ? "Today"
+      : new Date(`${lastRow.date}T12:00:00`).toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "short",
+        })
+    : "—";
+
+  function addToLiveWorkout() {
+    if (!live) return;
+    const addedSets = Array.from({ length: 3 }, () => createLoggedSet(id));
+    const nextSession: Session = {
+      ...live,
+      sets: [...live.sets, ...addedSets],
+    };
+    dispatch({ type: "session", session: nextSession });
+    onOpenSession(nextSession);
+  }
+
   return (
     <>
-      <Row>
-        <T kind="heading" style={{ flex: 1 }}>
-          {e.name}
-        </T>
+      <Row style={{ gap: 10 }}>
+        <View style={{ flex: 1, gap: 3 }}>
+          <T kind="small" style={{ color: C.muted }}>
+            {e.equipment}
+          </T>
+          {inRoutines.length > 0 && (
+            <T kind="small" style={{ color: "#8dcfa5" }}>
+              In {inRoutines.map((r) => r.name).join(" · ")}
+            </T>
+          )}
+        </View>
         <IconButton
           label={
             isFavouriteExercise(state.favourites, id)
@@ -2812,13 +2882,70 @@ function ExerciseDetail({
           />
         </IconButton>
       </Row>
-      <T style={{ color: C.muted }}>{e.equipment}</T>
-      <Button
-        label="Add to routine"
-        onPress={() =>
-          state.routines.length ? setChoosingRoutine(!choosingRoutine) : onAdd()
-        }
-      />
+      {motionIds.includes(id) && <MotionSketch id={id} />}
+      {history.length > 0 && (
+        <Panel
+          style={{
+            padding: 14,
+            borderRadius: 18,
+            backgroundColor: C.surfaceSubtle,
+            gap: 8,
+          }}
+        >
+          <T
+            kind="small"
+            style={{ color: C.muted, fontFamily: font.semibold }}
+          >
+            Your history
+          </T>
+          <Row style={{ gap: 12 }}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T kind="small" style={{ color: C.faint }}>
+                Best set
+              </T>
+              <T style={{ fontFamily: font.semibold, fontSize: 15 }}>
+                {bestLabel}
+              </T>
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T kind="small" style={{ color: C.faint }}>
+                Last done
+              </T>
+              <T style={{ fontFamily: font.semibold, fontSize: 15 }}>
+                {lastDateLabel}
+              </T>
+            </View>
+            <View style={{ gap: 2 }}>
+              <T kind="small" style={{ color: C.faint }}>
+                Sessions
+              </T>
+              <T style={{ fontFamily: font.semibold, fontSize: 15 }}>
+                {history.length}
+              </T>
+            </View>
+          </Row>
+        </Panel>
+      )}
+      <Row style={{ flexWrap: "wrap", gap: 8 }}>
+        {live && (
+          <Button
+            primary
+            compact
+            label="Add to current workout"
+            onPress={addToLiveWorkout}
+          />
+        )}
+        <Button
+          compact
+          variant={live ? "subtle" : "secondary"}
+          label="Add to routine"
+          onPress={() =>
+            state.routines.length
+              ? setChoosingRoutine(!choosingRoutine)
+              : onAdd()
+          }
+        />
+      </Row>
       {choosingRoutine && (
         <Panel>
           <T kind="heading">Choose a routine</T>
@@ -2840,13 +2967,6 @@ function ExerciseDetail({
           <Button label="Create a new routine" onPress={() => onAdd()} />
         </Panel>
       )}
-      {motionIds.includes(id) ? (
-        <MotionSketch id={id} />
-      ) : (
-        <T kind="small" style={{ color: C.muted }}>
-          Written guide · matching motion media has not been added yet.
-        </T>
-      )}
       <T kind="heading">How to do it</T>
       {e.steps.map((step, i) => (
         <Row key={i} style={{ alignItems: "flex-start" }}>
@@ -2863,7 +2983,6 @@ function ExerciseDetail({
       <T kind="small" style={{ color: C.muted }}>
         {e.sets} · example range, not a personalised prescription
       </T>
-      <Button label="Done" onPress={onClose} />
     </>
   );
 }

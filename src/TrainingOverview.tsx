@@ -2,17 +2,22 @@ import React, { useMemo } from "react";
 import { Pressable, View } from "react-native";
 import { ArrowUpRight } from "./icons";
 import Svg, { Circle } from "react-native-svg";
-import { kgToLb, Session } from "./model";
+import { kgToLb, Routine, Session, weekDates, weekday } from "./model";
 import { useStoreSelector } from "./store";
-import { trainingInsights, weeklyStreak } from "./training-insights";
+import {
+  sessionPrCount,
+  trainingInsights,
+  weeklyStreak,
+} from "./training-insights";
 import { C, Panel, Row, T } from "./ui";
 import { font } from "./typography";
 
 type Props = {
   sessions: Session[];
+  routines?: Routine[];
   date: string;
-  weight: number | null;
-  onProfile: () => void;
+  weight?: number | null;
+  onProfile?: () => void;
   onProgress: () => void;
   wide: boolean;
   showActivityOnWide?: boolean;
@@ -20,9 +25,8 @@ type Props = {
 
 export function TrainingOverview({
   sessions,
+  routines = [],
   date,
-  weight,
-  onProfile,
   onProgress,
   wide,
   showActivityOnWide = true,
@@ -38,12 +42,22 @@ export function TrainingOverview({
   const weightUnit = useStoreSelector(
     (s) => s.state.preferences?.weightUnit ?? "kg",
   );
-  const displayWeight =
-    weight == null
-      ? null
-      : weightUnit === "lb"
-        ? Math.round(kgToLb(weight) * 10) / 10
-        : weight;
+  const weekStats = useMemo(() => {
+    const days = weekDates(date);
+    const planned = days.reduce(
+      (sum, d) =>
+        sum + routines.filter((r) => r.weekdays.includes(weekday(d))).length,
+      0,
+    );
+    const doneSessions = sessions.filter(
+      (s) => s.completedAt != null && days.includes(s.date),
+    );
+    const prs = doneSessions.reduce(
+      (sum, s) => sum + sessionPrCount(sessions, s),
+      0,
+    );
+    return { planned, done: doneSessions.length, prs };
+  }, [date, routines, sessions]);
   const displayVolume =
     weightUnit === "lb"
       ? Math.round(kgToLb(insight.volume))
@@ -163,8 +177,8 @@ export function TrainingOverview({
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Update body weight"
-          onPress={onProfile}
+          accessibilityLabel="View weekly training progress"
+          onPress={onProgress}
           style={({ pressed }) => ({
             flexDirection: "row",
             alignItems: "center",
@@ -179,19 +193,22 @@ export function TrainingOverview({
           })}
         >
           <T kind="small" style={{ color: C.muted }}>
-            Body weight
+            This week
           </T>
-          <Row style={{ gap: 6 }}>
+          <Row style={{ gap: 8 }}>
             <T
               kind="small"
               style={{
                 fontFamily: font.semibold,
-                color: displayWeight == null ? C.muted : C.ink,
+                color: C.ink,
               }}
             >
-              {displayWeight == null
-                ? "Add in profile"
-                : `${displayWeight} ${weightUnit}`}
+              {weekStats.planned > 0
+                ? `${weekStats.done} / ${weekStats.planned} planned`
+                : `${weekStats.done} ${weekStats.done === 1 ? "workout" : "workouts"}`}
+              {weekStats.prs > 0
+                ? ` · ${weekStats.prs} ${weekStats.prs === 1 ? "PR" : "PRs"}`
+                : ""}
             </T>
             <ArrowUpRight size={15} color={C.muted} />
           </Row>
@@ -220,13 +237,6 @@ export function TrainingActivity({
     () => trainingInsights(sessions, date),
     [sessions, date],
   );
-  const weightUnit = useStoreSelector(
-    (s) => s.state.preferences?.weightUnit ?? "kg",
-  );
-  const displayVolume =
-    weightUnit === "lb"
-      ? Math.round(kgToLb(insight.volume))
-      : Math.round(insight.volume);
   const activeDays = insight.activity.filter((d) => d.count > 0).length;
 
   return (
@@ -299,32 +309,6 @@ export function TrainingActivity({
             ))}
           </Svg>
         </View>
-      </Row>
-
-      <Row
-        style={{
-          borderTopWidth: 1,
-          borderTopColor: "#262626",
-          paddingTop: 12,
-          alignItems: "center",
-        }}
-      >
-        <T kind="small" style={{ color: C.muted, flex: 1 }}>
-          7-day logged load × reps
-        </T>
-        <T
-          style={{
-            fontFamily: font.semibold,
-            fontSize: 18,
-            lineHeight: 24,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {displayVolume.toLocaleString()}{" "}
-          <T kind="small" style={{ color: C.muted }}>
-            {weightUnit}
-          </T>
-        </T>
       </Row>
     </Panel>
   );

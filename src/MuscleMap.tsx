@@ -10,18 +10,28 @@ export function MuscleMap({
   side,
   selected,
   onSelect,
+  heat,
 }: {
   side: "front" | "back";
   selected: string;
   onSelect: (id: string) => void;
+  heat?: Record<string, number>;
 }) {
   const { height } = useWindowDimensions();
   const map = muscleIllustration[side];
+  function regionFill(muscle: string, index: number) {
+    if (selected === muscle) return C.accent;
+    const sets = heat?.[muscle] ?? 0;
+    if (sets >= 8) return "#538a6b";
+    if (sets >= 4) return "#446e57";
+    if (sets >= 1) return "#395647";
+    return index % 4 < 2 ? "#525252" : "#444444";
+  }
   return (
     <Svg
       viewBox="20 0 300 525"
       width="100%"
-      height={Math.min(430, Math.max(210, height * 0.43))}
+      height={Math.min(340, Math.max(200, height * 0.34))}
       {...(Platform.OS === "web"
         ? { "aria-label": `${side} muscle map`, role: "group" }
         : { accessibilityLabel: `${side} muscle map` })}
@@ -52,13 +62,7 @@ export function MuscleMap({
             }
             d={r.d}
             transform={r.mirror ? "translate(340 0) scale(-1 1)" : undefined}
-            fill={
-              selected === r.muscle
-                ? C.accent
-                : i % 4 < 2
-                  ? "#525252"
-                  : "#444444"
-            }
+            fill={regionFill(r.muscle, i)}
             stroke={selected === r.muscle ? "#ffc3c7" : "#242424"}
             strokeWidth={selected === r.muscle ? 2.4 : 1.6}
             label={(muscles as any)[r.muscle].name}

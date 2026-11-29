@@ -69,12 +69,14 @@ export function DailyValueChart({
   label,
   unit,
   bars = false,
+  goal,
 }: {
   points: Point[];
   color: string;
   label: string;
   unit: string;
   bars?: boolean;
+  goal?: number | null;
 }) {
   const [width, setWidth] = useState(Platform.OS === "web" ? 0 : 300),
     [selected, setSelected] = useState<string | null>(null);
@@ -107,8 +109,10 @@ export function DailyValueChart({
   }, [opacity, reduced]);
   const values = points.flatMap((p) => (p.value === null ? [] : [p.value])),
     tight = unit === "bpm" || unit === "kg";
-  const lo = values.length ? Math.min(...values) : 0,
-    hi = values.length ? Math.max(...values) : 1;
+  const rangeValues =
+    goal != null && goal > 0 ? [...values, goal] : values;
+  const lo = rangeValues.length ? Math.min(...rangeValues) : 0,
+    hi = rangeValues.length ? Math.max(...rangeValues) : 1;
   const pad = Math.max(
     unit === "bpm" ? 2 : unit === "kg" ? 0.5 : 1,
     (hi - lo) * 0.2,
@@ -119,11 +123,22 @@ export function DailyValueChart({
     width,
     points.length > 7 ? points.length * 46 + 48 : 296,
   );
+  const leftEdge = unit === "kcal" ? 38 : 32;
   const x = (i: number) =>
-      36 + (i / Math.max(1, points.length - 1)) * (chartWidth - 54),
+      leftEdge + 8 + (i / Math.max(1, points.length - 1)) * (chartWidth - leftEdge - 24),
     y = (v: number) => 120 - ((v - bottom) / Math.max(1, top - bottom)) * 85;
   const format = (v: number) =>
     unit === "kg" || unit === "h" ? v.toFixed(1) : String(Math.round(v));
+  const formatCompact = (v: number) =>
+    unit === "kcal" && v >= 1000
+      ? `${(v / 1000).toFixed(1)}k`
+      : format(v);
+  const formatReadableDate = (iso: string) =>
+    new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
   let path = "";
   points.forEach((p, i) => {
     if (p.value !== null)
@@ -185,7 +200,7 @@ export function DailyValueChart({
           {[bottom, (top + bottom) / 2, top].map((value) => (
             <React.Fragment key={value}>
               <Line
-                x1={30}
+                x1={leftEdge}
                 x2={chartWidth - 10}
                 y1={y(value)}
                 y2={y(value)}
@@ -195,13 +210,24 @@ export function DailyValueChart({
                 fontFamily={font.regular}
                 x={0}
                 y={y(value) + 4}
-                fontSize={12}
+                fontSize={11}
                 fill={C.muted}
               >
-                {Number(value.toFixed(1))}
+                {formatCompact(value)}
               </SvgText>
             </React.Fragment>
           ))}
+          {goal != null && goal > bottom && goal < top && (
+            <Line
+              x1={leftEdge}
+              x2={chartWidth - 10}
+              y1={y(goal)}
+              y2={y(goal)}
+              stroke={color}
+              strokeOpacity={0.55}
+              strokeDasharray="4 4"
+            />
+          )}
           {!bars && (
             <Path d={path} fill="none" stroke={color} strokeWidth={2} />
           )}
@@ -256,10 +282,10 @@ export function DailyValueChart({
                 y={p.value === null ? 110 : y(p.value) - 10}
                 textAnchor="middle"
                 fill={p.value === null ? C.muted : C.ink}
-                fontSize={12}
+                fontSize={11}
                 fontFamily={font.medium}
               >
-                {p.value === null ? "—" : format(p.value)}
+                {p.value === null ? "—" : formatCompact(p.value)}
               </SvgText>
               <SvgText
                 x={x(i)}
@@ -277,7 +303,7 @@ export function DailyValueChart({
       </ScrollView>
       {selectedPoint ? (
         <T kind="small" accessibilityLiveRegion="polite" style={{ color }}>
-          {selectedPoint.date} ·{" "}
+          {formatReadableDate(selectedPoint.date)} ·{" "}
           {selectedPoint.value === null
             ? "Not recorded"
             : format(selectedPoint.value) + " " + unit}

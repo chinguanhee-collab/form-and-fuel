@@ -20,7 +20,14 @@ export function StrengthProgress({ date }: { date: string }) {
   const weightUnit = useStoreSelector(
     (s) => s.state.preferences?.weightUnit ?? "kg",
   );
-  const ids = useMemo(() => recordedExercises(sessions, date), [sessions, date]);
+  const ids = useMemo(() => {
+    const raw = recordedExercises(sessions, date);
+    return [...raw].sort((a, b) => {
+      const lastA = strengthHistory(sessions, a, date).at(-1)?.date ?? "";
+      const lastB = strengthHistory(sessions, b, date).at(-1)?.date ?? "";
+      return lastB.localeCompare(lastA);
+    });
+  }, [sessions, date]);
   const [selection, setSelection] = useState("");
   const id = ids.includes(selection) ? selection : ids[0];
   const history = useMemo(
@@ -32,15 +39,48 @@ export function StrengthProgress({ date }: { date: string }) {
   const best = useMemo(
     () =>
       history.length
-        ? history.reduce((prior, row) =>
-            row.bestLoad > prior.bestLoad ||
-            (row.bestLoad === prior.bestLoad && row.bestReps > prior.bestReps)
+        ? history.reduce((prior, row) => {
+            if (tracking === "duration")
+              return (row.seconds ?? 0) > (prior.seconds ?? 0) ? row : prior;
+            if (tracking === "distance")
+              return (row.metres ?? 0) > (prior.metres ?? 0) ? row : prior;
+            return row.bestLoad > prior.bestLoad ||
+              (row.bestLoad === prior.bestLoad && row.bestReps > prior.bestReps)
               ? row
-              : prior,
-          )
+              : prior;
+          })
         : null,
-    [history],
+    [history, tracking],
   );
+  const trendDelta = useMemo(() => {
+    if (recent.length < 2) return null;
+    const newest = recent[0],
+      oldest = recent[recent.length - 1];
+    if (tracking === "duration") {
+      const diff = (newest.seconds ?? 0) - (oldest.seconds ?? 0);
+      return diff !== 0
+        ? `${diff > 0 ? "+" : "−"}${Math.abs(diff)}s over ${recent.length} sessions`
+        : null;
+    }
+    if (tracking === "distance") {
+      const diff = (newest.metres ?? 0) - (oldest.metres ?? 0);
+      return diff !== 0
+        ? `${diff > 0 ? "+" : "−"}${Math.abs(diff)}m over ${recent.length} sessions`
+        : null;
+    }
+    const diff = newest.bestLoad - oldest.bestLoad;
+    if (Math.abs(diff) >= 0.25) {
+      const shown =
+        weightUnit === "lb"
+          ? Math.round(kgToLb(Math.abs(diff)) * 10) / 10
+          : Math.round(Math.abs(diff) * 10) / 10;
+      return `${diff > 0 ? "+" : "−"}${shown} ${weightUnit} over ${recent.length} sessions`;
+    }
+    const repDiff = newest.bestReps - oldest.bestReps;
+    return repDiff !== 0
+      ? `${repDiff > 0 ? "+" : "−"}${Math.abs(repDiff)} reps over ${recent.length} sessions`
+      : null;
+  }, [recent, tracking, weightUnit]);
   return (
     <View style={{ gap: 14 }}>
       <T kind="heading">Exercise progress</T>
@@ -88,8 +128,20 @@ export function StrengthProgress({ date }: { date: string }) {
             })}
           </ScrollView>
           <Panel style={{ padding: 16, borderRadius: 22, gap: 12 }}>
-            <T kind="heading">{exerciseById[id]?.name ?? id}</T>
-            {best && tracking === "reps" && (
+            <Row style={{ flexWrap: "wrap", gap: 8 }}>
+              <T kind="heading" style={{ flex: 1 }}>
+                {exerciseById[id]?.name ?? id}
+              </T>
+              {trendDelta && (
+                <T
+                  kind="small"
+                  style={{ color: "#8dcfa5", fontFamily: font.semibold }}
+                >
+                  {trendDelta}
+                </T>
+              )}
+            </Row>
+            {best && (
               <Row
                 style={{
                   backgroundColor: "rgba(242, 119, 126, 0.10)",
@@ -107,7 +159,7 @@ export function StrengthProgress({ date }: { date: string }) {
                       fontFamily: font.semibold,
                     }}
                   >
-                    Best recorded load
+                    Personal best · {formatShortDate(best.date)}
                   </T>
                   <T
                     style={{
@@ -116,8 +168,11 @@ export function StrengthProgress({ date }: { date: string }) {
                       lineHeight: 24,
                     }}
                   >
-                    {formatWeight(best.bestLoad, weightUnit)} × {best.bestReps}{" "}
-                    reps
+                    {tracking === "reps"
+                      ? `${formatWeight(best.bestLoad, weightUnit)} × ${best.bestReps} reps`
+                      : tracking === "duration"
+                        ? `${best.seconds} seconds`
+                        : `${best.metres} metres`}
                   </T>
                 </View>
                 <View

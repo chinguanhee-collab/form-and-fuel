@@ -20,10 +20,7 @@ import {
 import { localDate, sleepLabel } from "./model";
 import { useStore, useStoreActions, useStoreSelector } from "./store";
 import { Button, C, ErrorText, Panel, Row, styles, T } from "./ui";
-import {
-  WatchActivityIcon,
-  WatchRestingHeartIcon,
-} from "./WatchActivityIcon";
+import { WatchActivityIcon } from "./WatchActivityIcon";
 import { WatchDetail } from "./WatchDetail";
 import { useAppNavigation } from "./AppShell";
 import type { WatchWorkout } from "./health-workouts";
@@ -568,6 +565,9 @@ function WatchSummaryContent({ date }: { date: string }) {
     healthConnect?.syncedAt ?? 0,
   );
   if (!healthConnect && !googleHealth) return null;
+  // Resting HR already lives in the DailyOverview summary grid; only show this
+  // card when there are synced watch workouts for the selected date.
+  if (!day?.workouts?.length) return null;
   return (
     <Panel style={{ padding: 16, borderRadius: 22, gap: 0 }}>
       <Row
@@ -613,48 +613,7 @@ function WatchSummaryContent({ date }: { date: string }) {
           onClose={() => setDetail(null)}
         />
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="View heart-rate details"
-        onPress={() => showDetail("heart")}
-        style={({ pressed }) => ({
-          paddingVertical: 12,
-          borderBottomWidth: day?.workouts?.length ? 1 : 0,
-          borderBottomColor: "#222222",
-          opacity: pressed ? 0.75 : 1,
-        })}
-      >
-        <Row style={{ gap: 12 }}>
-          <View
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 12,
-              backgroundColor: C.raised,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <WatchRestingHeartIcon />
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <T>Resting heart rate</T>
-            <T kind="small" style={{ color: C.muted }}>
-              {resting
-                ? direct
-                  ? "Google Health"
-                  : "Health Connect"
-                : "Tap for daily chart"}
-            </T>
-          </View>
-          <T style={styles.numeric}>
-            {resting ? `${resting.value} bpm` : "—"}
-          </T>
-          <ChevronRight size={16} color={C.muted} />
-        </Row>
-      </Pressable>
-      {day?.workouts?.length ? (
-        day.workouts.map((workout, idx) => {
+      {day.workouts.map((workout, idx) => {
           const avgHr = workout.averageHeartRate ?? workout.heartRate?.average;
           const peakHr = workout.heartRate?.peak;
           const cat = watchCategory(workout);
@@ -716,11 +675,7 @@ function WatchSummaryContent({ date }: { date: string }) {
             </Pressable>
           );
         })
-      ) : (
-        <T kind="small" style={{ color: C.muted, paddingTop: 4 }}>
-          No synced workouts
-        </T>
-      )}
+      }
     </Panel>
   );
 }

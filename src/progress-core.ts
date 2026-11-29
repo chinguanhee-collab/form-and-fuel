@@ -9,13 +9,14 @@ import { canonicalExerciseId } from "./exerciseMetadata";
 export function progressDays(state: AppState, end: string, count: number) {
   return Array.from({ length: count }, (_, i) => {
     const date = shiftDate(end, i - count + 1);
+    const hasMeals = state.meals.some((m) => m.date === date);
+    const mealTotals = hasMeals ? totalsFor(state, date) : null;
     return {
       date,
       sessions: state.sessions.filter((s) => s.date === date && s.completedAt)
         .length,
-      calories: state.meals.some((m) => m.date === date)
-        ? totalsFor(state, date).calories
-        : null,
+      calories: mealTotals ? mealTotals.calories : null,
+      protein: mealTotals ? mealTotals.protein : null,
       sleep: recoveryFor(state, date).sleepMinutes,
       weight: state.weightHistory?.[date] ?? null,
       restingHeartRate:
