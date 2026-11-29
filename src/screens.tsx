@@ -1389,6 +1389,29 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
   return (
     <>
       <Heading title="Muscle explorer" />
+      <Row style={{ gap: 8, alignItems: "center" }}>
+        <Field
+          label="Search exercises"
+          hideLabel
+          value={query}
+          returnKeyType="search"
+          onChangeText={(value) => {
+            setQuery(value);
+            setVisible(12);
+          }}
+          placeholder="Search exercises, muscle or equipment"
+        />
+        {query.length > 0 && (
+          <Button
+            compact
+            label="Clear"
+            onPress={() => {
+              setQuery("");
+              setVisible(12);
+            }}
+          />
+        )}
+      </Row>
       {!query.trim() && (
         <View
           style={{
@@ -1531,7 +1554,7 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
           </View>
         </View>
       )}
-      <View style={styles.divider} />
+      {!query.trim() && <View style={styles.divider} />}
       <Section
         title="Exercise library"
         action={
@@ -1551,16 +1574,6 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
           </View>
         }
       >
-        <Field
-          label="Search exercises"
-          hideLabel
-          value={query}
-          onChangeText={(value) => {
-            setQuery(value);
-            setVisible(12);
-          }}
-          placeholder="Search exercises, muscle or equipment"
-        />
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
