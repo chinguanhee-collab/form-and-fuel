@@ -15,6 +15,7 @@ import * as DocumentPicker from "expo-document-picker";
 import {
   Activity,
   CalendarDays,
+  Camera,
   Check,
   ChevronLeft,
   Dumbbell,
@@ -97,11 +98,13 @@ import {
   useHealthConnect,
 } from "./HealthConnect";
 import { SuggestedRoutineForm, TargetCalculator } from "./PlanningForms";
+import { MealPhotoScanner } from "./MealPhotoScanner";
 import { goals, weekdayLabels } from "./planning";
 
 export type Editor = {
   kind:
     | "meal"
+    | "scanMeal"
     | "dish"
     | "targets"
     | "calculateTargets"
@@ -238,6 +241,7 @@ function EditorContent({
   }, [exit, onRegisterBackClose]);
   const title = {
     meal: editor.id ? "Edit meal" : "Log a meal",
+    scanMeal: "Scan food photo",
     dish: "Edit dish",
     targets: "Daily targets",
     calculateTargets: "Calculate targets",
@@ -260,6 +264,7 @@ function EditorContent({
       wide={editor.kind === "session"}
       bottomSheet={[
         "meal",
+        "scanMeal",
         "dish",
         "weighIn",
         "recovery",
@@ -293,7 +298,19 @@ function EditorContent({
         )}
         <View style={{ gap: 20, display: pending ? "none" : "flex" }}>
           {editor.kind === "meal" && (
-            <MealForm date={editor.date} id={editor.id} onClose={onClose} />
+            <MealForm
+              date={editor.date}
+              id={editor.id}
+              onClose={onClose}
+              onScanPhoto={() => onOpen({ kind: "scanMeal", date: editor.date })}
+            />
+          )}
+          {editor.kind === "scanMeal" && (
+            <ScanMealDraft
+              date={editor.date}
+              onClose={onClose}
+              onManual={() => onOpen({ kind: "meal", date: editor.date })}
+            />
           )}
           {editor.kind === "dish" && (
             <DishForm id={editor.id!} onClose={onClose} />
@@ -405,14 +422,36 @@ function EditorContent({
   );
 }
 
+function ScanMealDraft({
+  date,
+  onClose,
+  onManual,
+}: {
+  date: string;
+  onClose: () => void;
+  onManual: () => void;
+}) {
+  const [dirty, setDirty] = useState(false);
+  useDraftGuard(dirty, "You have an unsaved meal scan.");
+  return (
+    <MealPhotoScanner
+      date={date}
+      onClose={onClose}
+      onManual={onManual}
+      onDirtyChange={setDirty}
+    />
+  );
+}
 function MealForm({
   date,
   id,
   onClose,
+  onScanPhoto,
 }: {
   date: string;
   id?: string;
   onClose: () => void;
+  onScanPhoto?: () => void;
 }) {
   const { state, dispatch } = useStore(),
     old = state.meals.find((m) => m.id === id);
@@ -479,6 +518,14 @@ function MealForm({
   }
   return (
     <>
+      {!old && onScanPhoto && (
+        <Button
+          fullWidth
+          icon={<Camera size={16} color={C.ink} />}
+          label="Scan food photo instead"
+          onPress={onScanPhoto}
+        />
+      )}
       <Field
         label="Dish name"
         value={name}
