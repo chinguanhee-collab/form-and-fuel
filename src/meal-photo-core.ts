@@ -28,10 +28,31 @@ export type MealPhotoEstimate = {
 };
 
 export const MEAL_SCAN_MODELS = [
-  "gemini-4-hydrogen",
-  "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-4-hydrogen",
 ] as const;
+
+const MODEL_TIMEOUT_MS = 14000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error("Request timed out.")),
+      ms,
+    );
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 export const PORTION_MULTIPLIERS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
@@ -248,6 +269,15 @@ const BASE_PROMPT = [
   "Make sure total calories are consistent with the macros (roughly 4*protein + 4*carbs + 9*fat) and the sum of item calories.",
 ].join(" ");
 
+const DESCRIBE_PROMPT = [
+  "You are a practical nutritionist calculating calories and macros from a user's written meal description for a fitness tracker.",
+  "Estimate realistic calories (kcal), protein (g), carbs (g), and fat (g) for ALL food and drinks mentioned.",
+  "Respect any explicit weights, counts, or modifiers (like '200g', 'half rice', 'extra chicken', 'no sugar', 'less oil'). When sizes are not specified, assume standard everyday serving sizes (including common Asian and Western dishes) and mention key assumptions briefly in note.",
+  "If the text does not describe any food, snack, or drink, set isFood=false and explain briefly in note.",
+  "Keep the meal name concise (2-6 words). Break each food/drink component into items with portion and calories.",
+  "Make sure total calories are consistent with the macros (roughly 4*protein + 4*carbs + 9*fat) and the sum of item calories.",
+].join(" ");
+
 let cachedAi: ReturnType<typeof getAI> | null = null;
 function getAiClient() {
   if (!cachedAi) {
@@ -265,6 +295,8 @@ function shouldTryNextModel(error: unknown): boolean {
     msg.includes("404") ||
     msg.includes("high demand") ||
     msg.includes("deadline") ||
+    msg.includes("timed out") ||
+    msg.includes("timeout") ||
     msg.includes("unavailable") ||
     msg.includes("overloaded")
   );
@@ -305,7 +337,60 @@ export async function analyzeMealPhoto({
           responseSchema: mealResponseSchema,
         },
       });
-      const result = await model.generateContent([prompt, imagePart]);
+      const result = await withTimeout(
+        model.generateContent([prompt, imagePart]),
+        MODEL_TIMEOUT_MS,
+      );
+      const text = result.response.text();
+      return parseMealScanResponse(text);
+    } catch (error) {
+      lastError = error;
+      if (!shouldTryNextModel(error)) {
+        break;
+      }
+    }
+  }
+
+  throw new Error(friendlyMealScanError(lastError));
+}
+
+export async function analyzeMealDescription({
+  description,
+  hint,
+}: {
+  description: string;
+  hint?: string;
+}): Promise<MealPhotoEstimate> {
+  const cleaned = description.replace(/\s+/g, " ").trim();
+  if (cleaned.length < 2) {
+    throw new Error("Type what you ate first (e.g. 'chicken rice and iced tea').");
+  }
+  const ai = getAiClient();
+  const promptParts = [
+    DESCRIBE_PROMPT,
+    `Meal description: ${cleaned.slice(0, 400)}`,
+  ];
+  if (hint?.trim()) {
+    promptParts.push(`Additional adjustment: ${hint.trim().slice(0, 160)}`);
+  }
+  const prompt = promptParts.join("\n\n");
+
+  let lastError: unknown = null;
+  for (const modelName of MEAL_SCAN_MODELS) {
+    try {
+      const model = getGenerativeModel(ai, {
+        model: modelName,
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 1024,
+          responseMimeType: "application/json",
+          responseSchema: mealResponseSchema,
+        },
+      });
+      const result = await withTimeout(
+        model.generateContent(prompt),
+        MODEL_TIMEOUT_MS,
+      );
       const text = result.response.text();
       return parseMealScanResponse(text);
     } catch (error) {
