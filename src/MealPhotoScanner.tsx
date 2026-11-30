@@ -7,7 +7,7 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
 import { File as ExpoFile } from "expo-file-system";
 import { Camera, ImageIcon, RotateCcw, Sparkles } from "./icons";
 import { useStore } from "./store";
@@ -252,18 +252,36 @@ export function MealPhotoScanner({
     }
   }
 
-  async function handleNativePick() {
+  async function handleNativeImage(source: "camera" | "gallery") {
     setScanError("");
     try {
-      const picked = await DocumentPicker.getDocumentAsync({
-        type: "image/*",
-        copyToCacheDirectory: true,
-      });
+      const perm =
+        source === "camera"
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        setScanError(
+          source === "camera"
+            ? "Camera permission is needed to take a meal photo. You can enable it in your phone Settings or pick from gallery."
+            : "Photo library permission is needed to pick a meal photo. You can enable it in your phone Settings.",
+        );
+        return;
+      }
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ["images"],
+        quality: 0.72,
+        base64: true,
+        allowsEditing: false,
+      };
+      const picked =
+        source === "camera"
+          ? await ImagePicker.launchCameraAsync(options)
+          : await ImagePicker.launchImageLibraryAsync(options);
       if (picked.canceled || !picked.assets?.[0]) return;
       const asset = picked.assets[0];
       setScanning(true);
       const mimeType = normalizeImageMime(asset.mimeType);
-      const base64 = await new ExpoFile(asset.uri).base64();
+      const base64 = asset.base64 || (await new ExpoFile(asset.uri).base64());
       await runPhotoScan({
         previewUri: asset.uri,
         base64,
@@ -287,7 +305,7 @@ export function MealPhotoScanner({
       }
       return;
     }
-    void handleNativePick();
+    void handleNativeImage("camera");
   }
 
   function triggerGallery() {
@@ -298,7 +316,7 @@ export function MealPhotoScanner({
       }
       return;
     }
-    void handleNativePick();
+    void handleNativeImage("gallery");
   }
 
   function submit() {
@@ -481,18 +499,16 @@ export function MealPhotoScanner({
               fullWidth
               testID="scan-take-photo"
               icon={<Camera size={16} color={C.bg} />}
-              label={Platform.OS === "web" ? "Take photo" : "Choose food photo"}
+              label="Take photo"
               onPress={triggerCamera}
             />
-            {Platform.OS === "web" && (
-              <Button
-                fullWidth
-                testID="scan-pick-gallery"
-                icon={<ImageIcon size={16} color={C.ink} />}
-                label="Choose from gallery"
-                onPress={triggerGallery}
-              />
-            )}
+            <Button
+              fullWidth
+              testID="scan-pick-gallery"
+              icon={<ImageIcon size={16} color={C.ink} />}
+              label="Choose from gallery"
+              onPress={triggerGallery}
+            />
           </View>
           <Button
             compact
@@ -693,14 +709,12 @@ export function MealPhotoScanner({
                   label="Try another photo"
                   onPress={triggerCamera}
                 />
-                {Platform.OS === "web" && (
-                  <Button
-                    compact
-                    icon={<ImageIcon size={14} color={C.ink} />}
-                    label="Gallery"
-                    onPress={triggerGallery}
-                  />
-                )}
+                <Button
+                  compact
+                  icon={<ImageIcon size={14} color={C.ink} />}
+                  label="Gallery"
+                  onPress={triggerGallery}
+                />
               </>
             ) : (
               <Button
