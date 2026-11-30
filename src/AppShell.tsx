@@ -537,7 +537,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                   : {})}
                 testID="scan-meal-fab"
                 accessibilityRole="button"
-                accessibilityLabel="Scan food photo to log meal"
+                accessibilityLabel="Scan or describe a meal to log"
                 onPress={() => setEditor({ kind: "scanMeal", date })}
                 style={({ pressed }) => ({
                   position: "absolute",

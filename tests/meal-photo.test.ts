@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  analyzeMealDescription,
   friendlyMealScanError,
   normalizeImageMime,
   parseMealScanResponse,
@@ -112,5 +113,12 @@ test("normalizeImageMime and friendlyMealScanError handle edge cases", () => {
   assert.match(
     friendlyMealScanError(new Error("429 RESOURCE_EXHAUSTED")),
     /busy right now/i,
+  );
+});
+
+test("analyzeMealDescription rejects blank descriptions before network call", async () => {
+  await assert.rejects(
+    () => analyzeMealDescription({ description: "   " }),
+    /Type what you ate/i,
   );
 });
