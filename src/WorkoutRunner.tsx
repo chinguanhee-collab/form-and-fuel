@@ -15,6 +15,7 @@ import {
   lbToKg,
   type LoggedSet,
   type Session,
+  type SetLoadMode,
   type WeightUnit,
   uid,
 } from "./model";
@@ -22,6 +23,7 @@ import {
   createLoggedSet,
   exerciseById,
   findExercises,
+  isBodyweightExercise,
   motionIds,
   trackingKind,
 } from "./library";
@@ -34,8 +36,101 @@ import { MotionSurface } from "./MotionSurface";
 import { useWorkoutClock } from "./useWorkoutClock";
 import { WorkoutRestCue } from "./WorkoutRestCue";
 import { MotionSketch } from "./MotionSketch";
-import { Button, C, ErrorText, Field, Panel, Row, styles, T } from "./ui";
+import {
+  Button,
+  C,
+  ErrorText,
+  Field,
+  Panel,
+  Row,
+  styles,
+  T,
+  useSheetFooter,
+  useSheetRedFlash,
+} from "./ui";
 import { font } from "./typography";
+
+function FloatingPill({
+  label,
+  accessibilityLabel,
+  onPress,
+  primary = false,
+  selected = false,
+  disabled = false,
+  grow = false,
+  compact = false,
+  circle = false,
+  testID,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  onPress: () => void;
+  primary?: boolean;
+  selected?: boolean;
+  disabled?: boolean;
+  grow?: boolean;
+  compact?: boolean;
+  circle?: boolean;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flex: grow ? 1 : undefined,
+        minHeight: primary ? 50 : circle ? 46 : compact ? 36 : 42,
+        minWidth: circle ? 46 : undefined,
+        paddingHorizontal: circle ? 10 : primary ? 20 : compact ? 13 : 16,
+        borderRadius: 999,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: primary
+          ? C.ink
+          : selected
+            ? "#30303a"
+            : "rgba(24, 24, 29, 0.92)",
+        borderWidth: 1,
+        borderColor: primary
+          ? "rgba(255,255,255,0.9)"
+          : selected
+            ? "rgba(255,255,255,0.34)"
+            : "rgba(255,255,255,0.14)",
+        opacity: disabled ? 0.42 : pressed ? 0.78 : 1,
+        ...(Platform.OS === "web"
+          ? ({
+              backdropFilter: "blur(14px)",
+              boxShadow: primary
+                ? "0 12px 28px rgba(0, 0, 0, 0.6)"
+                : "0 8px 18px rgba(0, 0, 0, 0.42)",
+            } as any)
+          : {
+              shadowColor: "#000000",
+              shadowOffset: { width: 0, height: 6 },
+              shadowOpacity: 0.4,
+              shadowRadius: 12,
+              elevation: 6,
+            }),
+      })}
+    >
+      <T
+        kind="small"
+        numberOfLines={1}
+        style={{
+          color: primary ? C.bg : C.ink,
+          fontFamily: primary ? font.semibold : font.medium,
+          fontSize: primary ? 15 : compact ? 12.5 : 13.5,
+        }}
+      >
+        {label}
+      </T>
+    </Pressable>
+  );
+}
 
 const clock = (ms: number) => {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
@@ -390,8 +485,8 @@ function RestStage({
   exerciseName,
   setIndex,
   setCount,
-  event,
   onSwapNext,
+  onReadyChange,
 }: {
   session: Session;
   runner: ReturnType<typeof runnerFor>;
@@ -399,8 +494,8 @@ function RestStage({
   exerciseName: string;
   setIndex: number;
   setCount: number;
-  event: (event: WorkoutEvent) => void;
   onSwapNext: () => void;
+  onReadyChange: (ready: boolean) => void;
 }) {
   const { now, visible } = useWorkoutClock(
     session.restUntil != null,
@@ -413,15 +508,20 @@ function RestStage({
   );
   const remaining = Math.max(0, (session.restUntil ?? now) - now),
     ready = remaining === 0;
+  useSheetRedFlash(ready);
+  useEffect(() => {
+    onReadyChange(ready);
+    return () => onReadyChange(false);
+  }, [ready, onReadyChange]);
   const totalMs = Math.max(1000, runner.restSeconds * 1000);
   const progress = Math.min(1, Math.max(0, (totalMs - remaining) / totalMs));
-  const ringRadius = 66;
+  const ringRadius = 70;
   const ringCircumference = 2 * Math.PI * ringRadius;
   return (
     <MotionSurface
       motionKey={`${session.id}:${session.restUntil}:${ready ? "ready" : "rest"}`}
       active={visible}
-      style={{ minHeight: 360 }}
+      style={{ minHeight: 330 }}
     >
       <WorkoutRestCue
         ready={ready}
@@ -431,17 +531,35 @@ function RestStage({
         nextExerciseName={exerciseName}
       >
         <Row>
-          <StageHeading
-            label={ready ? "Rest complete" : "Rest"}
-            focusOnLabelChange={false}
+          <View
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 5,
+              borderRadius: 999,
+              backgroundColor: ready
+                ? "rgba(255, 255, 255, 0.95)"
+                : "rgba(255, 255, 255, 0.08)",
+            }}
           >
-            {ready ? "Rest complete" : "Rest"}
-          </StageHeading>
+            <T
+              kind="small"
+              accessibilityRole="header"
+              accessibilityLiveRegion="polite"
+              style={{
+                color: ready ? "#b91c1c" : C.ink,
+                fontFamily: font.semibold,
+                letterSpacing: 0.4,
+                fontSize: 12,
+              }}
+            >
+              {ready ? "TIME’S UP · NEXT SET" : "RESTING"}
+            </T>
+          </View>
           {Platform.OS === "web" &&
+            !ready &&
             (notifPermission === "default" || notifPermission === "granted") && (
-              <Button
+              <FloatingPill
                 compact
-                variant="subtle"
                 selected={notifPermission === "granted"}
                 label={
                   notifPermission === "granted"
@@ -461,42 +579,42 @@ function RestStage({
           style={{
             alignItems: "center",
             justifyContent: "center",
-            height: 156,
+            height: 168,
             position: "relative",
           }}
         >
           <Svg
-            width={156}
-            height={156}
-            viewBox="0 0 156 156"
+            width={168}
+            height={168}
+            viewBox="0 0 168 168"
             style={{ position: "absolute" }}
           >
             <Circle
-              cx={78}
-              cy={78}
+              cx={84}
+              cy={84}
               r={ringRadius}
-              stroke="#2a2a2a"
+              stroke={ready ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.12)"}
               strokeWidth={8}
               fill="none"
             />
             <Circle
-              cx={78}
-              cy={78}
+              cx={84}
+              cy={84}
               r={ringRadius}
-              stroke={C.accent}
+              stroke={ready ? "#ffffff" : C.accent}
               strokeWidth={8}
               strokeLinecap="round"
               fill="none"
               strokeDasharray={`${ringCircumference}`}
               strokeDashoffset={ringCircumference * progress}
               rotation={-90}
-              origin="78, 78"
+              origin="84, 84"
             />
           </Svg>
           <T
             kind="number"
             testID="workout-countdown"
-            style={{ fontSize: 42, lineHeight: 50, textAlign: "center" }}
+            style={{ fontSize: 46, lineHeight: 54, textAlign: "center" }}
           >
             {clock(remaining)}
           </T>
@@ -504,11 +622,11 @@ function RestStage({
         {current && (
           <View
             style={{
-              backgroundColor: C.surfaceSubtle,
-              borderRadius: 16,
+              backgroundColor: "rgba(16, 16, 20, 0.82)",
+              borderRadius: 18,
               padding: 12,
               borderWidth: 1,
-              borderColor: C.lineSubtle,
+              borderColor: "rgba(255,255,255,0.1)",
             }}
           >
             <Row style={{ gap: 12 }}>
@@ -527,9 +645,8 @@ function RestStage({
                   {exerciseName}
                 </T>
               </View>
-              <Button
+              <FloatingPill
                 compact
-                variant="subtle"
                 label="Swap"
                 accessibilityLabel="Swap next exercise"
                 onPress={onSwapNext}
@@ -537,66 +654,6 @@ function RestStage({
             </Row>
           </View>
         )}
-        {ready ? (
-          <Button
-            primary
-            fullWidth
-            label="Start next"
-            onPress={() =>
-              current &&
-              event({ kind: "startNext", now: Date.now(), setId: current.id })
-            }
-          />
-        ) : (
-          <Row style={{ gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Button
-                fullWidth
-                label="Skip rest"
-                onPress={() => event({ kind: "skipRest", now: Date.now() })}
-              />
-            </View>
-            <Button
-              compact
-              variant="subtle"
-              label="+30s"
-              accessibilityLabel="Add 30 seconds of rest"
-              onPress={() =>
-                event({ kind: "extendRest", now: Date.now(), seconds: 30 })
-              }
-            />
-          </Row>
-        )}
-        <View
-          style={{
-            flexDirection: "row",
-            backgroundColor: C.surfaceSubtle,
-            borderWidth: 1,
-            borderColor: C.lineSubtle,
-            borderRadius: 999,
-            padding: 3,
-            gap: 4,
-          }}
-        >
-          {([60, 90, 120] as const).map((seconds) => {
-            const selected = seconds === runner.restSeconds;
-            return (
-              <View key={seconds} style={{ flex: 1 }}>
-                <Button
-                  compact
-                  fullWidth
-                  variant={selected ? "subtle" : "ghost"}
-                  selected={selected}
-                  label={`${seconds}s`}
-                  accessibilityLabel={`${seconds} seconds`}
-                  onPress={() =>
-                    event({ kind: "restDuration", now: Date.now(), seconds })
-                  }
-                />
-              </View>
-            );
-          })}
-        </View>
       </WorkoutRestCue>
     </MotionSurface>
   );
@@ -618,11 +675,11 @@ function StepChip({
       onPress={onPress}
       style={({ pressed }) => ({
         flex: 1,
-        minHeight: 40,
-        borderRadius: 11,
-        backgroundColor: C.raised,
+        minHeight: 38,
+        borderRadius: 999,
+        backgroundColor: "rgba(32, 32, 38, 0.92)",
         borderWidth: 1,
-        borderColor: C.lineSubtle,
+        borderColor: "rgba(255,255,255,0.12)",
         alignItems: "center",
         justifyContent: "center",
         opacity: pressed ? 0.72 : 1,
@@ -642,6 +699,7 @@ function ActiveSet({
   onEntry,
   onComplete,
   onInvalid,
+  completeRef,
 }: {
   set: LoggedSet;
   paused: boolean;
@@ -649,15 +707,24 @@ function ActiveSet({
   onEntry: (patch: SetPatch) => void;
   onComplete: (patch: SetPatch) => void;
   onInvalid: (message: string | null) => void;
+  completeRef: React.MutableRefObject<(() => void) | null>;
 }) {
   const tracking = trackingKind(set.exerciseId);
+  const isBwExercise = isBodyweightExercise(set.exerciseId);
   const isLb = weightUnit === "lb";
+  const [loadMode, setLoadMode] = useState<SetLoadMode>(() =>
+    isBwExercise
+      ? (set.loadMode ?? (set.weightKg > 0 ? "weighted" : "bodyweight"))
+      : "weighted",
+  );
   const [weight, setWeight] = useState(
       String(isLb ? kgToLb(set.weightKg) : set.weightKg),
     ),
     [amount, setAmount] = useState(initialSetAmount(set, tracking)),
     [error, setError] = useState("");
+  const usingBodyweight = isBwExercise && loadMode === "bodyweight";
   function toKgText(displayWeight: string) {
+    if (usingBodyweight) return "0";
     if (!isLb) return displayWeight;
     const trimmed = displayWeight.trim();
     if (!trimmed) return "";
@@ -674,15 +741,48 @@ function ActiveSet({
     onInvalid(invalid);
     return () => onInvalid(null);
   }, [invalid, onInvalid]);
-  function edit(nextWeight: string, nextAmount: string) {
+
+  function edit(
+    nextWeight: string,
+    nextAmount: string,
+    nextMode: SetLoadMode = loadMode,
+  ) {
     setWeight(nextWeight);
     setAmount(nextAmount);
+    const effectiveWeight =
+      isBwExercise && nextMode === "bodyweight" ? "0" : nextWeight;
     try {
-      onEntry(parseSetEntry(toKgText(nextWeight), nextAmount, tracking));
+      const kgText =
+        isBwExercise && nextMode === "bodyweight"
+          ? "0"
+          : isLb
+            ? (() => {
+                const t = effectiveWeight.trim();
+                const n = Number(t);
+                return t && Number.isFinite(n) ? String(lbToKg(n)) : t;
+              })()
+            : effectiveWeight;
+      onEntry({
+        ...parseSetEntry(kgText, nextAmount, tracking),
+        ...(isBwExercise ? { loadMode: nextMode } : {}),
+      });
       setError("");
     } catch {
       /* Keep the editable draft; completion/exit validates it. */
     }
+  }
+  function switchLoadMode(nextMode: SetLoadMode) {
+    if (nextMode === loadMode) return;
+    setLoadMode(nextMode);
+    const nextW =
+      nextMode === "bodyweight"
+        ? "0"
+        : Number(weight) > 0
+          ? weight
+          : isLb
+            ? "10"
+            : "5";
+    edit(nextW, amount, nextMode);
   }
   function step(value: string, delta: number, minimum: number) {
     const n = Number(value);
@@ -693,6 +793,23 @@ function ActiveSet({
       ),
     );
   }
+  useEffect(() => {
+    completeRef.current = () => {
+      try {
+        onComplete({
+          ...parseSetEntry(toKgText(weight), amount, tracking),
+          ...(isBwExercise ? { loadMode } : {}),
+        });
+        setError("");
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    };
+    return () => {
+      completeRef.current = null;
+    };
+  });
+
   const bigStep = isLb ? 5 : 2.5;
   const smallStep = isLb ? 1 : 0.5;
   const label =
@@ -702,41 +819,95 @@ function ActiveSet({
         ? "Seconds"
         : "Metres";
   const increment = tracking === "reps" ? 1 : tracking === "duration" ? 5 : 10;
+  const bigRepStep = tracking === "reps" ? 2 : increment * 2;
+  const weightFieldLabel = isBwExercise
+    ? isLb
+      ? "Added weight (+lb)"
+      : "Added weight (+kg)"
+    : isLb
+      ? "Weight (lb)"
+      : "Weight (kg)";
+
   return (
-    <View style={{ gap: 16, display: paused ? "none" : "flex" }}>
-      <Row style={{ alignItems: "flex-start", gap: 10 }}>
-        <View style={{ flex: 1.25, gap: 8 }}>
-          <Field
-            label={isLb ? "Weight (lb)" : "Weight (kg)"}
-            value={weight}
-            editable={!paused}
-            keyboardType="decimal-pad"
-            onChangeText={(v) => edit(v, amount)}
-          />
-          <View style={{ flexDirection: "row", gap: 5 }}>
-            <StepChip
-              label={`−${bigStep}`}
-              accessibilityLabel={`Decrease weight by ${bigStep} ${weightUnit}`}
-              onPress={() => edit(step(weight, -bigStep, 0), amount)}
-            />
-            <StepChip
-              label="−"
-              accessibilityLabel={`Decrease weight by ${smallStep} ${weightUnit}`}
-              onPress={() => edit(step(weight, -smallStep, 0), amount)}
-            />
-            <StepChip
-              label="+"
-              accessibilityLabel={`Increase weight by ${smallStep} ${weightUnit}`}
-              onPress={() => edit(step(weight, smallStep, 0), amount)}
-            />
-            <StepChip
-              label={`+${bigStep}`}
-              accessibilityLabel={`Increase weight by ${bigStep} ${weightUnit}`}
-              onPress={() => edit(step(weight, bigStep, 0), amount)}
-            />
-          </View>
+    <View style={{ gap: 14, display: paused ? "none" : "flex" }}>
+      {isBwExercise && (
+        <View
+          accessibilityRole="tablist"
+          style={{
+            flexDirection: "row",
+            backgroundColor: "#0c0c0f",
+            borderWidth: 1,
+            borderColor: "#2b2b33",
+            borderRadius: 999,
+            padding: 3,
+            gap: 4,
+          }}
+        >
+          {(
+            [
+              { id: "bodyweight", text: "Bodyweight" },
+              {
+                id: "weighted",
+                text: isLb ? "Weighted (+lb)" : "Weighted (+kg)",
+              },
+            ] as const
+          ).map(({ id, text }) => {
+            const active = loadMode === id;
+            return (
+              <Pressable
+                key={id}
+                testID={`load-mode-${id}`}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => switchLoadMode(id)}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  minHeight: 36,
+                  borderRadius: 999,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: active ? "#272731" : "transparent",
+                  opacity: pressed ? 0.78 : 1,
+                })}
+              >
+                <T
+                  kind="small"
+                  style={{
+                    color: active ? C.ink : C.muted,
+                    fontFamily: active ? font.semibold : font.medium,
+                    fontSize: 12.5,
+                  }}
+                >
+                  {text}
+                </T>
+              </Pressable>
+            );
+          })}
         </View>
-        <View style={{ flex: 0.75, gap: 8 }}>
+      )}
+
+      {usingBodyweight ? (
+        <View style={{ gap: 10 }}>
+          <Row
+            style={{
+              backgroundColor: "rgba(141, 207, 165, 0.09)",
+              borderWidth: 1,
+              borderColor: "rgba(141, 207, 165, 0.25)",
+              borderRadius: 14,
+              paddingHorizontal: 12,
+              paddingVertical: 9,
+            }}
+          >
+            <T
+              kind="small"
+              style={{ color: C.success, fontFamily: font.semibold }}
+            >
+              ✓ Using bodyweight
+            </T>
+            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+              No extra load
+            </T>
+          </Row>
           <Field
             label={label}
             value={amount}
@@ -744,37 +915,90 @@ function ActiveSet({
             keyboardType={
               tracking === "distance" ? "decimal-pad" : "number-pad"
             }
-            onChangeText={(v) => edit(weight, v)}
+            onChangeText={(v) => edit("0", v)}
           />
-          <View style={{ flexDirection: "row", gap: 5 }}>
+          <View style={{ flexDirection: "row", gap: 6 }}>
             <StepChip
-              label="−"
-              accessibilityLabel={`Decrease ${label.toLowerCase()}`}
-              onPress={() => edit(weight, step(amount, -increment, 1))}
+              label={`−${bigRepStep}`}
+              accessibilityLabel={`Decrease ${label.toLowerCase()} by ${bigRepStep}`}
+              onPress={() => edit("0", step(amount, -bigRepStep, 1))}
             />
             <StepChip
-              label="+"
+              label={`−${increment}`}
+              accessibilityLabel={`Decrease ${label.toLowerCase()}`}
+              onPress={() => edit("0", step(amount, -increment, 1))}
+            />
+            <StepChip
+              label={`+${increment}`}
               accessibilityLabel={`Increase ${label.toLowerCase()}`}
-              onPress={() => edit(weight, step(amount, increment, 1))}
+              onPress={() => edit("0", step(amount, increment, 1))}
+            />
+            <StepChip
+              label={`+${bigRepStep}`}
+              accessibilityLabel={`Increase ${label.toLowerCase()} by ${bigRepStep}`}
+              onPress={() => edit("0", step(amount, bigRepStep, 1))}
             />
           </View>
         </View>
-      </Row>
+      ) : (
+        <Row style={{ alignItems: "flex-start", gap: 10 }}>
+          <View style={{ flex: 1.25, gap: 8 }}>
+            <Field
+              label={weightFieldLabel}
+              value={weight}
+              editable={!paused}
+              keyboardType="decimal-pad"
+              onChangeText={(v) => edit(v, amount)}
+            />
+            <View style={{ flexDirection: "row", gap: 5 }}>
+              <StepChip
+                label={`−${bigStep}`}
+                accessibilityLabel={`Decrease weight by ${bigStep} ${weightUnit}`}
+                onPress={() => edit(step(weight, -bigStep, 0), amount)}
+              />
+              <StepChip
+                label="−"
+                accessibilityLabel={`Decrease weight by ${smallStep} ${weightUnit}`}
+                onPress={() => edit(step(weight, -smallStep, 0), amount)}
+              />
+              <StepChip
+                label="+"
+                accessibilityLabel={`Increase weight by ${smallStep} ${weightUnit}`}
+                onPress={() => edit(step(weight, smallStep, 0), amount)}
+              />
+              <StepChip
+                label={`+${bigStep}`}
+                accessibilityLabel={`Increase weight by ${bigStep} ${weightUnit}`}
+                onPress={() => edit(step(weight, bigStep, 0), amount)}
+              />
+            </View>
+          </View>
+          <View style={{ flex: 0.75, gap: 8 }}>
+            <Field
+              label={label}
+              value={amount}
+              editable={!paused}
+              keyboardType={
+                tracking === "distance" ? "decimal-pad" : "number-pad"
+              }
+              onChangeText={(v) => edit(weight, v)}
+            />
+            <View style={{ flexDirection: "row", gap: 5 }}>
+              <StepChip
+                label="−"
+                accessibilityLabel={`Decrease ${label.toLowerCase()}`}
+                onPress={() => edit(weight, step(amount, -increment, 1))}
+              />
+              <StepChip
+                label="+"
+                accessibilityLabel={`Increase ${label.toLowerCase()}`}
+                onPress={() => edit(weight, step(amount, increment, 1))}
+              />
+            </View>
+          </View>
+        </Row>
+      )}
       <ErrorText message={error} />
-      <Button
-        primary
-        fullWidth
-        label="Complete set"
-        disabled={paused}
-        onPress={() => {
-          try {
-            onComplete(parseSetEntry(toKgText(weight), amount, tracking));
-            setError("");
-          } catch (e) {
-            setError((e as Error).message);
-          }
-        }}
-      />
     </View>
   );
 }
@@ -868,70 +1092,39 @@ function LastSetEditor({
 function LastSetActions({
   set,
   paused,
-  allowed,
+  editing,
   weightUnit,
   event,
+  onClose,
   onInvalid,
   clearError,
 }: {
   set: LoggedSet;
   paused: boolean;
-  allowed: boolean;
+  editing: boolean;
   weightUnit: WeightUnit;
   event: (event: WorkoutEvent) => void;
+  onClose: () => void;
   onInvalid: (message: string | null) => void;
   clearError: () => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  if (!allowed && !editing) return null;
+  if (!editing || paused) return null;
   return (
-    <View style={{ gap: 12, display: paused ? "none" : "flex" }}>
-      {editing ? (
-        <LastSetEditor
-          key={`${set.id}:${weightUnit}`}
-          set={set}
-          paused={paused}
-          weightUnit={weightUnit}
-          onInvalid={onInvalid}
-          onCancel={() => {
-            setEditing(false);
-            clearError();
-          }}
-          onSave={(entry) => {
-            event({ kind: "editLast", now: Date.now(), setId: set.id, entry });
-            setEditing(false);
-          }}
-        />
-      ) : (
-        <Row style={{ gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <Button
-              compact
-              fullWidth
-              variant="subtle"
-              label="Edit last set"
-              disabled={paused}
-              onPress={() => {
-                clearError();
-                setEditing(true);
-              }}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Button
-              compact
-              fullWidth
-              variant="subtle"
-              label="Undo last set"
-              disabled={paused}
-              onPress={() =>
-                event({ kind: "undoLast", now: Date.now(), setId: set.id })
-              }
-            />
-          </View>
-        </Row>
-      )}
-    </View>
+    <LastSetEditor
+      key={`${set.id}:${weightUnit}`}
+      set={set}
+      paused={paused}
+      weightUnit={weightUnit}
+      onInvalid={onInvalid}
+      onCancel={() => {
+        onClose();
+        clearError();
+      }}
+      onSave={(entry) => {
+        event({ kind: "editLast", now: Date.now(), setId: set.id, entry });
+        onClose();
+      }}
+    />
   );
 }
 
@@ -954,7 +1147,10 @@ export function WorkoutRunner({
     [swappingFor, setSwappingFor] = useState<string | null>(null),
     [swapNotice, setSwapNotice] = useState(""),
     [techniqueFor, setTechniqueFor] = useState<string | null>(null),
-    [previousFor, setPreviousFor] = useState<string | null>(null);
+    [previousFor, setPreviousFor] = useState<string | null>(null),
+    [editingLastSetId, setEditingLastSetId] = useState<string | null>(null),
+    [restReady, setRestReady] = useState(false);
+  const completeRef = useRef<(() => void) | null>(null);
   const [version, setVersion] = useState(0),
     [query, setQuery] = useState(""),
     [quickSetCount, setQuickSetCount] = useState<1 | 3 | 4>(3);
@@ -1087,6 +1283,343 @@ export function WorkoutRunner({
     setSwapNotice(`Swapped to ${exerciseById[toExerciseId]?.name ?? toExerciseId}`);
   }
 
+  const editingLast = !!lastCompleted && editingLastSetId === lastCompleted.id;
+  const canEditLast =
+    !!lastCompleted &&
+    !paused &&
+    (runner.phase === "rest" || runner.phase === "complete");
+
+  const finishRef = useRef(finish);
+  useEffect(() => {
+    finishRef.current = finish;
+  });
+
+  const floatingDock = useMemo(() => {
+    if (swappingFor) return null;
+    if (paused) {
+      return (
+        <View style={{ gap: 10 }}>
+          <Row style={{ justifyContent: "center", gap: 8 }}>
+            <FloatingPill
+              compact
+              selected={options}
+              label={options ? "Hide options" : "⋯ Options"}
+              accessibilityLabel={
+                options ? "Hide workout options" : "Workout options"
+              }
+              onPress={() => setOptions((v) => !v)}
+            />
+          </Row>
+          <Row style={{ gap: 10 }}>
+            <FloatingPill
+              primary
+              grow
+              label="Resume workout"
+              onPress={() => event({ kind: "resume", now: Date.now() })}
+            />
+          </Row>
+        </View>
+      );
+    }
+    if (runner.phase === "exercise" && current) {
+      return (
+        <View style={{ gap: 10 }}>
+          <Row style={{ justifyContent: "center", flexWrap: "wrap", gap: 7 }}>
+            <FloatingPill
+              compact
+              label="⇄ Swap"
+              accessibilityLabel="Swap exercise"
+              onPress={() => {
+                setSwapNotice("");
+                setSwappingFor(current.exerciseId);
+              }}
+            />
+            {exercise && (
+              <FloatingPill
+                compact
+                selected={technique}
+                label={technique ? "Hide form" : "▶ Form"}
+                accessibilityLabel={
+                  technique ? "Hide technique" : "View technique"
+                }
+                onPress={() =>
+                  setTechniqueFor((value) =>
+                    value === current.id ? null : current.id,
+                  )
+                }
+              />
+            )}
+            {previous && (
+              <FloatingPill
+                compact
+                selected={previousOpen}
+                label={previousOpen ? "Hide prev" : "↺ Prev"}
+                accessibilityLabel={
+                  previousOpen ? "Hide previous values" : "Previous values"
+                }
+                onPress={() =>
+                  setPreviousFor((value) =>
+                    value === current.id ? null : current.id,
+                  )
+                }
+              />
+            )}
+            <FloatingPill
+              compact
+              selected={options}
+              label={options ? "✕ Options" : "⋯"}
+              accessibilityLabel={
+                options ? "Hide workout options" : "Workout options"
+              }
+              onPress={() => setOptions((v) => !v)}
+            />
+          </Row>
+          <Row style={{ gap: 10 }}>
+            <FloatingPill
+              primary
+              grow
+              testID="floating-complete-set"
+              label="✓ Complete set"
+              accessibilityLabel="Complete set"
+              onPress={() => completeRef.current?.()}
+            />
+          </Row>
+        </View>
+      );
+    }
+    if (runner.phase === "rest") {
+      return (
+        <View style={{ gap: 10 }}>
+          <Row style={{ justifyContent: "center", flexWrap: "wrap", gap: 7 }}>
+            {restReady ? (
+              <FloatingPill
+                compact
+                label="+30s more rest"
+                accessibilityLabel="Add 30 seconds of rest"
+                onPress={() =>
+                  event({ kind: "extendRest", now: Date.now(), seconds: 30 })
+                }
+              />
+            ) : (
+              <View
+                style={{
+                  flexDirection: "row",
+                  backgroundColor: "rgba(22, 22, 27, 0.92)",
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.14)",
+                  borderRadius: 999,
+                  padding: 3,
+                  gap: 2,
+                }}
+              >
+                {([60, 90, 120] as const).map((seconds) => {
+                  const selected = seconds === runner.restSeconds;
+                  return (
+                    <Pressable
+                      key={seconds}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${seconds} seconds`}
+                      accessibilityState={{ selected }}
+                      onPress={() =>
+                        event({
+                          kind: "restDuration",
+                          now: Date.now(),
+                          seconds,
+                        })
+                      }
+                      style={({ pressed }) => ({
+                        minHeight: 30,
+                        paddingHorizontal: 11,
+                        borderRadius: 999,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: selected ? "#32323c" : "transparent",
+                        opacity: pressed ? 0.75 : 1,
+                      })}
+                    >
+                      <T
+                        kind="small"
+                        style={{
+                          color: selected ? C.ink : C.muted,
+                          fontFamily: selected ? font.semibold : font.medium,
+                          fontSize: 12,
+                        }}
+                      >
+                        {seconds}s
+                      </T>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+            {canEditLast && lastCompleted && (
+              <FloatingPill
+                compact
+                selected={editingLast}
+                label="✎ Edit"
+                accessibilityLabel="Edit last set"
+                onPress={() => {
+                  setError("");
+                  setEditingLastSetId((cur) =>
+                    cur === lastCompleted.id ? null : lastCompleted.id,
+                  );
+                }}
+              />
+            )}
+            {!restReady && canEditLast && lastCompleted && (
+              <FloatingPill
+                compact
+                label="↶ Undo"
+                accessibilityLabel="Undo last set"
+                onPress={() => {
+                  setEditingLastSetId(null);
+                  event({
+                    kind: "undoLast",
+                    now: Date.now(),
+                    setId: lastCompleted.id,
+                  });
+                }}
+              />
+            )}
+            <FloatingPill
+              compact
+              selected={options}
+              label={options ? "✕ Options" : "⋯"}
+              accessibilityLabel={
+                options ? "Hide workout options" : "Workout options"
+              }
+              onPress={() => setOptions((v) => !v)}
+            />
+          </Row>
+          {restReady ? (
+            <Row style={{ gap: 10 }}>
+              <FloatingPill
+                primary
+                grow
+                testID="floating-start-next"
+                label="▶ Start next"
+                accessibilityLabel="Start next"
+                onPress={() =>
+                  current &&
+                  event({
+                    kind: "startNext",
+                    now: Date.now(),
+                    setId: current.id,
+                  })
+                }
+              />
+            </Row>
+          ) : (
+            <Row style={{ gap: 10 }}>
+              <FloatingPill
+                grow
+                label="Skip rest"
+                onPress={() => event({ kind: "skipRest", now: Date.now() })}
+              />
+              <FloatingPill
+                circle
+                label="+30s"
+                accessibilityLabel="Add 30 seconds of rest"
+                onPress={() =>
+                  event({ kind: "extendRest", now: Date.now(), seconds: 30 })
+                }
+              />
+            </Row>
+          )}
+        </View>
+      );
+    }
+    if (runner.phase === "complete" && done > 0) {
+      return (
+        <View style={{ gap: 10 }}>
+          <Row style={{ justifyContent: "center", flexWrap: "wrap", gap: 7 }}>
+            <FloatingPill
+              compact
+              label="+ Add exercise"
+              accessibilityLabel="Add another exercise"
+              onPress={() => setOptions(true)}
+            />
+            {canEditLast && lastCompleted && (
+              <>
+                <FloatingPill
+                  compact
+                  selected={editingLast}
+                  label="✎ Edit"
+                  accessibilityLabel="Edit last set"
+                  onPress={() => {
+                    setError("");
+                    setEditingLastSetId((cur) =>
+                      cur === lastCompleted.id ? null : lastCompleted.id,
+                    );
+                  }}
+                />
+                <FloatingPill
+                  compact
+                  label="↶ Undo"
+                  accessibilityLabel="Undo last set"
+                  onPress={() => {
+                    setEditingLastSetId(null);
+                    event({
+                      kind: "undoLast",
+                      now: Date.now(),
+                      setId: lastCompleted.id,
+                    });
+                  }}
+                />
+              </>
+            )}
+            <FloatingPill
+              compact
+              selected={options}
+              label={options ? "✕ Options" : "⋯"}
+              accessibilityLabel={
+                options ? "Hide workout options" : "Workout options"
+              }
+              onPress={() => setOptions((v) => !v)}
+            />
+          </Row>
+          <Row style={{ gap: 10 }}>
+            <FloatingPill
+              primary
+              grow
+              label="✓ Finish workout"
+              accessibilityLabel="Finish workout"
+              onPress={() => finishRef.current()}
+            />
+          </Row>
+        </View>
+      );
+    }
+    return (
+      <Row style={{ justifyContent: "center", gap: 8 }}>
+        <FloatingPill
+          compact
+          selected={options}
+          label={options ? "Hide workout options" : "Workout options"}
+          onPress={() => setOptions((v) => !v)}
+        />
+      </Row>
+    );
+  }, [
+    swappingFor,
+    paused,
+    options,
+    runner.phase,
+    runner.restSeconds,
+    current,
+    exercise,
+    technique,
+    previous,
+    previousOpen,
+    restReady,
+    canEditLast,
+    lastCompleted,
+    editingLast,
+    done,
+    event,
+  ]);
+  useSheetFooter(floatingDock);
+
   return (
     <View style={{ gap: 16 }}>
       <Row style={{ alignItems: "center" }}>
@@ -1104,10 +1637,9 @@ export function WorkoutRunner({
           />
         </View>
         {runner.phase !== "complete" && !paused && (
-          <Row style={{ gap: 6 }}>
-            <Button
+          <Row style={{ gap: 7 }}>
+            <FloatingPill
               compact
-              variant="subtle"
               label={weightUnit.toUpperCase()}
               accessibilityLabel={`Switch weight unit to ${weightUnit === "kg" ? "lb" : "kg"}`}
               onPress={() =>
@@ -1120,10 +1652,10 @@ export function WorkoutRunner({
                 })
               }
             />
-            <Button
+            <FloatingPill
               compact
-              variant="subtle"
-              label="Pause workout"
+              label="⏸ Pause"
+              accessibilityLabel="Pause workout"
               onPress={() =>
                 event({ kind: paused ? "resume" : "pause", now: Date.now() })
               }
@@ -1254,7 +1786,7 @@ export function WorkoutRunner({
       {paused && (
         <MotionSurface
           motionKey={`${session.id}:paused`}
-          style={{ minHeight: 360 }}
+          style={{ minHeight: 220 }}
         >
           <Panel>
             <StageHeading label="Workout paused">Workout paused</StageHeading>
@@ -1263,12 +1795,9 @@ export function WorkoutRunner({
                 {clock(runner.remainingRestMs ?? 0)} rest remaining
               </T>
             )}
-            <Button
-              primary
-              fullWidth
-              label="Resume workout"
-              onPress={() => event({ kind: "resume", now: Date.now() })}
-            />
+            <T kind="small" style={{ color: C.muted }}>
+              Tap Resume workout below when you’re ready to jump back in.
+            </T>
           </Panel>
         </MotionSurface>
       )}
@@ -1279,7 +1808,7 @@ export function WorkoutRunner({
             motionKey={`${current.id}:${current.exerciseId}:${paused ? "paused" : "exercise"}`}
             active={!paused}
             style={{
-              minHeight: 320,
+              minHeight: 280,
               gap: 16,
               display: paused ? "none" : "flex",
             }}
@@ -1313,6 +1842,7 @@ export function WorkoutRunner({
                 paused={paused}
                 weightUnit={weightUnit}
                 onInvalid={onInvalid}
+                completeRef={completeRef}
                 onEntry={(patch) =>
                   dispatch({
                     type: "sessionSet",
@@ -1331,59 +1861,6 @@ export function WorkoutRunner({
                   });
                 }}
               />
-
-              {!paused && (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    gap: 8,
-                    paddingTop: 10,
-                    borderTopWidth: 1,
-                    borderTopColor: "#222222",
-                  }}
-                >
-                  <Button
-                    compact
-                    variant="subtle"
-                    label="Swap exercise"
-                    onPress={() => {
-                      setSwapNotice("");
-                      setSwappingFor(current.exerciseId);
-                    }}
-                  />
-                  {exercise && (
-                    <Button
-                      compact
-                      variant="subtle"
-                      selected={technique}
-                      label={technique ? "Hide technique" : "View technique"}
-                      onPress={() =>
-                        setTechniqueFor((value) =>
-                          value === current.id ? null : current.id,
-                        )
-                      }
-                    />
-                  )}
-                  {previous && (
-                    <Button
-                      compact
-                      variant="subtle"
-                      selected={previousOpen}
-                      label={
-                        previousOpen
-                          ? "Hide previous values"
-                          : "Previous values"
-                      }
-                      onPress={() =>
-                        setPreviousFor((value) =>
-                          value === current.id ? null : current.id,
-                        )
-                      }
-                    />
-                  )}
-                </View>
-              )}
             </Panel>
           </MotionSurface>
 
@@ -1448,7 +1925,7 @@ export function WorkoutRunner({
           exerciseName={exercise?.name ?? current?.exerciseId ?? ""}
           setIndex={setIndex}
           setCount={exerciseSets.length}
-          event={event}
+          onReadyChange={setRestReady}
           onSwapNext={() => {
             if (!current) return;
             setSwapNotice("");
@@ -1538,18 +2015,6 @@ export function WorkoutRunner({
                     </T>
                   </View>
                 </View>
-                <Button
-                  primary
-                  fullWidth
-                  label="Finish workout"
-                  onPress={finish}
-                />
-                <Button
-                  fullWidth
-                  variant="subtle"
-                  label="Add another exercise"
-                  onPress={() => setOptions(true)}
-                />
               </>
             ) : (
               <View style={{ gap: 14 }}>
@@ -1649,24 +2114,16 @@ export function WorkoutRunner({
           key={lastCompleted.id}
           set={lastCompleted}
           paused={paused}
-          allowed={runner.phase === "rest" || runner.phase === "complete"}
+          editing={editingLast}
           weightUnit={weightUnit}
           event={event}
+          onClose={() => setEditingLastSetId(null)}
           onInvalid={onInvalid}
           clearError={() => setError("")}
         />
       )}
 
       <ErrorText message={error} />
-
-      {!swappingFor && (
-        <Button
-          compact
-          variant="subtle"
-          label={options ? "Hide workout options" : "Workout options"}
-          onPress={() => setOptions((v) => !v)}
-        />
-      )}
 
       {options && !swappingFor && (
         <Panel style={{ padding: 16, borderRadius: 22, gap: 14 }}>

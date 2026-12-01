@@ -54,7 +54,12 @@ export type SetTracking = "reps" | "duration" | "distance";
 export type SetPatch = Partial<
   Pick<
     LoggedSet,
-    "reps" | "weightKg" | "complete" | "durationSeconds" | "distanceMetres"
+    | "reps"
+    | "weightKg"
+    | "complete"
+    | "loadMode"
+    | "durationSeconds"
+    | "distanceMetres"
   >
 >;
 

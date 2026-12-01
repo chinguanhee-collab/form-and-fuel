@@ -131,14 +131,26 @@ export function WorkoutRestCue({
     };
   }, [ready, visible, reduced, alertKey]);
   return (
-    <View testID="workout-rest-surface" style={styles.surface}>
+    <View
+      testID="workout-rest-surface"
+      style={[
+        styles.surface,
+        ready
+          ? {
+              backgroundColor: "rgba(32, 10, 14, 0.56)",
+              borderWidth: 1,
+              borderColor: "rgba(255, 255, 255, 0.24)",
+            }
+          : null,
+      ]}
+    >
       <View
         ref={overlay}
         testID="workout-rest-overlay"
         pointerEvents="none"
         style={[
           StyleSheet.absoluteFill,
-          { backgroundColor: "#382025", opacity: ready ? 1 : 0 },
+          { backgroundColor: "rgba(239, 68, 68, 0.28)", opacity: ready ? 1 : 0 },
         ]}
       />
       {children}
@@ -147,10 +159,12 @@ export function WorkoutRestCue({
 }
 const styles = StyleSheet.create({
   surface: {
-    padding: 24,
+    padding: 22,
     borderRadius: 24,
-    gap: 22,
-    backgroundColor: "#1b1b1b",
+    gap: 18,
+    backgroundColor: "rgba(22, 22, 26, 0.88)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.08)",
     overflow: "hidden",
     position: "relative",
   },

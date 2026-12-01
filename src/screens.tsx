@@ -29,6 +29,7 @@ import {
   recoveryFor,
   Routine,
   Session,
+  setsForRoutineExercise,
   shiftDate,
   sleepLabel,
   targetsFor,
@@ -93,7 +94,6 @@ function routineSession(
   date: string,
   exerciseIds: string[],
 ): Session {
-  const count = routine.setsPerExercise ?? 3;
   return {
     id: uid(),
     routineId: routine.id,
@@ -101,7 +101,9 @@ function routineSession(
     date,
     startedAt: Date.now(),
     completedAt: null,
-    sets: exerciseIds.flatMap((exerciseId) => {
+    sets: exerciseIds.flatMap((exerciseId, idx) => {
+      const primaryKey = routine.exerciseIds[idx] ?? exerciseId;
+      const count = setsForRoutineExercise(routine, primaryKey);
       const prev = previousExercise(state, exerciseId, "");
       const fallback = prev?.sets[prev.sets.length - 1] ?? null;
       return Array.from({ length: count }, (_, index) => {
@@ -112,6 +114,9 @@ function routineSession(
           ...base,
           weightKg: source.weightKg,
           reps: source.reps,
+          ...(source.loadMode !== undefined
+            ? { loadMode: source.loadMode }
+            : {}),
           ...(source.durationSeconds !== undefined
             ? { durationSeconds: source.durationSeconds }
             : {}),
@@ -1019,7 +1024,6 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
                   .map((id) => (muscles as any)[id]?.name ?? id);
                 const lastDone = lastPerformedLabel(state.sessions, r.id, date);
                 const estMin = estimateRoutineMinutes(r);
-                const setsCount = r.setsPerExercise ?? 3;
                 const isExpanded = !!expanded[r.id];
                 const visibleIds = resolvedIds.slice(
                   0,
@@ -1236,7 +1240,13 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
                                   {exerciseById[id]?.name ?? id}
                                 </T>
                                 <T kind="small" style={{ color: C.faint }}>
-                                  {setsCount} sets{swappable ? " · ⇄" : ""}
+                                  {(() => {
+                                    const n = setsForRoutineExercise(
+                                      r,
+                                      primaryKey,
+                                    );
+                                    return `${n} ${n === 1 ? "set" : "sets"}${swappable ? " · ⇄" : ""}`;
+                                  })()}
                                 </T>
                                 <ChevronRight size={15} color={C.muted} />
                               </Row>

@@ -39,15 +39,34 @@ export type Routine = {
   exerciseIds: string[];
   weekdays: number[];
   setsPerExercise?: number;
+  setsByExercise?: Record<string, number>;
   alternatives?: Record<string, string[]>;
   lastChoices?: Record<string, string>;
 };
+export function setsForRoutineExercise(
+  routine: Pick<Routine, "setsPerExercise" | "setsByExercise">,
+  exerciseId: string,
+): number {
+  const raw = routine.setsByExercise?.[exerciseId] ?? routine.setsPerExercise ?? 3;
+  if (!Number.isFinite(raw)) return 3;
+  return Math.min(10, Math.max(1, Math.round(raw)));
+}
+export function totalRoutineSets(
+  routine: Pick<Routine, "exerciseIds" | "setsPerExercise" | "setsByExercise">,
+): number {
+  return routine.exerciseIds.reduce(
+    (sum, id) => sum + setsForRoutineExercise(routine, id),
+    0,
+  );
+}
+export type SetLoadMode = "bodyweight" | "weighted";
 export type LoggedSet = {
   id: string;
   exerciseId: string;
   reps: number;
   weightKg: number;
   complete: boolean;
+  loadMode?: SetLoadMode;
   durationSeconds?: number;
   distanceMetres?: number;
 };
@@ -764,7 +783,17 @@ function validRoutine(v: unknown): v is Routine {
     (v.setsPerExercise === undefined ||
       (whole(v.setsPerExercise) &&
         v.setsPerExercise >= 1 &&
-        v.setsPerExercise <= 10))
+        v.setsPerExercise <= 10)) &&
+    (v.setsByExercise === undefined ||
+      (object(v.setsByExercise) &&
+        Object.entries(v.setsByExercise).every(
+          ([exerciseId, count]) =>
+            Array.isArray(v.exerciseIds) &&
+            v.exerciseIds.includes(exerciseId) &&
+            whole(count) &&
+            count >= 1 &&
+            count <= 10,
+        )))
   );
 }
 function validSet(v: unknown): v is LoggedSet {
@@ -775,6 +804,9 @@ function validSet(v: unknown): v is LoggedSet {
     whole(v.reps) &&
     number(v.weightKg) &&
     typeof v.complete === "boolean" &&
+    (v.loadMode === undefined ||
+      v.loadMode === "bodyweight" ||
+      v.loadMode === "weighted") &&
     (v.durationSeconds === undefined || whole(v.durationSeconds)) &&
     (v.distanceMetres === undefined || number(v.distanceMetres))
   );

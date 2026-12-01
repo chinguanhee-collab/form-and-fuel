@@ -119,10 +119,13 @@ const movements = {
 } satisfies Record<Equipment, Record<string, string[]>>;
 
 export function estimateRoutineMinutes(
-  routine: Pick<Routine, "exerciseIds" | "setsPerExercise">,
+  routine: Pick<Routine, "exerciseIds" | "setsPerExercise" | "setsByExercise">,
 ): number {
-  const sets = routine.setsPerExercise ?? 3;
-  return Math.ceil(5 + routine.exerciseIds.length * (1 + sets * 2));
+  const totalSets = routine.exerciseIds.reduce((sum, id) => {
+    const raw = routine.setsByExercise?.[id] ?? routine.setsPerExercise ?? 3;
+    return sum + Math.min(10, Math.max(1, Math.round(raw)));
+  }, 0);
+  return Math.ceil(5 + routine.exerciseIds.length + totalSets * 2);
 }
 
 export function suggestRoutines({
