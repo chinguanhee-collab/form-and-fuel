@@ -61,6 +61,56 @@ export const upperBodyPoses: Record<string, (phase: number) => Pose> = {
     });
   },
 
+  inclineDbFly(phase): Pose {
+    const hip: Point = [148, 198];
+    const shoulder = reach(hip, 74, deg(-132));
+    const head = reach(shoulder, 26, deg(-126));
+    const knee = reach(hip, 52, deg(14));
+    const ankle = reach(knee, 54, deg(86));
+    const toe: Point = [ankle[0] + 20, ankle[1] + 2];
+    const elbow = reach(shoulder, 42, lerp(deg(-78), deg(16), phase));
+    const wrist = reach(elbow, 42, lerp(deg(-72), deg(-6), phase));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe,
+      elbow,
+      wrist,
+      joint: shoulder,
+      weight: wrist,
+      prop: "inclineBench",
+      framing: "tall",
+    });
+  },
+
+  parallelBarDip(phase): Pose {
+    const hand: Point = [150, 148];
+    const shoulder: Point = [154 + 12 * phase, 78 + 38 * phase];
+    const elbow = bentJoint(shoulder, hand, 42, 42, -1);
+    const hip = reach(shoulder, 74, lerp(deg(98), deg(108), phase));
+    const head = reach(shoulder, 26, lerp(deg(-82), deg(-70), phase));
+    const knee = reach(hip, 54, deg(94));
+    const ankle = reach(knee, 52, deg(152));
+    const toe = reach(ankle, 16, deg(86));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe,
+      elbow,
+      wrist: hand,
+      joint: elbow,
+      unplanted: true,
+      prop: "captainChair",
+      framing: "tall",
+    });
+  },
+
   kneePushup(phase): Pose {
     const knee: Point = [86, 260];
     const angle = lerp(deg(-26), deg(-6), phase);

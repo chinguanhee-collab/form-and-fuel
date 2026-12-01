@@ -687,6 +687,233 @@ export const coreAndNeckPoses: Record<string, (phase: number) => Pose> = {
     });
   },
 
+  crucifix(phase): Pose {
+    const hip: Point = [148, 254];
+    const torsoAngle = lerp(deg(-176), deg(-146), phase);
+    const shoulder = reach(hip, 72, torsoAngle);
+    const head = reach(shoulder, 25, torsoAngle + deg(10) * phase);
+    const legAngle = lerp(deg(-4), deg(-26), phase);
+    const knee = reach(hip, 56, legAngle);
+    const ankle = reach(knee, 54, legAngle + deg(6));
+    const toe = reach(ankle, 16, legAngle - deg(78));
+    const elbow = reach(shoulder, 38, lerp(deg(-168), deg(-118), phase));
+    const wrist = reach(elbow, 38, lerp(deg(-168), deg(-112), phase));
+    const fElbow = reach(shoulder, 38, lerp(deg(-12), deg(-62), phase));
+    const fWrist = reach(fElbow, 38, lerp(deg(-12), deg(-68), phase));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe,
+      farArm: { shoulder, elbow: fElbow, wrist: fWrist },
+      elbow,
+      wrist,
+      joint: hip,
+      unplanted: true,
+      prop: "mat",
+      framing: "floor",
+    });
+  },
+
+  crunchReachThrough(phase): Pose {
+    const hip: Point = [156, 254];
+    const torsoAngle = lerp(deg(-176), deg(-134), phase);
+    const shoulder = reach(hip, 72, torsoAngle);
+    const head = reach(shoulder, 25, torsoAngle + deg(14) * phase);
+    const ankle: Point = [238, 260];
+    const knee = bentJoint(hip, ankle, 58, 56, -1);
+    const armAngle = lerp(deg(-32), deg(-10), phase);
+    const elbow = reach(shoulder, 40, armAngle);
+    const wrist = reach(elbow, 40, armAngle + deg(4));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe: [ankle[0] + 20, ankle[1] + 6],
+      elbow,
+      wrist,
+      joint: hip,
+      prop: "mat",
+      framing: "floor",
+    });
+  },
+
+  bicycleCrunch(phase): Pose {
+    const hip: Point = [148, 252];
+    const torsoAngle = lerp(deg(-156), deg(-136), phase);
+    const shoulder = reach(hip, 72, torsoAngle);
+    const head = reach(shoulder, 25, torsoAngle + deg(14));
+    const knee = reach(hip, 56, lerp(deg(-10), deg(-102), phase));
+    const ankle = reach(knee, 54, lerp(deg(-6), deg(12), phase));
+    const toe = reach(ankle, 16, deg(-84));
+    const fKnee = reach(hip, 56, lerp(deg(-102), deg(-10), phase));
+    const fAnkle = reach(fKnee, 54, lerp(deg(12), deg(-6), phase));
+    const fToe = reach(fAnkle, 16, deg(-84));
+    const elbow = reach(shoulder, 38, lerp(deg(-94), deg(-44), phase));
+    const wrist = reach(elbow, 38, lerp(deg(164), deg(-164), phase));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe,
+      farLeg: { hip, knee: fKnee, ankle: fAnkle, toe: fToe },
+      elbow,
+      wrist,
+      joint: hip,
+      unplanted: true,
+      prop: "mat",
+      framing: "floor",
+    });
+  },
+
+  switchingMountainClimber(phase): Pose {
+    const hand: Point = [208, 262];
+    const shoulder: Point = [202, 184];
+    const elbow = bentJoint(shoulder, hand, 42, 42, 1);
+    const hip = reach(shoulder, 74, deg(164));
+    const head = reach(shoulder, 25, deg(-8));
+    const knee = reach(hip, 56, lerp(deg(152), deg(48), phase));
+    const ankle = reach(knee, 54, lerp(deg(162), deg(154), phase));
+    const toe = reach(ankle, 16, deg(96));
+    const fKnee = reach(hip, 56, lerp(deg(48), deg(152), phase));
+    const fAnkle = reach(fKnee, 54, lerp(deg(154), deg(162), phase));
+    const fToe = reach(fAnkle, 16, deg(96));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe,
+      farLeg: { hip, knee: fKnee, ankle: fAnkle, toe: fToe },
+      elbow,
+      wrist: hand,
+      joint: hip,
+      unplanted: true,
+      prop: "mat",
+      framing: "plank",
+    });
+  },
+
+  reachUps(phase): Pose {
+    const hip: Point = [156, 254];
+    const torsoAngle = lerp(deg(-176), deg(-138), phase);
+    const shoulder = reach(hip, 72, torsoAngle);
+    const head = reach(shoulder, 25, torsoAngle + deg(14) * phase);
+    const knee = reach(hip, 56, deg(-86));
+    const ankle = reach(knee, 54, deg(-88));
+    const toe = reach(ankle, 16, deg(0));
+    const armAngle = lerp(deg(-84), deg(-64), phase);
+    const elbow = reach(shoulder, 40, armAngle);
+    const wrist = reach(elbow, 40, armAngle);
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe,
+      elbow,
+      wrist,
+      joint: hip,
+      unplanted: true,
+      prop: "mat",
+      framing: "floor",
+    });
+  },
+
+  plankKneeToElbow(phase): Pose {
+    const hand: Point = [208, 262];
+    const shoulder: Point = [202, 184];
+    const elbow = bentJoint(shoulder, hand, 42, 42, 1);
+    const hip = reach(shoulder, 74, deg(166));
+    const head = reach(shoulder, 25, deg(-10));
+    const knee = reach(hip, 56, lerp(deg(154), deg(24), phase));
+    const ankle = reach(knee, 54, lerp(deg(162), deg(144), phase));
+    const toe = reach(ankle, 16, deg(96));
+    const fKnee = reach(hip, 56, deg(154));
+    const fAnkle = reach(fKnee, 54, deg(162));
+    const fToe = reach(fAnkle, 16, deg(96));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe,
+      farLeg: { hip, knee: fKnee, ankle: fAnkle, toe: fToe },
+      elbow,
+      wrist: hand,
+      joint: hip,
+      unplanted: true,
+      prop: "mat",
+      framing: "plank",
+    });
+  },
+
+  plankInAndOut(phase): Pose {
+    const hand: Point = [208, 262];
+    const shoulder: Point = [202, 184];
+    const elbow = bentJoint(shoulder, hand, 42, 42, 1);
+    const hip = reach(shoulder, 74, lerp(deg(164), deg(186), phase));
+    const head = reach(shoulder, 25, deg(-8));
+    const kneeAngle = lerp(deg(154), deg(54), phase);
+    const ankleAngle = lerp(deg(162), deg(154), phase);
+    const knee = reach(hip, 56, kneeAngle);
+    const ankle = reach(knee, 54, ankleAngle);
+    const toe = reach(ankle, 16, deg(92));
+    const fKnee = reach(hip, 56, kneeAngle + deg(6));
+    const fAnkle = reach(fKnee, 54, ankleAngle + deg(4));
+    const fToe = reach(fAnkle, 16, deg(92));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe,
+      farLeg: { hip, knee: fKnee, ankle: fAnkle, toe: fToe },
+      elbow,
+      wrist: hand,
+      joint: hip,
+      unplanted: true,
+      prop: "mat",
+      framing: "plank",
+    });
+  },
+
+  russianTwist(phase): Pose {
+    const hip: Point = [148, 248];
+    const torsoAngle = deg(-130);
+    const shoulder = reach(hip, 72, torsoAngle);
+    const head = reach(shoulder, 25, deg(-106));
+    const knee = reach(hip, 56, deg(-38));
+    const ankle = reach(knee, 54, deg(40));
+    const toe = reach(ankle, 16, deg(-42));
+    const elbow = reach(shoulder, 38, lerp(deg(54), deg(102), phase));
+    const wrist = reach(elbow, 38, lerp(deg(12), deg(38), phase));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe,
+      elbow,
+      wrist,
+      joint: hip,
+      unplanted: true,
+      prop: "mat",
+      framing: "floor",
+    });
+  },
+
   // === NECK (4) ===
   chinNod(phase): Pose {
     const shoulder: Point = [94, 246];

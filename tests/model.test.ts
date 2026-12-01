@@ -140,7 +140,7 @@ test("age updates on birthday and does not accept impossible dates", () => {
   assert.equal(ageAt("2007-02-29", "2026-11-09"), null);
 });
 test("the catalogue contains unique guides with valid anatomy and honest motion labels", () => {
-  assert.equal(exercises.length, 97);
+  assert.equal(exercises.length, 109);
   assert.equal(new Set(exercises.map((e) => e.id)).size, exercises.length);
   for (const m of Object.values(muscles))
     for (const p of m.parts)

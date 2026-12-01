@@ -82,6 +82,14 @@ export const trainingFocus: Record<
     regions: ["triceps", "chest", "deltoids"],
     label: "Triceps · chest · front shoulders",
   },
+  parallelBarDip: {
+    regions: ["chest", "triceps", "deltoids"],
+    label: "Lower chest · triceps · front shoulders",
+  },
+  inclineDbFly: {
+    regions: ["chest", "deltoids"],
+    label: "Upper chest · front shoulders",
+  },
 
   // === SHOULDERS ===
   lateralRaise: { regions: ["deltoids"], label: "Side shoulders (deltoids)" },
@@ -181,6 +189,10 @@ export const trainingFocus: Record<
   backSquat: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
   splitSquat: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
   bodySplitSquat: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
+  bulgarianSplitSquat: {
+    regions: ["quads", "glutes"],
+    label: "Quadriceps · glutes",
+  },
   reverseLunge: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
   lateralLunge: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
   stepUp: { regions: ["quads", "glutes"], label: "Quadriceps · glutes" },
@@ -197,6 +209,10 @@ export const trainingFocus: Record<
   trapBarDeadlift: {
     regions: ["quads", "glutes", "hamstrings", "back"],
     label: "Quads · glutes · hamstrings · back",
+  },
+  barbellDeadlift: {
+    regions: ["hamstrings", "glutes", "back"],
+    label: "Hamstrings · glutes · back",
   },
   legCurl: { regions: ["hamstrings"], label: "Hamstrings" },
   lyingLegCurl: { regions: ["hamstrings"], label: "Hamstrings" },
@@ -254,6 +270,29 @@ export const trainingFocus: Record<
   captainChairKneeRaise: { regions: ["abs"], label: "Abdominals" },
   kneelingCableCrunch: { regions: ["abs"], label: "Abdominals" },
   machineAbCrunch: { regions: ["abs"], label: "Abdominals" },
+  crucifix: { regions: ["abs", "obliques"], label: "Abdominals · obliques" },
+  crunchReachThrough: { regions: ["abs"], label: "Upper & mid abdominals" },
+  bicycleCrunch: {
+    regions: ["obliques", "abs"],
+    label: "Obliques · abdominals",
+  },
+  switchingMountainClimber: {
+    regions: ["abs", "obliques", "deltoids"],
+    label: "Core · obliques · shoulders",
+  },
+  reachUps: { regions: ["abs"], label: "Upper & mid abdominals" },
+  plankKneeToElbow: {
+    regions: ["obliques", "abs", "deltoids"],
+    label: "Obliques · core · shoulders",
+  },
+  plankInAndOut: {
+    regions: ["abs", "obliques", "deltoids"],
+    label: "Core · obliques · shoulders",
+  },
+  russianTwist: {
+    regions: ["obliques", "abs"],
+    label: "Obliques · abdominals",
+  },
 
   // === NECK ===
   chinNod: { regions: ["neck"], label: "Deep neck flexors" },
