@@ -5,11 +5,22 @@ import {
   Schema,
 } from "firebase/ai";
 import { firebaseApp } from "./firebase-app";
+import type { Profile, Targets } from "./model";
 
 export type MealPhotoItem = {
   name: string;
   portion: string;
   calories: number;
+  protein?: number;
+};
+
+export type MealScanVariation = {
+  label: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  sodiumMg: number;
 };
 
 export type MealScanConfidence = "high" | "medium" | "low";
@@ -21,10 +32,18 @@ export type MealPhotoEstimate = {
   protein: number;
   carbs: number;
   fat: number;
+  sodiumMg?: number;
   servingDescription: string;
   confidence: MealScanConfidence;
   items: MealPhotoItem[];
+  variation?: MealScanVariation;
+  tweaks?: string[];
   note: string;
+};
+
+export type MealScanUserContext = {
+  profile?: Partial<Profile> | null;
+  targets?: Partial<Targets> | null;
 };
 
 export const MEAL_SCAN_MODELS = [
@@ -33,7 +52,7 @@ export const MEAL_SCAN_MODELS = [
   "gemini-4-hydrogen",
 ] as const;
 
-const MODEL_TIMEOUT_MS = 14000;
+const MODEL_TIMEOUT_MS = 16000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -82,6 +101,38 @@ export function normalizeImageMime(mime?: string | null): string {
   return "image/jpeg";
 }
 
+export function buildMacroEstimatorSystemInstruction(
+  userContext?: MealScanUserContext,
+): string {
+  const targets = userContext?.targets;
+  const profile = userContext?.profile;
+
+  const dailyKcal =
+    targets?.calories && targets.calories > 0 ? targets.calories : 2800;
+  const dailyProtein =
+    targets?.protein && targets.protein > 0 ? `${targets.protein} g` : "120–135 g";
+  const dailyCarbs =
+    targets?.carbs && targets.carbs > 0 ? `${targets.carbs} g` : "380–420 g";
+  const dailyFat =
+    targets?.fat && targets.fat > 0 ? `${targets.fat} g` : "65–75 g";
+
+  const heightStr = profile?.heightCm ? `${profile.heightCm} cm` : "179 cm";
+  const weightStr = profile?.weightKg ? `${profile.weightKg} kg` : "63 kg";
+  const goalStr = profile?.goal?.trim() || "lean weight and strength gain";
+
+  return [
+    "You are the Macro and Calorie Estimator skill for a fitness & nutrition tracker, tailored for lean weight and strength gain.",
+    `User Baseline & Targets: ${heightStr}, ${weightStr}, goal: ${goalStr}. Daily targets: ~${dailyKcal} kcal/day | ${dailyProtein} protein | ${dailyCarbs} carbs | ${dailyFat} fat. Per-meal protein benchmark: ~30–40 g complete protein per feeding to maximize muscle protein synthesis.`,
+    "Regional Context: Default to Singapore hawker, zi char, cai fan, food court, and local chain restaurant portions and recipes unless stated otherwise.",
+    "Estimation Steps:",
+    "1. Identify individual food items, ingredients, cooking methods (fried, steamed, braised, boiled), and sauces/gravies. If portion sizes or weights are not specified, estimate realistic standard Singapore hawker, restaurant, or home servings. State key assumptions clearly in note (cooked vs. raw weights, gravy inclusion, drink ice/sugar levels).",
+    "2. Estimate calories (kcal), protein (g), carbs (g), fat (g), and sodium (mg). Account realistically for high-density calorie & sodium sources: hawker/restaurant cooking oils, frying batter, coconut milk (santan), mayonnaise, sambal, and braising gravies (condiments/sauces often add 60–250 kcal and 200–600 mg sodium without adding visible volume).",
+    "3. Provide one realistic comparison variation (e.g., without extra gravy, air-fried vs. deep-fried, less oil, or adding 2 boiled eggs / unsweetened soy milk) with its calories, protein, carbs, fat, and sodiumMg.",
+    "4. Provide 1 to 2 short, practical tweaks evaluating how well the meal hits the ~30–40 g per-meal protein benchmark and fits the daily calorie and fat budget.",
+    "Consistency rule: Total calories must align roughly with 4*protein + 4*carbs + 9*fat and the sum of item calories.",
+  ].join("\n");
+}
+
 export function parseMealScanResponse(rawText: string): MealPhotoEstimate {
   const trimmed = rawText.trim();
   const unfenced = trimmed
@@ -114,6 +165,7 @@ export function parseMealScanResponse(rawText: string): MealPhotoEstimate {
   const macroKcal = Math.min(10000, protein * 4 + carbs * 4 + fat * 9);
   const rawCalories = clampRound(parsed.calories, 10000);
   const calories = rawCalories > 0 ? rawCalories : macroKcal;
+  const rawSodium = clampRound(parsed.sodiumMg, 20000);
 
   const confRaw = cleanText(parsed.confidence, 16).toLowerCase();
   const confidence: MealScanConfidence =
@@ -124,21 +176,54 @@ export function parseMealScanResponse(rawText: string): MealPhotoEstimate {
   const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
   const items: MealPhotoItem[] = rawItems
     .slice(0, 8)
-    .map((entry) => {
+    .map((entry): MealPhotoItem | null => {
       if (!entry || typeof entry !== "object") return null;
       const item = entry as Record<string, unknown>;
       const itemName = cleanText(item.name, 60);
       if (!itemName) return null;
+      const itemProtein =
+        item.protein !== undefined ? clampRound(item.protein, 500) : undefined;
       return {
         name: itemName,
-        portion: cleanText(item.portion, 40),
+        portion: cleanText(item.portion, 48),
         calories: clampRound(item.calories, 5000),
+        ...(itemProtein !== undefined ? { protein: itemProtein } : {}),
       };
     })
     .filter((entry): entry is MealPhotoItem => entry !== null);
 
-  const servingDescription = cleanText(parsed.servingDescription, 80);
-  const note = cleanText(parsed.note, 180);
+  let variation: MealScanVariation | undefined;
+  if (parsed.variation && typeof parsed.variation === "object" && !Array.isArray(parsed.variation)) {
+    const v = parsed.variation as Record<string, unknown>;
+    const vLabel = cleanText(v.label, 80);
+    if (vLabel) {
+      const vProtein = clampRound(v.protein, 1500);
+      const vCarbs = clampRound(v.carbs, 1500);
+      const vFat = clampRound(v.fat, 1500);
+      const vKcalRaw = clampRound(v.calories, 10000);
+      const vKcal =
+        vKcalRaw > 0
+          ? vKcalRaw
+          : Math.min(10000, vProtein * 4 + vCarbs * 4 + vFat * 9);
+      variation = {
+        label: vLabel,
+        calories: vKcal,
+        protein: vProtein,
+        carbs: vCarbs,
+        fat: vFat,
+        sodiumMg: clampRound(v.sodiumMg, 20000),
+      };
+    }
+  }
+
+  const rawTweaks = Array.isArray(parsed.tweaks) ? parsed.tweaks : [];
+  const tweaks = rawTweaks
+    .slice(0, 3)
+    .map((t) => cleanText(t, 160))
+    .filter(Boolean);
+
+  const servingDescription = cleanText(parsed.servingDescription, 100);
+  const note = cleanText(parsed.note, 260);
 
   if (!isFood) {
     return {
@@ -164,9 +249,12 @@ export function parseMealScanResponse(rawText: string): MealPhotoEstimate {
     protein,
     carbs,
     fat,
+    ...(rawSodium > 0 ? { sodiumMg: rawSodium } : {}),
     servingDescription,
     confidence,
     items,
+    ...(variation ? { variation } : {}),
+    ...(tweaks.length > 0 ? { tweaks } : {}),
     note,
   };
 }
@@ -185,10 +273,28 @@ export function scaleMealScan(
     protein: clampRound(base.protein * safeMult, 1500),
     carbs: clampRound(base.carbs * safeMult, 1500),
     fat: clampRound(base.fat * safeMult, 1500),
+    ...(base.sodiumMg !== undefined
+      ? { sodiumMg: clampRound(base.sodiumMg * safeMult, 20000) }
+      : {}),
     items: base.items.map((item) => ({
       ...item,
       calories: clampRound(item.calories * safeMult, 5000),
+      ...(item.protein !== undefined
+        ? { protein: clampRound(item.protein * safeMult, 500) }
+        : {}),
     })),
+    ...(base.variation
+      ? {
+          variation: {
+            ...base.variation,
+            calories: clampRound(base.variation.calories * safeMult, 10000),
+            protein: clampRound(base.variation.protein * safeMult, 1500),
+            carbs: clampRound(base.variation.carbs * safeMult, 1500),
+            fat: clampRound(base.variation.fat * safeMult, 1500),
+            sodiumMg: clampRound(base.variation.sodiumMg * safeMult, 20000),
+          },
+        }
+      : {}),
   };
 }
 
@@ -196,13 +302,24 @@ export function friendlyMealScanError(error: unknown): string {
   const message =
     error instanceof Error ? error.message : String(error ?? "");
   const lower = message.toLowerCase();
-  if (lower.includes("offline") || lower.includes("network") || lower.includes("failed to fetch")) {
+  if (
+    lower.includes("offline") ||
+    lower.includes("network") ||
+    lower.includes("failed to fetch")
+  ) {
     return "You appear to be offline. Reconnect to scan a food photo, or enter the meal manually.";
   }
-  if (lower.includes("quota") || lower.includes("429") || lower.includes("resource_exhausted")) {
+  if (
+    lower.includes("quota") ||
+    lower.includes("429") ||
+    lower.includes("resource_exhausted")
+  ) {
     return "Photo scanner is busy right now. Wait a moment and try again, or enter the meal manually.";
   }
-  if (lower.includes("api-not-enabled") || lower.includes("permission_denied")) {
+  if (
+    lower.includes("api-not-enabled") ||
+    lower.includes("permission_denied")
+  ) {
     return "Photo scanner isn't enabled on this Firebase project yet. Enter the meal manually for now.";
   }
   if (lower.includes("blocked") || lower.includes("safety")) {
@@ -218,14 +335,14 @@ const mealResponseSchema = Schema.object({
   properties: {
     isFood: Schema.boolean({
       description:
-        "True if the photo contains food, a meal, snack, or caloric drink; false otherwise.",
+        "True if the input contains food, a meal, snack, or caloric drink; false otherwise.",
     }),
     name: Schema.string({
       description:
-        "Short, natural meal name suitable for a food log (e.g. 'Grilled chicken rice bowl').",
+        "Short, natural meal name suitable for a food log (e.g. 'Steamed chicken rice & egg').",
     }),
     calories: Schema.integer({
-      description: "Estimated total calories (kcal) for the visible serving.",
+      description: "Estimated total calories (kcal) for the full serving.",
     }),
     protein: Schema.integer({
       description: "Estimated total protein in grams.",
@@ -236,46 +353,65 @@ const mealResponseSchema = Schema.object({
     fat: Schema.integer({
       description: "Estimated total fat in grams.",
     }),
+    sodiumMg: Schema.integer({
+      description: "Estimated total sodium in milligrams (mg).",
+    }),
     servingDescription: Schema.string({
       description:
-        "Brief visible portion summary (e.g. '1 medium bowl (~420g)').",
+        "Brief portion summary noting cooked/raw or Singapore hawker serving context.",
     }),
     confidence: Schema.string({
       description: "One of: high, medium, low.",
     }),
     items: Schema.array({
-      description: "Visible individual food components with portion and kcal.",
+      description:
+        "Individual food/sauce components with portion, cooking method, calories, and protein.",
       items: Schema.object({
         properties: {
           name: Schema.string(),
           portion: Schema.string(),
           calories: Schema.integer(),
+          protein: Schema.integer(),
         },
       }),
     }),
+    variation: Schema.object({
+      description:
+        "One realistic comparison variation (e.g. without extra gravy, air-fried, or +2 boiled eggs).",
+      properties: {
+        label: Schema.string(),
+        calories: Schema.integer(),
+        protein: Schema.integer(),
+        carbs: Schema.integer(),
+        fat: Schema.integer(),
+        sodiumMg: Schema.integer(),
+      },
+    }),
+    tweaks: Schema.array({
+      description:
+        "1 to 2 actionable tweaks evaluating the ~30-40g per-meal protein target and daily calorie/fat budget.",
+      items: Schema.string(),
+    }),
     note: Schema.string({
       description:
-        "One short helpful assumption note (e.g. cooking oil, sauce, or why not food).",
+        "Key assumptions (cooked vs. raw weights, cooking oil, gravy, sambal, or drink sugar/ice level).",
     }),
   },
 });
 
-const BASE_PROMPT = [
-  "You are a practical nutritionist analyzing a meal photo for a fitness tracker.",
-  "Estimate realistic calories (kcal), protein (g), carbs (g), and fat (g) for the ENTIRE visible serving shown in the image.",
+const PHOTO_PROMPT = [
+  "Analyze this meal photo following your Macro and Calorie Estimator instructions.",
   "If the photo shows packaged food or a nutrition label, read the label carefully.",
   "If there is no food or drink in the image, set isFood=false and explain briefly in note.",
-  "Keep the meal name concise (2-6 words). Account reasonably for visible sauces or cooking oils, and mention key assumptions briefly in note.",
-  "Make sure total calories are consistent with the macros (roughly 4*protein + 4*carbs + 9*fat) and the sum of item calories.",
+  "Keep the meal name concise (2-6 words), include hidden oil/gravy/sauce calories and sodium, provide one realistic variation comparison, and give 1-2 practical macro tweaks.",
 ].join(" ");
 
 const DESCRIBE_PROMPT = [
-  "You are a practical nutritionist calculating calories and macros from a user's written meal description for a fitness tracker.",
-  "Estimate realistic calories (kcal), protein (g), carbs (g), and fat (g) for ALL food and drinks mentioned.",
-  "Respect any explicit weights, counts, or modifiers (like '200g', 'half rice', 'extra chicken', 'no sugar', 'less oil'). When sizes are not specified, assume standard everyday serving sizes (including common Asian and Western dishes) and mention key assumptions briefly in note.",
+  "Calculate realistic calories, protein, carbs, fat, and sodium from the user's written meal description following your Macro and Calorie Estimator instructions.",
+  "Respect explicit weights, counts, and modifiers (e.g. '200g cooked', 'half rice', 'extra chicken', 'kosong', 'less oil', 'no gravy').",
+  "Default to standard Singapore hawker, cai fan, zi char, food court, or local chain servings when unspecified, and state assumptions clearly in note.",
   "If the text does not describe any food, snack, or drink, set isFood=false and explain briefly in note.",
-  "Keep the meal name concise (2-6 words). Break each food/drink component into items with portion and calories.",
-  "Make sure total calories are consistent with the macros (roughly 4*protein + 4*carbs + 9*fat) and the sum of item calories.",
+  "Keep the meal name concise (2-6 words), break each component into items, provide one realistic variation comparison, and give 1-2 practical macro tweaks.",
 ].join(" ");
 
 let cachedAi: ReturnType<typeof getAI> | null = null;
@@ -287,7 +423,9 @@ function getAiClient() {
 }
 
 function shouldTryNextModel(error: unknown): boolean {
-  const msg = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase();
+  const msg = (
+    error instanceof Error ? error.message : String(error ?? "")
+  ).toLowerCase();
   return (
     msg.includes("503") ||
     msg.includes("500") ||
@@ -306,18 +444,21 @@ export async function analyzeMealPhoto({
   base64,
   mimeType,
   hint,
+  userContext,
 }: {
   base64: string;
   mimeType: string;
   hint?: string;
+  userContext?: MealScanUserContext;
 }): Promise<MealPhotoEstimate> {
   if (!base64.trim()) {
     throw new Error("No photo data received. Please select a photo again.");
   }
   const ai = getAiClient();
+  const systemInstruction = buildMacroEstimatorSystemInstruction(userContext);
   const prompt = hint?.trim()
-    ? `${BASE_PROMPT} User context for this meal: ${hint.trim().slice(0, 160)}`
-    : BASE_PROMPT;
+    ? `${PHOTO_PROMPT} User context for this meal: ${hint.trim().slice(0, 160)}`
+    : PHOTO_PROMPT;
   const imagePart = {
     inlineData: {
       data: base64,
@@ -330,9 +471,10 @@ export async function analyzeMealPhoto({
     try {
       const model = getGenerativeModel(ai, {
         model: modelName,
+        systemInstruction,
         generationConfig: {
           temperature: 0.2,
-          maxOutputTokens: 1024,
+          maxOutputTokens: 1536,
           responseMimeType: "application/json",
           responseSchema: mealResponseSchema,
         },
@@ -357,15 +499,20 @@ export async function analyzeMealPhoto({
 export async function analyzeMealDescription({
   description,
   hint,
+  userContext,
 }: {
   description: string;
   hint?: string;
+  userContext?: MealScanUserContext;
 }): Promise<MealPhotoEstimate> {
   const cleaned = description.replace(/\s+/g, " ").trim();
   if (cleaned.length < 2) {
-    throw new Error("Type what you ate first (e.g. 'chicken rice and iced tea').");
+    throw new Error(
+      "Type what you ate first (e.g. 'chicken rice and iced tea').",
+    );
   }
   const ai = getAiClient();
+  const systemInstruction = buildMacroEstimatorSystemInstruction(userContext);
   const promptParts = [
     DESCRIBE_PROMPT,
     `Meal description: ${cleaned.slice(0, 400)}`,
@@ -380,9 +527,10 @@ export async function analyzeMealDescription({
     try {
       const model = getGenerativeModel(ai, {
         model: modelName,
+        systemInstruction,
         generationConfig: {
           temperature: 0.2,
-          maxOutputTokens: 1024,
+          maxOutputTokens: 1536,
           responseMimeType: "application/json",
           responseSchema: mealResponseSchema,
         },

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   analyzeMealDescription,
+  buildMacroEstimatorSystemInstruction,
   friendlyMealScanError,
   normalizeImageMime,
   parseMealScanResponse,
@@ -121,4 +122,65 @@ test("analyzeMealDescription rejects blank descriptions before network call", as
     () => analyzeMealDescription({ description: "   " }),
     /Type what you ate/i,
   );
+});
+
+test("macro-calorie-estimator system instruction includes Singapore hawker context and user targets", () => {
+  const defaultPrompt = buildMacroEstimatorSystemInstruction();
+  assert.match(defaultPrompt, /Singapore hawker/i);
+  assert.match(defaultPrompt, /2800 kcal/i);
+  assert.match(defaultPrompt, /30–40 g/);
+  assert.match(defaultPrompt, /santan|sambal/i);
+
+  const customPrompt = buildMacroEstimatorSystemInstruction({
+    profile: { heightCm: 179, weightKg: 65, goal: "Gain strength" },
+    targets: { calories: 3000, protein: 140, carbs: 420, fat: 75 },
+  });
+  assert.match(customPrompt, /3000 kcal/);
+  assert.match(customPrompt, /140 g protein/);
+  assert.match(customPrompt, /65 kg/);
+});
+
+test("parseMealScanResponse and scaleMealScan handle sodium, item protein, comparison variation, and tweaks", () => {
+  const raw = JSON.stringify({
+    isFood: true,
+    name: "Roasted chicken rice",
+    calories: 650,
+    protein: 32,
+    carbs: 78,
+    fat: 22,
+    sodiumMg: 1280,
+    servingDescription: "1 standard SG hawker plate",
+    confidence: "high",
+    items: [
+      { name: "Roasted chicken thigh (cooked)", portion: "120g", calories: 250, protein: 24 },
+      { name: "Oiled chicken rice", portion: "220g cooked", calories: 340, protein: 6 },
+      { name: "Chilli & dark soy gravy", portion: "2 tbsp", calories: 60, protein: 2 },
+    ],
+    variation: {
+      label: "With extra boiled egg & less gravy",
+      calories: 690,
+      protein: 39,
+      carbs: 76,
+      fat: 24,
+      sodiumMg: 980,
+    },
+    tweaks: [
+      "Add 1–2 boiled eggs or unsweetened soy milk to push protein near 40g.",
+      "Ask for less dark soy sauce to trim ~300 mg sodium.",
+    ],
+    note: "Assumes standard hawker oily rice and cooked chicken weight.",
+  });
+
+  const parsed = parseMealScanResponse(raw);
+  assert.equal(parsed.sodiumMg, 1280);
+  assert.equal(parsed.items[0].protein, 24);
+  assert.equal(parsed.variation?.label, "With extra boiled egg & less gravy");
+  assert.equal(parsed.variation?.sodiumMg, 980);
+  assert.equal(parsed.tweaks?.length, 2);
+
+  const scaled = scaleMealScan(parsed, 0.5);
+  assert.equal(scaled.sodiumMg, 640);
+  assert.equal(scaled.items[0].protein, 12);
+  assert.equal(scaled.variation?.calories, 345);
+  assert.equal(scaled.variation?.sodiumMg, 490);
 });
