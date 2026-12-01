@@ -23,6 +23,7 @@ import { useStore } from "./store";
 import {
   activeSession,
   AppState,
+  durationForRoutineExercise,
   formatWeight,
   kgToLb,
   localDate,
@@ -34,6 +35,7 @@ import {
   sleepLabel,
   targetsFor,
   totalsFor,
+  trackingForRoutineExercise,
   uid,
   weekday,
   weekDates,
@@ -104,12 +106,45 @@ function routineSession(
     sets: exerciseIds.flatMap((exerciseId, idx) => {
       const primaryKey = routine.exerciseIds[idx] ?? exerciseId;
       const count = setsForRoutineExercise(routine, primaryKey);
+      const defaultKind = trackingKind(exerciseId);
+      const routineTracking = trackingForRoutineExercise(
+        routine,
+        primaryKey,
+        defaultKind,
+      );
+      const routineSeconds = durationForRoutineExercise(
+        routine,
+        primaryKey,
+        exerciseId.startsWith("neck") ? 5 : 45,
+      );
+      const explicitMode =
+        routine.workoutMode === "time" ||
+        routine.trackingByExercise?.[primaryKey] !== undefined;
       const prev = previousExercise(state, exerciseId, "");
       const fallback = prev?.sets[prev.sets.length - 1] ?? null;
       return Array.from({ length: count }, (_, index) => {
         const base = createLoggedSet(exerciseId, uid());
         const source = prev?.slots[index] ?? fallback;
-        if (!source) return base;
+        const modeFields =
+          routineTracking === "duration"
+            ? {
+                ...(explicitMode ? { trackingMode: "duration" as const } : {}),
+                reps: 0,
+                durationSeconds:
+                  routine.durationByExercise?.[primaryKey] ??
+                  (routine.workoutMode === "time"
+                    ? routineSeconds
+                    : source?.durationSeconds ?? base.durationSeconds ?? routineSeconds),
+              }
+            : routineTracking === "reps"
+              ? {
+                  ...(explicitMode && defaultKind !== "reps"
+                    ? { trackingMode: "reps" as const }
+                    : {}),
+                  reps: source && source.reps > 0 ? source.reps : base.reps || 8,
+                }
+              : {};
+        if (!source) return { ...base, ...modeFields };
         return {
           ...base,
           weightKg: source.weightKg,
@@ -117,12 +152,14 @@ function routineSession(
           ...(source.loadMode !== undefined
             ? { loadMode: source.loadMode }
             : {}),
-          ...(source.durationSeconds !== undefined
+          ...(source.durationSeconds !== undefined &&
+          routineTracking === "duration"
             ? { durationSeconds: source.durationSeconds }
             : {}),
           ...(source.distanceMetres !== undefined
             ? { distanceMetres: source.distanceMetres }
             : {}),
+          ...modeFields,
         };
       });
     }),
@@ -1245,7 +1282,20 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
                                       r,
                                       primaryKey,
                                     );
-                                    return `${n} ${n === 1 ? "set" : "sets"}${swappable ? " · ⇄" : ""}`;
+                                    const mode = trackingForRoutineExercise(
+                                      r,
+                                      primaryKey,
+                                      trackingKind(id),
+                                    );
+                                    const secs = durationForRoutineExercise(
+                                      r,
+                                      primaryKey,
+                                    );
+                                    const summary =
+                                      mode === "duration"
+                                        ? `${n} × ${secs}s`
+                                        : `${n} ${n === 1 ? "set" : "sets"}`;
+                                    return `${summary}${swappable ? " · ⇄" : ""}`;
                                   })()}
                                 </T>
                                 <ChevronRight size={15} color={C.muted} />

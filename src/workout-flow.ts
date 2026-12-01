@@ -12,7 +12,15 @@ export type WorkoutRunner = {
   lastCompletedSetId?: string | null;
 };
 type Entry = Partial<
-  Pick<LoggedSet, "weightKg" | "reps" | "durationSeconds" | "distanceMetres">
+  Pick<
+    LoggedSet,
+    | "weightKg"
+    | "reps"
+    | "loadMode"
+    | "trackingMode"
+    | "durationSeconds"
+    | "distanceMetres"
+  >
 >;
 export type WorkoutEvent =
   | { kind: "init"; now: number }
@@ -184,7 +192,14 @@ export function transitionWorkout(
         },
       };
     const set = { ...last, ...event.entry, complete: true };
-    const quantity = set.durationSeconds ?? set.distanceMetres ?? set.reps;
+    const quantity =
+      set.trackingMode === "reps"
+        ? set.reps
+        : set.trackingMode === "duration"
+          ? (set.durationSeconds ?? 0)
+          : set.trackingMode === "distance"
+            ? (set.distanceMetres ?? 0)
+            : (set.durationSeconds ?? set.distanceMetres ?? set.reps);
     if (
       !Number.isFinite(set.weightKg) ||
       set.weightKg < 0 ||
@@ -322,7 +337,14 @@ export function transitionWorkout(
     const current = session.sets.find((set) => set.id === event.setId);
     if (!current || current.complete) return session;
     const set = { ...current, ...event.entry, complete: true };
-    const quantity = set.durationSeconds ?? set.distanceMetres ?? set.reps;
+    const quantity =
+      set.trackingMode === "reps"
+        ? set.reps
+        : set.trackingMode === "duration"
+          ? (set.durationSeconds ?? 0)
+          : set.trackingMode === "distance"
+            ? (set.distanceMetres ?? 0)
+            : (set.durationSeconds ?? set.distanceMetres ?? set.reps);
     if (
       !Number.isFinite(set.weightKg) ||
       set.weightKg < 0 ||
@@ -335,7 +357,7 @@ export function transitionWorkout(
     const next = orderedSets({ ...session, sets: updated }).find(
       (item) => !item.complete,
     );
-    // Carry weight & reps forward into the next unedited set of the same exercise.
+    // Carry weight, mode & target forward into the next unedited set of the same exercise.
     const sets =
       next && next.exerciseId === set.exerciseId && next.weightKg === 0
         ? updated.map((item) =>
@@ -344,6 +366,12 @@ export function transitionWorkout(
                   ...item,
                   weightKg: set.weightKg,
                   reps: set.reps,
+                  ...(set.loadMode !== undefined
+                    ? { loadMode: set.loadMode }
+                    : {}),
+                  ...(set.trackingMode !== undefined
+                    ? { trackingMode: set.trackingMode }
+                    : {}),
                   ...(set.durationSeconds !== undefined
                     ? { durationSeconds: set.durationSeconds }
                     : {}),

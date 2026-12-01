@@ -79,6 +79,12 @@ export function previousSetPatches(
               patch: {
                 weightKg: last.weightKg,
                 reps: last.reps,
+                ...(last.loadMode === undefined
+                  ? {}
+                  : { loadMode: last.loadMode }),
+                ...(last.trackingMode === undefined
+                  ? {}
+                  : { trackingMode: last.trackingMode }),
                 ...(last.durationSeconds === undefined
                   ? {}
                   : { durationSeconds: last.durationSeconds }),

@@ -30,13 +30,17 @@ import {
   ageAt,
   AppState,
   decodeBackup,
+  durationForRoutineExercise,
+  effectiveSetTracking,
   formatWeight,
   kgToLb,
   lbToKg,
   localDate,
   Meal,
+  type RoutineWorkoutMode,
   Targets,
   targetsFor,
+  trackingForRoutineExercise,
   uid,
   validDate,
   sampleState,
@@ -1947,6 +1951,12 @@ function RoutineForm({
         : existing;
     }),
     [days, setDays] = useState(old?.weekdays ?? []),
+    [workoutMode, setWorkoutMode] = useState<RoutineWorkoutMode>(
+      old?.workoutMode ?? "sets",
+    ),
+    [defaultDurationSeconds, setDefaultDurationSeconds] = useState<number>(
+      old?.defaultDurationSeconds ?? 45,
+    ),
     [setsByExercise, setSetsByExercise] = useState<Record<string, number>>(
       () => {
         const init: Record<string, number> = {};
@@ -1965,6 +1975,48 @@ function RoutineForm({
         return init;
       },
     ),
+    [trackingByExercise, setTrackingByExercise] = useState<
+      Record<string, "reps" | "duration">
+    >(() => {
+      const init: Record<string, "reps" | "duration"> = {};
+      const existing = old?.exerciseIds ?? [];
+      const allIds =
+        addExerciseId &&
+        !existing.some(
+          (key) =>
+            canonicalExerciseId(key) === canonicalExerciseId(addExerciseId),
+        )
+          ? [...existing, canonicalExerciseId(addExerciseId)]
+          : existing;
+      for (const key of allIds) {
+        const def = trackingKind(key) === "duration" ? "duration" : "reps";
+        const mode = old
+          ? trackingForRoutineExercise(old, key, def)
+          : def;
+        init[key] = mode === "duration" ? "duration" : "reps";
+      }
+      return init;
+    }),
+    [durationByExercise, setDurationByExercise] = useState<
+      Record<string, number>
+    >(() => {
+      const init: Record<string, number> = {};
+      const existing = old?.exerciseIds ?? [];
+      const allIds =
+        addExerciseId &&
+        !existing.some(
+          (key) =>
+            canonicalExerciseId(key) === canonicalExerciseId(addExerciseId),
+        )
+          ? [...existing, canonicalExerciseId(addExerciseId)]
+          : existing;
+      for (const key of allIds) {
+        init[key] = old
+          ? durationForRoutineExercise(old, key, old.defaultDurationSeconds ?? 45)
+          : 45;
+      }
+      return init;
+    }),
     [alternatives, setAlternatives] = useState<Record<string, string[]>>(
       old?.alternatives ?? {},
     ),
@@ -1983,6 +2035,33 @@ function RoutineForm({
     return map;
   }, [ids, setsByExercise]);
 
+  const normalizedTrackingMap = useMemo(() => {
+    const map: Record<string, "reps" | "duration"> = {};
+    for (const key of ids) {
+      const fallback =
+        workoutMode === "time"
+          ? "duration"
+          : trackingKind(key) === "duration"
+            ? "duration"
+            : "reps";
+      map[key] = trackingByExercise[key] ?? fallback;
+    }
+    return map;
+  }, [ids, trackingByExercise, workoutMode]);
+
+  const normalizedDurationMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const key of ids) {
+      if (normalizedTrackingMap[key] === "duration") {
+        map[key] = Math.min(
+          3600,
+          Math.max(5, Math.round(durationByExercise[key] ?? defaultDurationSeconds)),
+        );
+      }
+    }
+    return map;
+  }, [ids, normalizedTrackingMap, durationByExercise, defaultDurationSeconds]);
+
   const totalSets = useMemo(
     () => ids.reduce((sum, key) => sum + (normalizedSetsMap[key] ?? 3), 0),
     [ids, normalizedSetsMap],
@@ -2000,14 +2079,29 @@ function RoutineForm({
 
   const [initial] = useState(() => {
     const oldMap: Record<string, number> = {};
+    const oldTracking: Record<string, "reps" | "duration"> = {};
+    const oldDuration: Record<string, number> = {};
+    const oldDefDur = old?.defaultDurationSeconds ?? 45;
     for (const key of old?.exerciseIds ?? []) {
       oldMap[key] = old ? setsForRoutineExercise(old, key) : 3;
+      const def = trackingKind(key) === "duration" ? "duration" : "reps";
+      const mode = old ? trackingForRoutineExercise(old, key, def) : def;
+      oldTracking[key] = mode === "duration" ? "duration" : "reps";
+      if (oldTracking[key] === "duration") {
+        oldDuration[key] = old
+          ? durationForRoutineExercise(old, key, oldDefDur)
+          : oldDefDur;
+      }
     }
     return JSON.stringify({
       name: old?.name ?? "",
       ids: old?.exerciseIds ?? [],
       days: old?.weekdays ?? [],
+      workoutMode: old?.workoutMode ?? "sets",
+      defaultDurationSeconds: oldDefDur,
       setsByExercise: oldMap,
+      trackingByExercise: oldTracking,
+      durationByExercise: oldDuration,
       alternatives: old?.alternatives ?? {},
     });
   });
@@ -2016,7 +2110,11 @@ function RoutineForm({
       name,
       ids,
       days,
+      workoutMode,
+      defaultDurationSeconds,
       setsByExercise: normalizedSetsMap,
+      trackingByExercise: normalizedTrackingMap,
+      durationByExercise: normalizedDurationMap,
       alternatives,
     }) !== initial,
   );
@@ -2041,6 +2139,9 @@ function RoutineForm({
     )
       ? cleanSets[ids[0]]
       : 3;
+    const hasAnyDuration = Object.values(normalizedTrackingMap).some(
+      (m) => m === "duration",
+    );
     dispatch({
       type: "routine",
       routine: {
@@ -2065,6 +2166,14 @@ function RoutineForm({
         ),
         setsPerExercise: uniformSets,
         setsByExercise: cleanSets,
+        workoutMode,
+        ...(workoutMode === "time" || hasAnyDuration
+          ? { defaultDurationSeconds }
+          : {}),
+        trackingByExercise: normalizedTrackingMap,
+        ...(Object.keys(normalizedDurationMap).length
+          ? { durationByExercise: normalizedDurationMap }
+          : {}),
       },
     });
     onClose();
@@ -2115,6 +2224,56 @@ function RoutineForm({
       ...prev,
       [exerciseId]: Math.min(10, Math.max(1, (prev[exerciseId] ?? 3) + delta)),
     }));
+  }
+
+  function stepExerciseDuration(exerciseId: string, delta: number) {
+    setDurationByExercise((prev) => ({
+      ...prev,
+      [exerciseId]: Math.min(
+        300,
+        Math.max(5, (prev[exerciseId] ?? defaultDurationSeconds) + delta),
+      ),
+    }));
+  }
+
+  function switchRoutineMode(nextMode: RoutineWorkoutMode) {
+    setWorkoutMode(nextMode);
+    if (nextMode === "time") {
+      setTrackingByExercise((prev) => {
+        const next = { ...prev };
+        for (const key of ids) next[key] = "duration";
+        return next;
+      });
+      setDurationByExercise((prev) => {
+        const next = { ...prev };
+        for (const key of ids) {
+          if (!next[key]) next[key] = defaultDurationSeconds;
+        }
+        return next;
+      });
+    } else {
+      setTrackingByExercise((prev) => {
+        const next = { ...prev };
+        for (const key of ids) {
+          next[key] = trackingKind(key) === "duration" ? "duration" : "reps";
+        }
+        return next;
+      });
+    }
+  }
+
+  function applyDefaultDuration(seconds: number) {
+    const previousDefault = defaultDurationSeconds;
+    setDefaultDurationSeconds(seconds);
+    setDurationByExercise((prev) => {
+      const next = { ...prev };
+      for (const key of ids) {
+        if (!next[key] || next[key] === previousDefault) {
+          next[key] = seconds;
+        }
+      }
+      return next;
+    });
   }
 
   return (
@@ -2172,6 +2331,105 @@ function RoutineForm({
         </View>
       </View>
 
+      <View style={{ gap: 8 }}>
+        <T kind="small" style={{ color: C.muted }}>
+          Workout tracking · choose sets or timed intervals
+        </T>
+        <View
+          accessibilityRole="tablist"
+          style={{
+            flexDirection: "row",
+            backgroundColor: "#0c0c0f",
+            borderWidth: 1,
+            borderColor: "#2b2b33",
+            borderRadius: 999,
+            padding: 3,
+            gap: 4,
+          }}
+        >
+          {(
+            [
+              { id: "sets", text: "By sets (Reps)" },
+              { id: "time", text: "By time (Timer)" },
+            ] as const
+          ).map(({ id: modeId, text }) => {
+            const active = workoutMode === modeId;
+            return (
+              <Pressable
+                key={modeId}
+                testID={`routine-workout-mode-${modeId}`}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => switchRoutineMode(modeId)}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  minHeight: 36,
+                  borderRadius: 999,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: active ? C.ink : "transparent",
+                  opacity: pressed ? 0.78 : 1,
+                })}
+              >
+                <T
+                  kind="small"
+                  style={{
+                    color: active ? C.bg : C.muted,
+                    fontFamily: active ? font.semibold : font.medium,
+                    fontSize: 12.5,
+                  }}
+                >
+                  {text}
+                </T>
+              </Pressable>
+            );
+          })}
+        </View>
+        {workoutMode === "time" && (
+          <Row style={{ gap: 6, alignItems: "center" }}>
+            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+              Work timer
+            </T>
+            <View style={{ flexDirection: "row", gap: 6, flex: 1, justifyContent: "flex-end" }}>
+              {[30, 45, 60, 90].map((secs) => {
+                const selected = defaultDurationSeconds === secs;
+                return (
+                  <Pressable
+                    key={secs}
+                    testID={`routine-default-duration-${secs}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => applyDefaultDuration(secs)}
+                    style={({ pressed }) => ({
+                      paddingHorizontal: 11,
+                      minHeight: 30,
+                      borderRadius: 999,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: selected ? "#2b2b36" : "#141417",
+                      borderWidth: 1,
+                      borderColor: selected ? "rgba(255,255,255,0.34)" : "#2b2b30",
+                      opacity: pressed ? 0.75 : 1,
+                    })}
+                  >
+                    <T
+                      kind="small"
+                      style={{
+                        color: selected ? C.ink : C.muted,
+                        fontFamily: font.semibold,
+                        fontSize: 12,
+                      }}
+                    >
+                      {secs}s
+                    </T>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Row>
+        )}
+      </View>
+
       <Row style={{ alignItems: "center", gap: 8 }}>
         <T kind="heading" style={{ flex: 1 }}>
           Exercises · {ids.length}
@@ -2211,6 +2469,8 @@ function RoutineForm({
       {ids.map((key, i) => {
         const ex = exerciseById[key];
         const count = normalizedSetsMap[key] ?? 3;
+        const exMode = normalizedTrackingMap[key] ?? "reps";
+        const exDuration = normalizedDurationMap[key] ?? defaultDurationSeconds;
         const bw = isBodyweightExercise(key);
         return (
           <View
@@ -2267,6 +2527,16 @@ function RoutineForm({
                       delete next[key];
                       return next;
                     });
+                    setTrackingByExercise((prev) => {
+                      const next = { ...prev };
+                      delete next[key];
+                      return next;
+                    });
+                    setDurationByExercise((prev) => {
+                      const next = { ...prev };
+                      delete next[key];
+                      return next;
+                    });
                   }}
                 >
                   <T>✕</T>
@@ -2280,6 +2550,7 @@ function RoutineForm({
                 borderTopWidth: 1,
                 borderTopColor: "rgba(255,255,255,0.06)",
                 gap: 8,
+                flexWrap: "wrap",
               }}
             >
               <View
@@ -2343,6 +2614,68 @@ function RoutineForm({
                 </Pressable>
               </View>
 
+              <View
+                accessibilityRole="tablist"
+                style={{
+                  flexDirection: "row",
+                  backgroundColor: "#0c0c0f",
+                  borderWidth: 1,
+                  borderColor: "#2c2c34",
+                  borderRadius: 999,
+                  padding: 3,
+                  gap: 2,
+                }}
+              >
+                {(
+                  [
+                    { id: "reps", text: "Reps" },
+                    { id: "duration", text: "Time" },
+                  ] as const
+                ).map(({ id: mId, text }) => {
+                  const active = exMode === mId;
+                  return (
+                    <Pressable
+                      key={mId}
+                      testID={`routine-mode-${key}-${mId === "duration" ? "time" : "reps"}`}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => {
+                        setTrackingByExercise((prev) => ({
+                          ...prev,
+                          [key]: mId,
+                        }));
+                        if (mId === "duration" && !durationByExercise[key]) {
+                          setDurationByExercise((prev) => ({
+                            ...prev,
+                            [key]: defaultDurationSeconds,
+                          }));
+                        }
+                      }}
+                      style={({ pressed }) => ({
+                        minHeight: 30,
+                        paddingHorizontal: 11,
+                        borderRadius: 999,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: active ? "#272731" : "transparent",
+                        opacity: pressed ? 0.78 : 1,
+                      })}
+                    >
+                      <T
+                        kind="small"
+                        style={{
+                          color: active ? C.ink : C.muted,
+                          fontFamily: active ? font.semibold : font.medium,
+                          fontSize: 12,
+                        }}
+                      >
+                        {text}
+                      </T>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
               <Button
                 compact
                 variant="subtle"
@@ -2355,6 +2688,74 @@ function RoutineForm({
                 }}
               />
             </Row>
+
+            {exMode === "duration" && (
+              <Row style={{ gap: 8, alignItems: "center" }}>
+                <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+                  Time per set
+                </T>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    backgroundColor: "#0c0c0f",
+                    borderWidth: 1,
+                    borderColor: "#2c2c34",
+                    borderRadius: 999,
+                    padding: 3,
+                    gap: 6,
+                  }}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Decrease seconds for ${ex?.name ?? key}`}
+                    disabled={exDuration <= 5}
+                    onPress={() => stepExerciseDuration(key, -5)}
+                    style={({ pressed }) => ({
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: "#23232b",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      opacity: exDuration <= 5 ? 0.35 : pressed ? 0.72 : 1,
+                    })}
+                  >
+                    <T style={{ fontFamily: font.semibold, fontSize: 15 }}>−</T>
+                  </Pressable>
+                  <T
+                    kind="small"
+                    testID={`routine-duration-${key}`}
+                    style={{
+                      color: C.ink,
+                      fontFamily: font.semibold,
+                      minWidth: 42,
+                      textAlign: "center",
+                      fontSize: 12.5,
+                    }}
+                  >
+                    {exDuration}s
+                  </T>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Increase seconds for ${ex?.name ?? key}`}
+                    disabled={exDuration >= 300}
+                    onPress={() => stepExerciseDuration(key, 5)}
+                    style={({ pressed }) => ({
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: "#23232b",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      opacity: exDuration >= 300 ? 0.35 : pressed ? 0.72 : 1,
+                    })}
+                  >
+                    <T style={{ fontFamily: font.semibold, fontSize: 15 }}>+</T>
+                  </Pressable>
+                </View>
+              </Row>
+            )}
 
             {(alternatives[key] ?? []).map((alt) => (
               <Row key={alt}>
@@ -2436,6 +2837,22 @@ function RoutineForm({
                 setIds((xs) => (xs.includes(e.id) ? xs : [...xs, e.id]));
                 setSetsByExercise((prev) =>
                   prev[e.id] ? prev : { ...prev, [e.id]: 3 },
+                );
+                setTrackingByExercise((prev) =>
+                  prev[e.id]
+                    ? prev
+                    : {
+                        ...prev,
+                        [e.id]:
+                          workoutMode === "time"
+                            ? "duration"
+                            : trackingKind(e.id) === "duration"
+                              ? "duration"
+                              : "reps",
+                      },
+                );
+                setDurationByExercise((prev) =>
+                  prev[e.id] ? prev : { ...prev, [e.id]: defaultDurationSeconds },
                 );
               }}
             />
@@ -2700,10 +3117,10 @@ function SessionForm({
                 <T kind="small">Last workout · {previous.session.date}</T>
                 <T kind="small">
                   {previous.sets
-                    .map(
-                      (set) =>
-                        `${formatWeight(set.weightKg, weightUnit)} × ${trackingKind(key) === "duration" ? `${set.durationSeconds ?? 0}s` : trackingKind(key) === "distance" ? `${set.distanceMetres ?? 0}m` : set.reps}`,
-                    )
+                    .map((set) => {
+                      const mode = effectiveSetTracking(set, trackingKind(key));
+                      return `${formatWeight(set.weightKg, weightUnit)} × ${mode === "duration" ? `${set.durationSeconds ?? 0}s` : mode === "distance" ? `${set.distanceMetres ?? 0}m` : set.reps}`;
+                    })
                     .join(" · ")}
                 </T>
                 {!readonly && (
@@ -2959,7 +3376,7 @@ function SetRow({
   onRemove: () => void;
   readonly: boolean;
 }) {
-  const tracking = trackingKind(set.exerciseId);
+  const tracking = effectiveSetTracking(set, trackingKind(set.exerciseId));
   const isLb = weightUnit === "lb";
   const missingMetric =
     tracking === "duration"
