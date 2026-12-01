@@ -113,6 +113,58 @@ export const lowerBodyPoses: Record<string, (phase: number) => Pose> = {
     });
   },
 
+  bulgarianSplitSquat(phase): Pose {
+    const ankle: Point = [182, 262];
+    const knee = reach(ankle, 58, lerp(deg(-88), deg(-74), phase));
+    const hip = reach(knee, 60, lerp(deg(-110), deg(-176), phase));
+    const shoulder = reach(hip, 72, lerp(deg(-86), deg(-76), phase));
+    const head = reach(shoulder, 26, deg(-84));
+    const fKnee = reach(hip, 60, lerp(deg(118), deg(102), phase));
+    const fAnkle = reach(fKnee, 58, lerp(deg(148), deg(184), phase));
+    const fToe = reach(fAnkle, 18, deg(168));
+    const elbow = reach(shoulder, 43, deg(88));
+    const wrist = reach(elbow, 43, deg(90));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe: [ankle[0] + 22, ankle[1]],
+      farLeg: { hip, knee: fKnee, ankle: fAnkle, toe: fToe },
+      elbow,
+      wrist,
+      joint: knee,
+      weight: wrist,
+      prop: "step",
+      framing: "tall",
+    });
+  },
+
+  barbellDeadlift(phase): Pose {
+    const ankle: Point = [148, 262];
+    const knee = reach(ankle, 58, lerp(deg(-88), deg(-64), phase));
+    const hip = reach(knee, 60, lerp(deg(-94), deg(-148), phase));
+    const shoulder = reach(hip, 74, lerp(deg(-88), deg(-34), phase));
+    const head = reach(shoulder, 26, lerp(deg(-86), deg(-38), phase));
+    const elbow = reach(shoulder, 44, deg(90));
+    const wrist = reach(elbow, 44, deg(90));
+    return composePose({
+      head,
+      shoulder,
+      hip,
+      knee,
+      ankle,
+      toe: [ankle[0] + 22, ankle[1]],
+      elbow,
+      wrist,
+      joint: hip,
+      weight: wrist,
+      barbell: true,
+      framing: "tall",
+    });
+  },
+
   reverseLunge(phase): Pose {
     const ankle: Point = [176, 262];
     const knee = reach(ankle, 58, lerp(deg(-88), deg(-74), phase));

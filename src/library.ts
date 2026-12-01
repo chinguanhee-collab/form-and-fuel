@@ -2,6 +2,7 @@ import existing from "./data/existing-library.json";
 import { gymAbsAdditions } from "./data/gym-abs-additions";
 import { coreAdditions } from "./data/core-additions";
 import { exerciseAdditions } from "./data/exercise-additions";
+import { moreExercises } from "./data/more-exercises";
 import { Exercise, LoggedSet, uid } from "./model";
 import {
   canonicalExerciseId,
@@ -204,14 +205,22 @@ export const muscles = {
     1: ["dbCurl"],
   }),
   chest: withMoves(existing.muscles.chest, {
-    0: ["barbellBench"],
-    1: ["barbellBench", "kneePushup"],
+    0: ["barbellBench", "inclineDbFly"],
+    1: ["barbellBench", "kneePushup", "parallelBarDip", "inclineDbFly"],
   }),
   shoulders: withMoves(existing.muscles.shoulders, {
+    0: [
+      "parallelBarDip",
+      "inclineDbFly",
+      "switchingMountainClimber",
+      "plankKneeToElbow",
+      "plankInAndOut",
+    ],
     2: ["bandPullApart"],
   }),
   triceps: withMoves(existing.muscles.triceps, {
-    1: ["barbellBench"],
+    0: ["parallelBarDip"],
+    1: ["barbellBench", "parallelBarDip"],
   }),
   forearms: withMoves(existing.muscles.forearms, {
     0: ["farmerCarry"],
@@ -224,6 +233,14 @@ export const muscles = {
       "tabletopMarch",
       "plankShoulderTap",
       "frontPlank",
+      "crucifix",
+      "crunchReachThrough",
+      "bicycleCrunch",
+      "switchingMountainClimber",
+      "reachUps",
+      "plankKneeToElbow",
+      "plankInAndOut",
+      "russianTwist",
     ],
     1: [
       "supineHeelSlide",
@@ -231,26 +248,61 @@ export const muscles = {
       "bearHover",
       "stabilityBallRollout",
       "frontPlank",
+      "crucifix",
+      "switchingMountainClimber",
+      "plankKneeToElbow",
+      "plankInAndOut",
     ],
   }),
   obliques: withMoves(existing.muscles.obliques, {
-    0: ["sidePlankHipLift", "kneelingCableChop", "standingBandLift"],
-    1: ["bentKneeSidePlank", "standingPallofHold", "bearHover"],
+    0: [
+      "sidePlankHipLift",
+      "kneelingCableChop",
+      "standingBandLift",
+      "crucifix",
+      "bicycleCrunch",
+      "switchingMountainClimber",
+      "plankKneeToElbow",
+      "plankInAndOut",
+      "russianTwist",
+    ],
+    1: [
+      "bentKneeSidePlank",
+      "standingPallofHold",
+      "bearHover",
+      "bicycleCrunch",
+      "plankKneeToElbow",
+      "russianTwist",
+    ],
   }),
   quads: withMoves(existing.muscles.quads, {
-    0: ["reverseLunge", "stepUp"],
-    1: ["backSquat", "bodySquat", "legPress"],
-    2: ["legPress", "reverseLunge", "stepUp"],
+    0: ["reverseLunge", "stepUp", "bulgarianSplitSquat"],
+    1: ["backSquat", "bodySquat", "legPress", "bulgarianSplitSquat"],
+    2: ["legPress", "reverseLunge", "stepUp", "bulgarianSplitSquat"],
     3: ["backSquat", "bodySquat", "legPress"],
   }),
   back: withMoves(existing.muscles.back, {
-    0: ["dbBentRow"],
-    1: ["bandPullApart", "farmerCarry"],
+    0: ["dbBentRow", "barbellDeadlift"],
+    1: ["bandPullApart", "farmerCarry", "barbellDeadlift"],
     2: ["dbBentRow", "bandPullApart"],
+    3: ["barbellDeadlift"],
   }),
   glutes: withMoves(existing.muscles.glutes, {
-    0: ["backSquat", "bodySquat", "legPress", "reverseLunge", "stepUp"],
-    1: ["reverseLunge", "stepUp"],
+    0: [
+      "backSquat",
+      "bodySquat",
+      "legPress",
+      "reverseLunge",
+      "stepUp",
+      "bulgarianSplitSquat",
+      "barbellDeadlift",
+    ],
+    1: ["reverseLunge", "stepUp", "bulgarianSplitSquat"],
+  }),
+  hamstrings: withMoves(existing.muscles.hamstrings, {
+    0: ["barbellDeadlift"],
+    2: ["barbellDeadlift"],
+    3: ["barbellDeadlift"],
   }),
 };
 // Keep the old ID readable in saved routines without listing the same lift twice.
@@ -260,6 +312,7 @@ const all: Record<string, Entry & { muscles?: string[] }> = {
   ...exerciseAdditions,
   ...coreAdditions,
   ...gymAbsAdditions,
+  ...moreExercises,
 };
 export const exercises: Exercise[] = Object.entries(all)
   .filter(([id]) => !exerciseAliases[id])
@@ -286,11 +339,26 @@ export function findExercises(query: string): Exercise[] {
       .toLowerCase()
       .split(/[^a-z0-9]+/)
       .filter(Boolean);
+  const singularMap: Record<string, string> = {
+    raises: "raise",
+    crunches: "crunch",
+    bicycles: "bicycle",
+    climbers: "climber",
+    dips: "dip",
+    knees: "knee",
+    elbows: "elbow",
+    twists: "twist",
+    squats: "squat",
+    deadlifts: "deadlift",
+    flyes: "fly",
+    flies: "fly",
+  };
   const terms = words(
     query
       .toLowerCase()
-      .replace(/\b(raises|crunches)\b/g, (word) =>
-        word === "raises" ? "raise" : "crunch",
+      .replace(
+        /\b(raises|crunches|bicycles|climbers|dips|knees|elbows|twists|squats|deadlifts|flyes|flies)\b/g,
+        (word) => singularMap[word] ?? word,
       ),
   );
   if (!terms.length) return exercises;

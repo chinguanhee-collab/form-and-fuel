@@ -87,6 +87,18 @@ export const exercisePictures: Partial<Record<string, number>> = {
   standingPallofHold: require("../assets/exercises/core/standingPallofHold.jpg"),
   supineHeelSlide: require("../assets/exercises/core/supineHeelSlide.jpg"),
   tabletopMarch: require("../assets/exercises/core/tabletopMarch.jpg"),
+  crucifix: require("../assets/exercises/core/crucifix.jpg"),
+  crunchReachThrough: require("../assets/exercises/core/crunchReachThrough.jpg"),
+  bicycleCrunch: require("../assets/exercises/core/bicycleCrunch.jpg"),
+  switchingMountainClimber: require("../assets/exercises/core/switchingMountainClimber.jpg"),
+  reachUps: require("../assets/exercises/core/reachUps.jpg"),
+  plankKneeToElbow: require("../assets/exercises/core/plankKneeToElbow.jpg"),
+  plankInAndOut: require("../assets/exercises/core/plankInAndOut.jpg"),
+  russianTwist: require("../assets/exercises/core/russianTwist.jpg"),
+  parallelBarDip: require("../assets/exercises/chest/parallelBarDip.jpg"),
+  inclineDbFly: require("../assets/exercises/chest/inclineDbFly.jpg"),
+  bulgarianSplitSquat: require("../assets/exercises/lower-body/bulgarianSplitSquat.jpg"),
+  barbellDeadlift: require("../assets/exercises/lower-body/barbellDeadlift.jpg"),
 };
 
 const pictureFallback: Partial<Record<string, string>> = {
@@ -100,6 +112,7 @@ const pictureFallback: Partial<Record<string, string>> = {
   dbBentRow: "oneArmDbRow",
   frontPlank: "kneelingForearmPlank",
   farmerCarry: "suitcaseCarry",
+  bandPullApart: "standingBandRow",
 };
 
 export function exercisePictureFor(id: string): number | undefined {
