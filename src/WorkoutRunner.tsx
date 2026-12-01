@@ -10,12 +10,14 @@ import Svg, { Circle } from "react-native-svg";
 import { ChevronLeft } from "./icons";
 import { useStore } from "./store";
 import {
+  effectiveSetTracking,
   formatWeight,
   kgToLb,
   lbToKg,
   type LoggedSet,
   type Session,
   type SetLoadMode,
+  type SetTrackingMode,
   type WeightUnit,
   uid,
 } from "./model";
@@ -692,6 +694,40 @@ function StepChip({
   );
 }
 
+function fireWorkTimerCue() {
+  try {
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      navigator.vibrate([120, 80, 180]);
+    }
+    const AudioCtx =
+      typeof window !== "undefined"
+        ? window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext
+        : undefined;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.setValueAtTime(880, now + 0.14);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.32);
+      osc.onended = () => {
+        void ctx.close();
+      };
+    }
+  } catch {
+    /* Audio/haptics may be blocked before user gesture. */
+  }
+}
+
 function ActiveSet({
   set,
   paused,
@@ -709,7 +745,11 @@ function ActiveSet({
   onInvalid: (message: string | null) => void;
   completeRef: React.MutableRefObject<(() => void) | null>;
 }) {
-  const tracking = trackingKind(set.exerciseId);
+  const defaultTracking = trackingKind(set.exerciseId);
+  const allowModeSwitch = defaultTracking !== "distance";
+  const [tracking, setTracking] = useState<SetTrackingMode>(() =>
+    effectiveSetTracking(set, defaultTracking),
+  );
   const isBwExercise = isBodyweightExercise(set.exerciseId);
   const isLb = weightUnit === "lb";
   const [loadMode, setLoadMode] = useState<SetLoadMode>(() =>
@@ -720,8 +760,58 @@ function ActiveSet({
   const [weight, setWeight] = useState(
       String(isLb ? kgToLb(set.weightKg) : set.weightKg),
     ),
-    [amount, setAmount] = useState(initialSetAmount(set, tracking)),
+    [amount, setAmount] = useState(() =>
+      initialSetAmount(set, effectiveSetTracking(set, defaultTracking)),
+    ),
     [error, setError] = useState("");
+
+  const parsedTargetSeconds = (() => {
+    const n = Number(amount);
+    if (Number.isFinite(n) && n > 0) return Math.min(3600, Math.round(n));
+    return set.durationSeconds ?? 45;
+  })();
+  const [timerEndsAt, setTimerEndsAt] = useState<number | null>(null);
+  const [timerRemainingMs, setTimerRemainingMs] = useState<number>(
+    () => (set.durationSeconds ?? 45) * 1000,
+  );
+  const [timerStarted, setTimerStarted] = useState(false);
+
+  const timerActive =
+    tracking === "duration" && timerEndsAt !== null && !paused;
+  const { now: workNow } = useWorkoutClock(timerActive, timerEndsAt);
+  const liveRemainingMs = timerActive
+    ? Math.max(0, timerEndsAt - workNow)
+    : timerRemainingMs;
+  const workTimerDone =
+    tracking === "duration" && timerStarted && liveRemainingMs === 0;
+  const workTimerRunning = timerActive && liveRemainingMs > 0;
+  const workTotalMs = Math.max(1000, parsedTargetSeconds * 1000);
+  const workProgress = Math.min(
+    1,
+    Math.max(0, (workTotalMs - liveRemainingMs) / workTotalMs),
+  );
+
+  useSheetRedFlash(workTimerDone && !paused);
+
+  const cuedWorkTimer = useRef(false);
+  useEffect(() => {
+    if (workTimerDone && !cuedWorkTimer.current) {
+      cuedWorkTimer.current = true;
+      fireWorkTimerCue();
+    } else if (!workTimerDone) {
+      cuedWorkTimer.current = false;
+    }
+  }, [workTimerDone]);
+
+  const wasPausedRef = useRef(paused);
+  useEffect(() => {
+    if (paused && !wasPausedRef.current && timerEndsAt !== null) {
+      setTimerRemainingMs(Math.max(0, timerEndsAt - Date.now()));
+      setTimerEndsAt(null);
+    }
+    wasPausedRef.current = paused;
+  }, [paused, timerEndsAt]);
+
   const usingBodyweight = isBwExercise && loadMode === "bodyweight";
   function toKgText(displayWeight: string) {
     if (usingBodyweight) return "0";
@@ -746,9 +836,17 @@ function ActiveSet({
     nextWeight: string,
     nextAmount: string,
     nextMode: SetLoadMode = loadMode,
+    nextTracking: SetTrackingMode = tracking,
   ) {
     setWeight(nextWeight);
     setAmount(nextAmount);
+    if (nextTracking === "duration" && timerEndsAt === null) {
+      const secs = Number(nextAmount);
+      if (Number.isFinite(secs) && secs > 0) {
+        setTimerRemainingMs(Math.min(3600, Math.round(secs)) * 1000);
+        setTimerStarted(false);
+      }
+    }
     const effectiveWeight =
       isBwExercise && nextMode === "bodyweight" ? "0" : nextWeight;
     try {
@@ -763,8 +861,9 @@ function ActiveSet({
               })()
             : effectiveWeight;
       onEntry({
-        ...parseSetEntry(kgText, nextAmount, tracking),
+        ...parseSetEntry(kgText, nextAmount, nextTracking),
         ...(isBwExercise ? { loadMode: nextMode } : {}),
+        ...(allowModeSwitch ? { trackingMode: nextTracking } : {}),
       });
       setError("");
     } catch {
@@ -782,7 +881,42 @@ function ActiveSet({
           : isLb
             ? "10"
             : "5";
-    edit(nextW, amount, nextMode);
+    edit(nextW, amount, nextMode, tracking);
+  }
+  function switchTrackingMode(nextTracking: "reps" | "duration") {
+    if (nextTracking === tracking) return;
+    setTracking(nextTracking);
+    setTimerEndsAt(null);
+    setTimerStarted(false);
+    const nextAmount =
+      nextTracking === "duration"
+        ? String(
+            set.durationSeconds && set.durationSeconds > 0
+              ? set.durationSeconds
+              : 45,
+          )
+        : String(set.reps > 0 ? set.reps : 10);
+    if (nextTracking === "duration") {
+      setTimerRemainingMs(Number(nextAmount) * 1000);
+    }
+    edit(weight, nextAmount, loadMode, nextTracking);
+  }
+  function toggleWorkTimer() {
+    if (workTimerRunning) {
+      setTimerRemainingMs(liveRemainingMs);
+      setTimerEndsAt(null);
+      return;
+    }
+    const startMs =
+      liveRemainingMs > 0 ? liveRemainingMs : parsedTargetSeconds * 1000;
+    setTimerRemainingMs(startMs);
+    setTimerEndsAt(Date.now() + startMs);
+    setTimerStarted(true);
+  }
+  function resetWorkTimer(seconds = parsedTargetSeconds) {
+    setTimerEndsAt(null);
+    setTimerRemainingMs(Math.max(1, seconds) * 1000);
+    setTimerStarted(false);
   }
   function step(value: string, delta: number, minimum: number) {
     const n = Number(value);
@@ -796,9 +930,11 @@ function ActiveSet({
   useEffect(() => {
     completeRef.current = () => {
       try {
+        setTimerEndsAt(null);
         onComplete({
           ...parseSetEntry(toKgText(weight), amount, tracking),
           ...(isBwExercise ? { loadMode } : {}),
+          ...(allowModeSwitch ? { trackingMode: tracking } : {}),
         });
         setError("");
       } catch (e) {
@@ -830,6 +966,199 @@ function ActiveSet({
 
   return (
     <View style={{ gap: 14, display: paused ? "none" : "flex" }}>
+      {allowModeSwitch && (
+        <View
+          accessibilityRole="tablist"
+          style={{
+            flexDirection: "row",
+            backgroundColor: "#0c0c0f",
+            borderWidth: 1,
+            borderColor: "#2b2b33",
+            borderRadius: 999,
+            padding: 3,
+            gap: 4,
+          }}
+        >
+          {(
+            [
+              { id: "reps", text: "By reps" },
+              { id: "duration", text: "By time" },
+            ] as const
+          ).map(({ id, text }) => {
+            const active = tracking === id;
+            return (
+              <Pressable
+                key={id}
+                testID={`tracking-mode-${id}`}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => switchTrackingMode(id)}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  minHeight: 36,
+                  borderRadius: 999,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: active ? C.ink : "transparent",
+                  opacity: pressed ? 0.78 : 1,
+                })}
+              >
+                <T
+                  kind="small"
+                  style={{
+                    color: active ? C.bg : C.muted,
+                    fontFamily: active ? font.semibold : font.medium,
+                    fontSize: 12.5,
+                  }}
+                >
+                  {text}
+                </T>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      {tracking === "duration" && (
+        <View
+          style={{
+            gap: 12,
+            backgroundColor: workTimerDone
+              ? "rgba(220, 38, 38, 0.24)"
+              : "#101015",
+            borderWidth: 1,
+            borderColor: workTimerDone
+              ? "rgba(255, 255, 255, 0.65)"
+              : "rgba(255,255,255,0.12)",
+            borderRadius: 20,
+            padding: 14,
+          }}
+        >
+          <Row style={{ alignItems: "center", gap: 8 }}>
+            <View
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 999,
+                backgroundColor: workTimerDone
+                  ? "#ffffff"
+                  : "rgba(255,255,255,0.08)",
+              }}
+            >
+              <T
+                kind="small"
+                style={{
+                  color: workTimerDone ? "#b91c1c" : C.ink,
+                  fontFamily: font.semibold,
+                  fontSize: 11.5,
+                  letterSpacing: 0.4,
+                }}
+              >
+                {workTimerDone
+                  ? "TIME’S UP · COMPLETE SET"
+                  : workTimerRunning
+                    ? "TIMING SET"
+                    : "WORK TIMER"}
+              </T>
+            </View>
+            <View style={{ flexDirection: "row", gap: 4 }}>
+              {[30, 45, 60].map((secs) => {
+                const selected = parsedTargetSeconds === secs;
+                return (
+                  <Pressable
+                    key={secs}
+                    testID={`work-timer-preset-${secs}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      resetWorkTimer(secs);
+                      edit(weight, String(secs), loadMode, "duration");
+                    }}
+                    style={({ pressed }) => ({
+                      paddingHorizontal: 9,
+                      minHeight: 28,
+                      borderRadius: 999,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: selected ? "#2b2b36" : "#18181f",
+                      borderWidth: 1,
+                      borderColor: selected
+                        ? "rgba(255,255,255,0.34)"
+                        : "rgba(255,255,255,0.1)",
+                      opacity: pressed ? 0.72 : 1,
+                    })}
+                  >
+                    <T
+                      kind="small"
+                      style={{
+                        color: selected ? C.ink : C.muted,
+                        fontFamily: font.semibold,
+                        fontSize: 11.5,
+                      }}
+                    >
+                      {secs}s
+                    </T>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Row>
+
+          <T
+            kind="number"
+            testID="work-timer-countdown"
+            style={{
+              fontSize: 42,
+              lineHeight: 48,
+              textAlign: "center",
+              color: C.ink,
+            }}
+          >
+            {clock(liveRemainingMs)}
+          </T>
+
+          <View
+            style={{
+              height: 6,
+              borderRadius: 999,
+              backgroundColor: "rgba(255,255,255,0.1)",
+              overflow: "hidden",
+            }}
+          >
+            <View
+              style={{
+                height: "100%",
+                width: `${Math.round(workProgress * 100)}%`,
+                backgroundColor: workTimerDone ? "#ffffff" : C.accent,
+                borderRadius: 999,
+              }}
+            />
+          </View>
+
+          <Row style={{ gap: 8 }}>
+            <FloatingPill
+              grow
+              primary={!workTimerDone}
+              testID="work-timer-toggle"
+              label={
+                workTimerRunning
+                  ? "Pause timer"
+                  : workTimerDone
+                    ? "Restart timer"
+                    : timerStarted
+                      ? "Resume timer"
+                      : "Start timer"
+              }
+              onPress={toggleWorkTimer}
+            />
+            <FloatingPill
+              testID="work-timer-reset"
+              label="Reset"
+              onPress={() => resetWorkTimer()}
+            />
+          </Row>
+        </View>
+      )}
       {isBwExercise && (
         <View
           accessibilityRole="tablist"
@@ -1018,7 +1347,7 @@ function LastSetEditor({
   onCancel: () => void;
   onInvalid: (message: string | null) => void;
 }) {
-  const tracking = trackingKind(set.exerciseId);
+  const tracking = effectiveSetTracking(set, trackingKind(set.exerciseId));
   const isLb = weightUnit === "lb";
   const [weight, setWeight] = useState(
     String(isLb ? kgToLb(set.weightKg) : set.weightKg),
@@ -1187,7 +1516,8 @@ export function WorkoutRunner({
       sets.reduce(
         (sum, s) =>
           sum +
-          (s.complete && trackingKind(s.exerciseId) === "reps"
+          (s.complete &&
+          effectiveSetTracking(s, trackingKind(s.exerciseId)) === "reps"
             ? s.weightKg * s.reps
             : 0),
         0,
@@ -1871,10 +2201,13 @@ export function WorkoutRunner({
               </T>
               <T kind="small">
                 {previous.sets
-                  .map(
-                    (set) =>
-                      `${formatWeight(set.weightKg, weightUnit)} × ${trackingKind(current.exerciseId) === "duration" ? `${set.durationSeconds ?? 0}s` : trackingKind(current.exerciseId) === "distance" ? `${set.distanceMetres ?? 0}m` : set.reps}`,
-                  )
+                  .map((set) => {
+                    const mode = effectiveSetTracking(
+                      set,
+                      trackingKind(current.exerciseId),
+                    );
+                    return `${formatWeight(set.weightKg, weightUnit)} × ${mode === "duration" ? `${set.durationSeconds ?? 0}s` : mode === "distance" ? `${set.distanceMetres ?? 0}m` : set.reps}`;
+                  })
                   .join(" · ")}
               </T>
               <Button

@@ -1,4 +1,10 @@
-import { AppState, Session, shiftDate, weekDates } from "./model";
+import {
+  AppState,
+  effectiveSetTracking,
+  Session,
+  shiftDate,
+  weekDates,
+} from "./model";
 import { canonicalExerciseId, trackingKind } from "./exerciseMetadata";
 import { workoutElapsed } from "./workout-flow";
 import type { WatchWorkout } from "./health-workouts";
@@ -14,7 +20,8 @@ export function trainingInsights(sessions: Session[], date: string) {
       session.sets.reduce(
         (total, set) =>
           total +
-          (set.complete && trackingKind(set.exerciseId) === "reps"
+          (set.complete &&
+          effectiveSetTracking(set, trackingKind(set.exerciseId)) === "reps"
             ? set.weightKg * set.reps
             : 0),
         0,
@@ -65,7 +72,10 @@ export function sessionSummary(session: Session) {
   const exerciseIds = [...new Set(done.map((s) => s.exerciseId))];
   const volumeKg = done.reduce(
     (sum, s) =>
-      sum + (trackingKind(s.exerciseId) === "reps" ? s.weightKg * s.reps : 0),
+      sum +
+      (effectiveSetTracking(s, trackingKind(s.exerciseId)) === "reps"
+        ? s.weightKg * s.reps
+        : 0),
     0,
   );
   const elapsedMs =
@@ -84,7 +94,7 @@ export function sessionSummary(session: Session) {
 }
 
 function setScore(set: Session["sets"][number]): [number, number] {
-  const kind = trackingKind(set.exerciseId);
+  const kind = effectiveSetTracking(set, trackingKind(set.exerciseId));
   const amount =
     kind === "duration"
       ? (set.durationSeconds ?? 0)

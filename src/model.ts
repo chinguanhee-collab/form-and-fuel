@@ -33,6 +33,8 @@ export type Targets = Macros & {
   workoutBurnTarget?: number | null;
   totalBurnTarget?: number | null;
 };
+export type RoutineWorkoutMode = "sets" | "time";
+export type SetTrackingMode = "reps" | "duration" | "distance";
 export type Routine = {
   id: string;
   name: string;
@@ -40,6 +42,10 @@ export type Routine = {
   weekdays: number[];
   setsPerExercise?: number;
   setsByExercise?: Record<string, number>;
+  workoutMode?: RoutineWorkoutMode;
+  defaultDurationSeconds?: number;
+  trackingByExercise?: Record<string, "reps" | "duration">;
+  durationByExercise?: Record<string, number>;
   alternatives?: Record<string, string[]>;
   lastChoices?: Record<string, string>;
 };
@@ -59,6 +65,28 @@ export function totalRoutineSets(
     0,
   );
 }
+export function trackingForRoutineExercise(
+  routine: Pick<Routine, "workoutMode" | "trackingByExercise">,
+  exerciseId: string,
+  defaultKind: SetTrackingMode = "reps",
+): SetTrackingMode {
+  const explicit = routine.trackingByExercise?.[exerciseId];
+  if (explicit === "reps" || explicit === "duration") return explicit;
+  if (routine.workoutMode === "time") return "duration";
+  return defaultKind;
+}
+export function durationForRoutineExercise(
+  routine: Pick<Routine, "defaultDurationSeconds" | "durationByExercise">,
+  exerciseId: string,
+  fallbackSeconds = 45,
+): number {
+  const raw =
+    routine.durationByExercise?.[exerciseId] ??
+    routine.defaultDurationSeconds ??
+    fallbackSeconds;
+  if (!Number.isFinite(raw)) return fallbackSeconds;
+  return Math.min(3600, Math.max(5, Math.round(raw)));
+}
 export type SetLoadMode = "bodyweight" | "weighted";
 export type LoggedSet = {
   id: string;
@@ -67,9 +95,16 @@ export type LoggedSet = {
   weightKg: number;
   complete: boolean;
   loadMode?: SetLoadMode;
+  trackingMode?: SetTrackingMode;
   durationSeconds?: number;
   distanceMetres?: number;
 };
+export function effectiveSetTracking(
+  set: Pick<LoggedSet, "trackingMode">,
+  defaultKind: SetTrackingMode,
+): SetTrackingMode {
+  return set.trackingMode ?? defaultKind;
+}
 export type Session = {
   id: string;
   routineId: string;
@@ -382,6 +417,8 @@ export type Action =
           | "reps"
           | "weightKg"
           | "complete"
+          | "loadMode"
+          | "trackingMode"
           | "durationSeconds"
           | "distanceMetres"
         >
@@ -793,6 +830,31 @@ function validRoutine(v: unknown): v is Routine {
             whole(count) &&
             count >= 1 &&
             count <= 10,
+        ))) &&
+    (v.workoutMode === undefined ||
+      v.workoutMode === "sets" ||
+      v.workoutMode === "time") &&
+    (v.defaultDurationSeconds === undefined ||
+      (whole(v.defaultDurationSeconds) &&
+        v.defaultDurationSeconds >= 5 &&
+        v.defaultDurationSeconds <= 3600)) &&
+    (v.trackingByExercise === undefined ||
+      (object(v.trackingByExercise) &&
+        Object.entries(v.trackingByExercise).every(
+          ([exerciseId, mode]) =>
+            Array.isArray(v.exerciseIds) &&
+            v.exerciseIds.includes(exerciseId) &&
+            (mode === "reps" || mode === "duration"),
+        ))) &&
+    (v.durationByExercise === undefined ||
+      (object(v.durationByExercise) &&
+        Object.entries(v.durationByExercise).every(
+          ([exerciseId, seconds]) =>
+            Array.isArray(v.exerciseIds) &&
+            v.exerciseIds.includes(exerciseId) &&
+            whole(seconds) &&
+            seconds >= 5 &&
+            seconds <= 3600,
         )))
   );
 }
@@ -807,6 +869,10 @@ function validSet(v: unknown): v is LoggedSet {
     (v.loadMode === undefined ||
       v.loadMode === "bodyweight" ||
       v.loadMode === "weighted") &&
+    (v.trackingMode === undefined ||
+      v.trackingMode === "reps" ||
+      v.trackingMode === "duration" ||
+      v.trackingMode === "distance") &&
     (v.durationSeconds === undefined || whole(v.durationSeconds)) &&
     (v.distanceMetres === undefined || number(v.distanceMetres))
   );

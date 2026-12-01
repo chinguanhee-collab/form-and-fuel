@@ -58,6 +58,7 @@ export type SetPatch = Partial<
     | "weightKg"
     | "complete"
     | "loadMode"
+    | "trackingMode"
     | "durationSeconds"
     | "distanceMetres"
   >
