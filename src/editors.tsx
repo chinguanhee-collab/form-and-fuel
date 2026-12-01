@@ -43,6 +43,7 @@ import {
   emptyState,
   LoggedSet,
   Session,
+  setsForRoutineExercise,
   type WeightUnit,
 } from "./model";
 import {
@@ -50,6 +51,7 @@ import {
   createLoggedSet,
   exerciseById,
   findExercises,
+  isBodyweightExercise,
   isFavouriteExercise,
   motionIds,
   trackingKind,
@@ -76,6 +78,7 @@ import {
   Sheet,
   styles,
   T,
+  useSheetFooter,
 } from "./ui";
 import { previousExercise, previousSetPatches } from "./progress-core";
 import { strengthHistory } from "./strength-progress";
@@ -100,7 +103,8 @@ import {
 } from "./HealthConnect";
 import { SuggestedRoutineForm, TargetCalculator } from "./PlanningForms";
 import { MealPhotoScanner, type MealScanMode } from "./MealPhotoScanner";
-import { goals, weekdayLabels } from "./planning";
+import { ExerciseThumb } from "./ExerciseThumb";
+import { estimateRoutineMinutes, goals, weekdayLabels } from "./planning";
 
 export type Editor = {
   kind:
@@ -1943,8 +1947,23 @@ function RoutineForm({
         : existing;
     }),
     [days, setDays] = useState(old?.weekdays ?? []),
-    [setsPerExercise, setSetsPerExercise] = useState(
-      old?.setsPerExercise ?? 3,
+    [setsByExercise, setSetsByExercise] = useState<Record<string, number>>(
+      () => {
+        const init: Record<string, number> = {};
+        const existing = old?.exerciseIds ?? [];
+        const allIds =
+          addExerciseId &&
+          !existing.some(
+            (key) =>
+              canonicalExerciseId(key) === canonicalExerciseId(addExerciseId),
+          )
+            ? [...existing, canonicalExerciseId(addExerciseId)]
+            : existing;
+        for (const key of allIds) {
+          init[key] = old ? setsForRoutineExercise(old, key) : 3;
+        }
+        return init;
+      },
     ),
     [alternatives, setAlternatives] = useState<Record<string, string[]>>(
       old?.alternatives ?? {},
@@ -1955,20 +1974,55 @@ function RoutineForm({
     [error, setError] = useState(""),
     [limit, setLimit] = useState(8),
     [removing, setRemoving] = useState(false);
-  const [initial] = useState(() =>
+
+  const normalizedSetsMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const key of ids) {
+      map[key] = Math.min(10, Math.max(1, setsByExercise[key] ?? 3));
+    }
+    return map;
+  }, [ids, setsByExercise]);
+
+  const totalSets = useMemo(
+    () => ids.reduce((sum, key) => sum + (normalizedSetsMap[key] ?? 3), 0),
+    [ids, normalizedSetsMap],
+  );
+  const estimatedMins = useMemo(
+    () =>
+      ids.length
+        ? estimateRoutineMinutes({
+            exerciseIds: ids,
+            setsByExercise: normalizedSetsMap,
+          })
+        : 0,
+    [ids, normalizedSetsMap],
+  );
+
+  const [initial] = useState(() => {
+    const oldMap: Record<string, number> = {};
+    for (const key of old?.exerciseIds ?? []) {
+      oldMap[key] = old ? setsForRoutineExercise(old, key) : 3;
+    }
+    return JSON.stringify({
+      name: old?.name ?? "",
+      ids: old?.exerciseIds ?? [],
+      days: old?.weekdays ?? [],
+      setsByExercise: oldMap,
+      alternatives: old?.alternatives ?? {},
+    });
+  });
+  useDraftGuard(
     JSON.stringify({
       name,
-      ids: old?.exerciseIds ?? [],
+      ids,
       days,
-      setsPerExercise: old?.setsPerExercise ?? 3,
+      setsByExercise: normalizedSetsMap,
       alternatives,
-    }),
-  );
-  useDraftGuard(
-    JSON.stringify({ name, ids, days, setsPerExercise, alternatives }) !==
-      initial,
+    }) !== initial,
   );
   const available = findExercises(query).filter((e) => !ids.includes(e.id));
+
+  const submitRef = useRef<() => void>(() => {});
   function submit() {
     if (!name.trim()) {
       setError("Give your routine a name.");
@@ -1978,6 +2032,15 @@ function RoutineForm({
       setError("Add at least one exercise.");
       return;
     }
+    const cleanSets: Record<string, number> = {};
+    for (const key of ids) {
+      cleanSets[key] = Math.min(10, Math.max(1, setsByExercise[key] ?? 3));
+    }
+    const uniformSets = Object.values(cleanSets).every(
+      (n) => n === cleanSets[ids[0]],
+    )
+      ? cleanSets[ids[0]]
+      : 3;
     dispatch({
       type: "routine",
       routine: {
@@ -2000,11 +2063,38 @@ function RoutineForm({
           },
           old?.lastChoices,
         ),
-        setsPerExercise,
+        setsPerExercise: uniformSets,
+        setsByExercise: cleanSets,
       },
     });
     onClose();
   }
+  useEffect(() => {
+    submitRef.current = submit;
+  });
+
+  const floatingSave = useMemo(
+    () => (
+      <View style={{ gap: 8 }}>
+        {!!error && <ErrorText message={error} />}
+        <Button
+          primary
+          fullWidth
+          testID="routine-save-floating"
+          accessibilityLabel="Save routine"
+          label={
+            ids.length
+              ? `Save routine (${totalSets} ${totalSets === 1 ? "set" : "sets"})`
+              : "Save routine"
+          }
+          onPress={() => submitRef.current()}
+        />
+      </View>
+    ),
+    [error, ids.length, totalSets],
+  );
+  useSheetFooter(floatingSave);
+
   function duplicateRoutine() {
     if (!old) return;
     const copyId = uid();
@@ -2019,6 +2109,14 @@ function RoutineForm({
     });
     onOpen({ kind: "routine", id: copyId, date });
   }
+
+  function stepExerciseSets(exerciseId: string, delta: number) {
+    setSetsByExercise((prev) => ({
+      ...prev,
+      [exerciseId]: Math.min(10, Math.max(1, (prev[exerciseId] ?? 3) + delta)),
+    }));
+  }
+
   return (
     <>
       <Field
@@ -2028,143 +2126,287 @@ function RoutineForm({
         placeholder="e.g. Full body A"
         maxLength={100}
       />
-      <T kind="small" style={{ color: C.muted }}>
-        Training days · leave blank for an unscheduled routine
-      </T>
-      <View style={styles.wrap}>
-        {weekdayLabels.map((day, i) => (
-          <Button
-            key={day}
-            compact
-            label={day}
-            selected={days.includes(i)}
-            onPress={() =>
-              setDays((ds) =>
-                ds.includes(i) ? ds.filter((d) => d !== i) : [...ds, i],
-              )
-            }
-          />
-        ))}
+      <View style={{ gap: 8 }}>
+        <T kind="small" style={{ color: C.muted }}>
+          Training days · leave blank for flexible
+        </T>
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          {weekdayLabels.map((day, i) => {
+            const active = days.includes(i);
+            return (
+              <Pressable
+                key={day}
+                accessibilityRole="button"
+                accessibilityLabel={day}
+                accessibilityState={{ selected: active }}
+                onPress={() =>
+                  setDays((ds) =>
+                    ds.includes(i) ? ds.filter((d) => d !== i) : [...ds, i],
+                  )
+                }
+                style={({ pressed }) => ({
+                  flex: 1,
+                  minHeight: 38,
+                  borderRadius: 999,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: active ? C.ink : "#141417",
+                  borderWidth: 1,
+                  borderColor: active ? C.ink : "#2b2b30",
+                  opacity: pressed ? 0.78 : 1,
+                })}
+              >
+                <T
+                  kind="small"
+                  style={{
+                    color: active ? C.bg : C.muted,
+                    fontFamily: font.semibold,
+                    fontSize: 12.5,
+                  }}
+                >
+                  {day[0]}
+                </T>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
-      <T kind="small" style={{ color: C.muted }}>
-        Sets per exercise
-      </T>
-      <View style={styles.wrap}>
-        {[1, 2, 3, 4, 5, 6].map((count) => (
-          <Button
-            key={count}
-            compact
-            label={`${count} ${count === 1 ? "set" : "sets"}`}
-            selected={setsPerExercise === count}
-            onPress={() => setSetsPerExercise(count)}
-          />
-        ))}
-      </View>
-      <T kind="heading">Exercise order · {ids.length}</T>
+
+      <Row style={{ alignItems: "center", gap: 8 }}>
+        <T kind="heading" style={{ flex: 1 }}>
+          Exercises · {ids.length}
+        </T>
+        {ids.length > 0 && (
+          <View
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 999,
+              backgroundColor: "rgba(141, 207, 165, 0.12)",
+              borderWidth: 1,
+              borderColor: "rgba(141, 207, 165, 0.3)",
+            }}
+          >
+            <T
+              kind="small"
+              style={{
+                color: C.success,
+                fontFamily: font.semibold,
+                fontSize: 12,
+              }}
+            >
+              {totalSets} {totalSets === 1 ? "set" : "sets"} · ~{estimatedMins}{" "}
+              min
+            </T>
+          </View>
+        )}
+      </Row>
+
       {!ids.length && (
         <T kind="small" style={{ color: C.muted }}>
-          Add exercises below, then arrange your session.
+          Add exercises below — you can set the exact number of sets for each
+          one.
         </T>
       )}
-      {ids.map((key, i) => (
-        <View
-          key={key}
-          style={{
-            gap: 10,
-            backgroundColor: "#141414",
-            borderWidth: 1,
-            borderColor: "#2a2a2a",
-            borderRadius: 16,
-            padding: 12,
-          }}
-        >
-          <Row>
-            <T style={{ flex: 1 }}>
-              {i + 1}. {exerciseById[key]?.name ?? key}
-            </T>
-            <Row style={{ gap: 4 }}>
-              <IconButton
-                label={`Move ${exerciseById[key]?.name} up`}
-                disabled={i === 0}
-                onPress={() => setIds((xs) => moveExercise(xs, key, -1))}
-              >
-                <T>↑</T>
-              </IconButton>
-              <IconButton
-                label={`Move ${exerciseById[key]?.name} down`}
-                disabled={i === ids.length - 1}
-                onPress={() => setIds((xs) => moveExercise(xs, key, 1))}
-              >
-                <T>↓</T>
-              </IconButton>
-              <Button
-                compact
-                label="Remove"
-                accessibilityLabel={`Remove ${exerciseById[key]?.name ?? key}`}
-                onPress={() => setIds((xs) => xs.filter((x) => x !== key))}
-              />
-            </Row>
-          </Row>
-          {(alternatives[key] ?? []).map((alt) => (
-            <Row key={alt}>
-              <T kind="small" style={{ flex: 1, color: C.muted }}>
-                Alt: {exerciseById[alt]?.name ?? alt}
-              </T>
-              <Button
-                compact
-                label="Remove"
-                accessibilityLabel={`Remove alternative ${exerciseById[alt]?.name ?? alt}`}
-                onPress={() =>
-                  setAlternatives((all) => ({
-                    ...all,
-                    [key]: (all[key] ?? []).filter((id) => id !== alt),
-                  }))
-                }
-              />
-            </Row>
-          ))}
-          <Button
-            compact
-            label="+ Add alternative"
-            accessibilityLabel={`Add alternative for ${exerciseById[key]?.name ?? key}`}
-            disabled={(alternatives[key] ?? []).length >= 20}
-            onPress={() => {
-              setAlternativeFor(alternativeFor === key ? null : key);
-              setAlternativeQuery("");
+      {ids.map((key, i) => {
+        const ex = exerciseById[key];
+        const count = normalizedSetsMap[key] ?? 3;
+        const bw = isBodyweightExercise(key);
+        return (
+          <View
+            key={key}
+            style={{
+              gap: 10,
+              backgroundColor: "#141417",
+              borderWidth: 1,
+              borderColor: "#28282f",
+              borderRadius: 18,
+              padding: 12,
             }}
-          />
-          {alternativeFor === key && (
-            <Panel>
-              <Field
-                label="Find alternative"
-                value={alternativeQuery}
-                onChangeText={setAlternativeQuery}
-                placeholder="e.g. Pull-up"
+          >
+            <Row style={{ gap: 10, alignItems: "center" }}>
+              <ExerciseThumb id={key} size={42} />
+              <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                <T
+                  style={{ fontFamily: font.semibold, fontSize: 14.5 }}
+                  numberOfLines={2}
+                >
+                  {i + 1}. {ex?.name ?? key}
+                </T>
+                <T
+                  kind="small"
+                  style={{ color: C.muted, fontSize: 11.5 }}
+                  numberOfLines={1}
+                >
+                  {bw
+                    ? `Bodyweight / Weighted${ex?.equipment ? ` · ${ex.equipment}` : ""}`
+                    : (ex?.equipment ?? "")}
+                </T>
+              </View>
+              <Row style={{ gap: 4 }}>
+                <IconButton
+                  label={`Move ${ex?.name ?? key} up`}
+                  disabled={i === 0}
+                  onPress={() => setIds((xs) => moveExercise(xs, key, -1))}
+                >
+                  <T>↑</T>
+                </IconButton>
+                <IconButton
+                  label={`Move ${ex?.name ?? key} down`}
+                  disabled={i === ids.length - 1}
+                  onPress={() => setIds((xs) => moveExercise(xs, key, 1))}
+                >
+                  <T>↓</T>
+                </IconButton>
+                <IconButton
+                  label={`Remove ${ex?.name ?? key}`}
+                  onPress={() => {
+                    setIds((xs) => xs.filter((x) => x !== key));
+                    setSetsByExercise((prev) => {
+                      const next = { ...prev };
+                      delete next[key];
+                      return next;
+                    });
+                  }}
+                >
+                  <T>✕</T>
+                </IconButton>
+              </Row>
+            </Row>
+
+            <Row
+              style={{
+                paddingTop: 10,
+                borderTopWidth: 1,
+                borderTopColor: "rgba(255,255,255,0.06)",
+                gap: 8,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  backgroundColor: "#0c0c0f",
+                  borderWidth: 1,
+                  borderColor: "#2c2c34",
+                  borderRadius: 999,
+                  padding: 3,
+                  gap: 6,
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Decrease sets for ${ex?.name ?? key}`}
+                  disabled={count <= 1}
+                  onPress={() => stepExerciseSets(key, -1)}
+                  style={({ pressed }) => ({
+                    width: 30,
+                    height: 30,
+                    borderRadius: 15,
+                    backgroundColor: "#23232b",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: count <= 1 ? 0.35 : pressed ? 0.72 : 1,
+                  })}
+                >
+                  <T style={{ fontFamily: font.semibold, fontSize: 16 }}>−</T>
+                </Pressable>
+                <T
+                  kind="small"
+                  testID={`routine-sets-${key}`}
+                  style={{
+                    color: C.ink,
+                    fontFamily: font.semibold,
+                    minWidth: 52,
+                    textAlign: "center",
+                    fontSize: 13,
+                  }}
+                >
+                  {count} {count === 1 ? "set" : "sets"}
+                </T>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Increase sets for ${ex?.name ?? key}`}
+                  disabled={count >= 10}
+                  onPress={() => stepExerciseSets(key, 1)}
+                  style={({ pressed }) => ({
+                    width: 30,
+                    height: 30,
+                    borderRadius: 15,
+                    backgroundColor: "#23232b",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: count >= 10 ? 0.35 : pressed ? 0.72 : 1,
+                  })}
+                >
+                  <T style={{ fontFamily: font.semibold, fontSize: 16 }}>+</T>
+                </Pressable>
+              </View>
+
+              <Button
+                compact
+                variant="subtle"
+                label="+ Alt"
+                accessibilityLabel={`Add alternative for ${ex?.name ?? key}`}
+                disabled={(alternatives[key] ?? []).length >= 20}
+                onPress={() => {
+                  setAlternativeFor(alternativeFor === key ? null : key);
+                  setAlternativeQuery("");
+                }}
               />
-              {findExercises(alternativeQuery)
-                .filter(
-                  (e) =>
-                    e.id !== key && !(alternatives[key] ?? []).includes(e.id),
-                )
-                .slice(0, 8)
-                .map((e) => (
-                  <Button
-                    key={e.id}
-                    compact
-                    label={`Choose ${e.name}`}
-                    onPress={() => {
-                      setAlternatives((all) => ({
-                        ...all,
-                        [key]: [...(all[key] ?? []), e.id],
-                      }));
-                      setAlternativeFor(null);
-                    }}
-                  />
-                ))}
-            </Panel>
-          )}
-        </View>
-      ))}
+            </Row>
+
+            {(alternatives[key] ?? []).map((alt) => (
+              <Row key={alt}>
+                <T kind="small" style={{ flex: 1, color: C.muted }}>
+                  Alt: {exerciseById[alt]?.name ?? alt}
+                </T>
+                <Button
+                  compact
+                  label="Remove"
+                  accessibilityLabel={`Remove alternative ${exerciseById[alt]?.name ?? alt}`}
+                  onPress={() =>
+                    setAlternatives((all) => ({
+                      ...all,
+                      [key]: (all[key] ?? []).filter((id) => id !== alt),
+                    }))
+                  }
+                />
+              </Row>
+            ))}
+            {alternativeFor === key && (
+              <Panel>
+                <Field
+                  label="Find alternative"
+                  value={alternativeQuery}
+                  onChangeText={setAlternativeQuery}
+                  placeholder="e.g. Pull-up"
+                />
+                {findExercises(alternativeQuery)
+                  .filter(
+                    (e) =>
+                      e.id !== key && !(alternatives[key] ?? []).includes(e.id),
+                  )
+                  .slice(0, 8)
+                  .map((e) => (
+                    <Button
+                      key={e.id}
+                      compact
+                      label={`Choose ${e.name}`}
+                      onPress={() => {
+                        setAlternatives((all) => ({
+                          ...all,
+                          [key]: [...(all[key] ?? []), e.id],
+                        }));
+                        setAlternativeFor(null);
+                      }}
+                    />
+                  ))}
+              </Panel>
+            )}
+          </View>
+        );
+      })}
       <Field
         label="Find an exercise"
         value={query}
@@ -2179,7 +2421,8 @@ function RoutineForm({
           {available.length} exercises available
         </T>
         {available.slice(0, limit).map((e) => (
-          <Row key={e.id}>
+          <Row key={e.id} style={{ gap: 10 }}>
+            <ExerciseThumb id={e.id} size={40} />
             <View style={{ flex: 1 }}>
               <T>{e.name}</T>
               <T kind="small" style={{ color: C.muted }}>
@@ -2189,9 +2432,12 @@ function RoutineForm({
             <Button
               compact
               label="Add"
-              onPress={() =>
-                setIds((xs) => (xs.includes(e.id) ? xs : [...xs, e.id]))
-              }
+              onPress={() => {
+                setIds((xs) => (xs.includes(e.id) ? xs : [...xs, e.id]));
+                setSetsByExercise((prev) =>
+                  prev[e.id] ? prev : { ...prev, [e.id]: 3 },
+                );
+              }}
             />
           </Row>
         ))}
@@ -2205,8 +2451,6 @@ function RoutineForm({
           />
         )}
       </View>
-      <ErrorText message={error} />
-      <Button primary label="Save routine" onPress={submit} />
       {old && <Button label="Duplicate routine" onPress={duplicateRoutine} />}
       {old &&
         (removing ? (

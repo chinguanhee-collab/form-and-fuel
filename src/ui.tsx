@@ -1,4 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Animated,
   KeyboardAvoidingView,
@@ -354,6 +361,131 @@ export function Empty({
     </View>
   );
 }
+type SheetSlots = {
+  setFooter: (node: React.ReactNode) => void;
+  setFlashRed: (active: boolean) => void;
+};
+const SheetSlotsContext = createContext<SheetSlots | null>(null);
+
+export function useSheetFooter(node: React.ReactNode) {
+  const slots = useContext(SheetSlotsContext);
+  useEffect(() => {
+    slots?.setFooter(node);
+  }, [slots, node]);
+  useEffect(() => {
+    return () => {
+      slots?.setFooter(null);
+    };
+  }, [slots]);
+}
+
+export function useSheetRedFlash(active: boolean) {
+  const slots = useContext(SheetSlotsContext);
+  useEffect(() => {
+    slots?.setFlashRed(active);
+  }, [slots, active]);
+  useEffect(() => {
+    return () => {
+      slots?.setFlashRed(false);
+    };
+  }, [slots]);
+}
+
+function SheetRedFlashOverlay({ active }: { active: boolean }) {
+  const reduced = useReducedMotion();
+  const [pulse] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    pulse.stopAnimation();
+    if (!active) {
+      pulse.setValue(0);
+      return;
+    }
+    if (reduced) {
+      pulse.setValue(0.75);
+      return;
+    }
+    if (Platform.OS === "web") return;
+    pulse.setValue(0.15);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 460,
+          useNativeDriver: true,
+          isInteraction: false,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0.14,
+          duration: 490,
+          useNativeDriver: true,
+          isInteraction: false,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [active, reduced, pulse]);
+
+  if (!active) return null;
+
+  if (Platform.OS === "web") {
+    return (
+      <>
+        {React.createElement(
+          "style",
+          null,
+          `
+            @keyframes ffSheetRedFlash {
+              0%   { opacity: 0.14; }
+              46%  { opacity: 1; }
+              100% { opacity: 0.14; }
+            }
+          `,
+        )}
+        <View
+          testID="workout-fullpage-red-flash"
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              zIndex: 1,
+              backgroundColor: "rgba(220, 38, 38, 0.42)",
+              ...(Platform.OS === "web"
+                ? ({
+                    backgroundImage:
+                      "radial-gradient(circle at 50% 42%, rgba(239, 68, 68, 0.34) 0%, rgba(220, 38, 38, 0.64) 72%, rgba(185, 28, 28, 0.88) 100%)",
+                    boxShadow: "inset 0 0 46px 12px rgba(239, 68, 68, 0.9)",
+                    animation: reduced
+                      ? "none"
+                      : "ffSheetRedFlash 0.95s ease-in-out infinite",
+                    opacity: reduced ? 0.8 : 1,
+                  } as any)
+                : {}),
+            },
+          ]}
+        />
+      </>
+    );
+  }
+
+  return (
+    <Animated.View
+      testID="workout-fullpage-red-flash"
+      pointerEvents="none"
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          zIndex: 1,
+          backgroundColor: "rgba(220, 38, 38, 0.56)",
+          borderWidth: 4,
+          borderColor: "rgba(239, 68, 68, 0.95)",
+          opacity: pulse,
+        },
+      ]}
+    />
+  );
+}
+
 export function Sheet({
   title,
   onClose,
@@ -379,6 +511,12 @@ export function Sheet({
     motionTiming.dialogIn,
   );
   const [localClosing, setLocalClosing] = useState(false);
+  const [footer, setFooter] = useState<React.ReactNode>(null);
+  const [flashRed, setFlashRed] = useState(false);
+  const slots = useMemo<SheetSlots>(
+    () => ({ setFooter, setFlashRed }),
+    [],
+  );
   const exitDone = useRef(onExited ?? onClose);
   useEffect(() => {
     exitDone.current = onExited ?? onClose;
@@ -473,7 +611,12 @@ export function Sheet({
                 : {})}
               style={[
                 styles.sheet,
-                { maxWidth: wide ? 880 : 600 },
+                { maxWidth: wide ? 880 : 600, position: "relative" },
+                flashRed
+                  ? {
+                      borderColor: "#ef4444",
+                    }
+                  : null,
                 width < 600 &&
                   (bottomSheet
                     ? {
@@ -518,11 +661,15 @@ export function Sheet({
                   />
                 </View>
               )}
+              <SheetRedFlashOverlay active={flashRed} />
               <Row
                 style={{
+                  zIndex: 3,
                   paddingHorizontal: 20,
                   paddingVertical: 16,
-                  borderBottomColor: C.lineSubtle,
+                  borderBottomColor: flashRed
+                    ? "rgba(255,255,255,0.18)"
+                    : C.lineSubtle,
                   borderBottomWidth: 1,
                 }}
               >
@@ -537,18 +684,50 @@ export function Sheet({
                   <X size={20} color={C.ink} />
                 </IconButton>
               </Row>
-              <ScrollView
-                style={{ flexShrink: 1, minHeight: 0 }}
-                keyboardShouldPersistTaps="handled"
-                keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
-                contentContainerStyle={{
-                  padding: 20,
-                  gap: 20,
-                  paddingBottom: 40,
-                }}
-              >
-                {children}
-              </ScrollView>
+              <SheetSlotsContext.Provider value={slots}>
+                <ScrollView
+                  style={{ flexShrink: 1, minHeight: 0, zIndex: 2 }}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode={
+                    Platform.OS === "web" ? "none" : "on-drag"
+                  }
+                  contentContainerStyle={{
+                    padding: 20,
+                    gap: 20,
+                    paddingBottom: footer ? 168 : 40,
+                  }}
+                >
+                  {children}
+                </ScrollView>
+              </SheetSlotsContext.Provider>
+              {footer && (
+                <View
+                  pointerEvents="box-none"
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    zIndex: 12,
+                    paddingHorizontal: 16,
+                    paddingTop: 22,
+                    paddingBottom: 16,
+                    ...(Platform.OS === "web"
+                      ? ({
+                          backgroundImage: flashRed
+                            ? "linear-gradient(180deg, rgba(127,29,29,0) 0%, rgba(127,29,29,0.52) 44%, rgba(69,10,10,0.86) 100%)"
+                            : "linear-gradient(180deg, rgba(16,16,18,0) 0%, rgba(16,16,18,0.86) 38%, rgba(16,16,18,0.98) 100%)",
+                        } as any)
+                      : {
+                          backgroundColor: flashRed
+                            ? "rgba(69, 10, 10, 0.85)"
+                            : "rgba(16, 16, 18, 0.94)",
+                        }),
+                  }}
+                >
+                  {footer}
+                </View>
+              )}
             </Animated.View>
           </KeyboardAvoidingView>
         </SafeAreaView>

@@ -3,7 +3,11 @@ import { gymAbsAdditions } from "./data/gym-abs-additions";
 import { coreAdditions } from "./data/core-additions";
 import { exerciseAdditions } from "./data/exercise-additions";
 import { Exercise, LoggedSet, uid } from "./model";
-import { exerciseAliases, trackingKind } from "./exerciseMetadata";
+import {
+  canonicalExerciseId,
+  exerciseAliases,
+  trackingKind,
+} from "./exerciseMetadata";
 export {
   canonicalExerciseId,
   isFavouriteExercise,
@@ -307,6 +311,20 @@ export function findExercises(query: string): Exercise[] {
     );
     return terms.every((term) => tokens.some((token) => token.includes(term)));
   });
+}
+
+/** True when an exercise is performed with bodyweight by default (optionally weighted with +kg). */
+export function isBodyweightExercise(exerciseId: string): boolean {
+  const ex = exerciseById[canonicalExerciseId(exerciseId)];
+  if (!ex) return false;
+  const eq = ex.equipment.toLowerCase();
+  return (
+    eq.includes("bodyweight") ||
+    eq.includes("pull-up bar") ||
+    eq.includes("vertical knee-raise") ||
+    eq.includes("stability ball") ||
+    eq.includes("stable low step")
+  );
 }
 
 /** Shared defaults keep timed holds and carries out of the repetitions field. */
