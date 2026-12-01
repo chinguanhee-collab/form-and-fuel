@@ -11,7 +11,7 @@ import * as ImagePicker from "expo-image-picker";
 import { File as ExpoFile } from "expo-file-system";
 import { Camera, ImageIcon, RotateCcw, Sparkles } from "./icons";
 import { useStore } from "./store";
-import { Meal, uid, validDate } from "./model";
+import { Meal, targetsFor, uid, validDate } from "./model";
 import { parseEditorNumber as parseNumber } from "./editor-core";
 import {
   analyzeMealDescription,
@@ -184,6 +184,10 @@ export function MealPhotoScanner({
         base64: captured.base64,
         mimeType: captured.mimeType,
         hint: extraHint,
+        userContext: {
+          profile: state.profile,
+          targets: targetsFor(state, validDate(day) ? day : date),
+        },
       });
       if (scanSeq.current !== seq) return;
       setBaseEstimate(estimate);
@@ -214,6 +218,10 @@ export function MealPhotoScanner({
       const estimate = await analyzeMealDescription({
         description: text,
         hint: extraHint,
+        userContext: {
+          profile: state.profile,
+          targets: targetsFor(state, validDate(day) ? day : date),
+        },
       });
       if (scanSeq.current !== seq) return;
       setBaseEstimate(estimate);
@@ -794,14 +802,46 @@ export function MealPhotoScanner({
             ))}
           </View>
 
-          {(scaledPreview.items.length > 0 || !!scaledPreview.note) && (
+          {(scaledPreview.items.length > 0 ||
+            !!scaledPreview.note ||
+            scaledPreview.sodiumMg !== undefined) && (
             <Panel style={{ gap: 8, paddingVertical: 12 }}>
-              <T
-                kind="small"
-                style={{ color: C.muted, fontFamily: font.semibold }}
-              >
-                {mode === "photo" ? "What I spotted" : "Breakdown"}
-              </T>
+              <Row style={{ gap: 8, alignItems: "center" }}>
+                <T
+                  kind="small"
+                  style={{
+                    color: C.muted,
+                    fontFamily: font.semibold,
+                    flex: 1,
+                  }}
+                >
+                  {mode === "photo" ? "What I spotted" : "Breakdown"}
+                </T>
+                {scaledPreview.sodiumMg !== undefined &&
+                  scaledPreview.sodiumMg > 0 && (
+                    <View
+                      style={{
+                        paddingHorizontal: 9,
+                        paddingVertical: 3,
+                        borderRadius: 999,
+                        backgroundColor: "rgba(255,255,255,0.06)",
+                        borderWidth: 1,
+                        borderColor: C.line,
+                      }}
+                    >
+                      <T
+                        kind="small"
+                        style={{
+                          color: C.muted,
+                          fontSize: 11.5,
+                          fontFamily: font.medium,
+                        }}
+                      >
+                        ~{scaledPreview.sodiumMg.toLocaleString()} mg sodium
+                      </T>
+                    </View>
+                  )}
+              </Row>
               {scaledPreview.items.map((item, idx) => (
                 <Row
                   key={`${item.name}-${idx}`}
@@ -824,6 +864,7 @@ export function MealPhotoScanner({
                     style={{ color: C.muted, fontFamily: font.semibold }}
                   >
                     {item.calories} kcal
+                    {item.protein !== undefined ? ` · ${item.protein}g P` : ""}
                   </T>
                 </Row>
               ))}
@@ -832,6 +873,79 @@ export function MealPhotoScanner({
                   {scaledPreview.note}
                 </T>
               )}
+            </Panel>
+          )}
+
+          {scaledPreview.variation && (
+            <Panel style={{ gap: 8, paddingVertical: 12 }}>
+              <Row style={{ gap: 8, alignItems: "center" }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T
+                    kind="small"
+                    style={{ color: C.muted, fontFamily: font.semibold }}
+                  >
+                    Comparison · {scaledPreview.variation.label}
+                  </T>
+                  <T kind="small" style={{ color: C.faint, fontSize: 12 }}>
+                    {scaledPreview.variation.calories} kcal ·{" "}
+                    {scaledPreview.variation.protein}g P ·{" "}
+                    {scaledPreview.variation.carbs}g C ·{" "}
+                    {scaledPreview.variation.fat}g F
+                    {scaledPreview.variation.sodiumMg > 0
+                      ? ` · ${scaledPreview.variation.sodiumMg.toLocaleString()} mg Na`
+                      : ""}
+                  </T>
+                </View>
+                <Button
+                  compact
+                  variant="subtle"
+                  label="Use this"
+                  onPress={() => {
+                    const v = scaledPreview.variation!;
+                    setValues({
+                      calories: String(v.calories),
+                      protein: String(v.protein),
+                      carbs: String(v.carbs),
+                      fat: String(v.fat),
+                    });
+                  }}
+                />
+              </Row>
+            </Panel>
+          )}
+
+          {scaledPreview.tweaks && scaledPreview.tweaks.length > 0 && (
+            <Panel style={{ gap: 6, paddingVertical: 12 }}>
+              <Row style={{ gap: 8, alignItems: "center" }}>
+                <T
+                  kind="small"
+                  style={{ color: C.muted, fontFamily: font.semibold, flex: 1 }}
+                >
+                  Macro coaching
+                </T>
+                <T
+                  kind="small"
+                  style={{
+                    color:
+                      scaledPreview.protein >= 30 ? C.success : C.warning,
+                    fontFamily: font.semibold,
+                    fontSize: 11.5,
+                  }}
+                >
+                  {scaledPreview.protein >= 30
+                    ? "✓ Hits 30–40g protein target"
+                    : `${Math.max(1, 30 - scaledPreview.protein)}g under 30g meal target`}
+                </T>
+              </Row>
+              {scaledPreview.tweaks.map((tweak, idx) => (
+                <T
+                  key={idx}
+                  kind="small"
+                  style={{ color: C.ink, fontSize: 12.5, lineHeight: 18 }}
+                >
+                  • {tweak}
+                </T>
+              ))}
             </Panel>
           )}
 
