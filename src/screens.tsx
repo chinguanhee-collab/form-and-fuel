@@ -57,7 +57,6 @@ import {
   IconButton,
   metricColors,
   Panel,
-  ProgressBar,
   Row,
   Section,
   Sheet,
@@ -71,6 +70,7 @@ import {
   cleanRoutineChoices,
   resolveRoutineExercises,
 } from "./routine-alternatives";
+import { NutritionMacroRingsCard, WhatToEatNextCard } from "./NutritionHero";
 import { TrainingOverview, TrainingActivity } from "./TrainingOverview";
 import { TrainingHistory } from "./TrainingHistory";
 import { exercisePictureFor } from "./exercise-pictures";
@@ -2170,155 +2170,32 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
           />
         }
       />
-      <Panel style={{ padding: 18, borderRadius: 22, gap: 12 }}>
-        <Row>
-          <T kind="small" style={{ color: C.muted }}>
-            {target
-              ? total.calories > target.calories
-                ? "Calories over goal"
-                : "Calories remaining"
-              : "Calories logged"}
-          </T>
-          <Row style={{ gap: 8 }}>
-            {proteinHitDays.logged >= 2 && (
-              <View
-                style={{
-                  paddingHorizontal: 9,
-                  paddingVertical: 3,
-                  borderRadius: 999,
-                  backgroundColor: "rgba(141, 207, 165, 0.14)",
-                  borderWidth: 1,
-                  borderColor: "rgba(141, 207, 165, 0.34)",
-                }}
-              >
-                <T
-                  kind="small"
-                  style={{
-                    color: "#8dcfa5",
-                    fontSize: 11,
-                    lineHeight: 14,
-                    fontFamily: font.semibold,
-                  }}
-                >
-                  Protein {proteinHitDays.hits}/{proteinHitDays.logged}d
-                </T>
-              </View>
-            )}
-            <Button
-              compact
-              variant="subtle"
-              label="Targets"
-              onPress={() => open({ kind: "targets", date })}
-            />
-          </Row>
-        </Row>
-        <Row style={{ alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-          <T kind="number" style={{ fontSize: 36, lineHeight: 42 }}>
-            {(target
-              ? Math.abs(target.calories - total.calories)
-              : total.calories
-            ).toLocaleString()}
-            <T kind="small" style={{ color: C.muted }}>
-              {" "}
-              kcal
-            </T>
-          </T>
-          {target && (
-            <T kind="small" style={{ color: C.muted }}>
-              {total.calories.toLocaleString()} /{" "}
-              {target.calories.toLocaleString()} kcal
-            </T>
-          )}
-        </Row>
-        {target && (
-          <View
-            style={{
-              height: 6,
-              borderRadius: 999,
-              backgroundColor: "rgba(255,255,255,0.09)",
-              overflow: "hidden",
-            }}
-          >
-            <View
-              style={{
-                height: 6,
-                width: `${Math.min(100, Math.round((total.calories / target.calories) * 100))}%`,
-                backgroundColor:
-                  total.calories > target.calories ? "#efa474" : "#e6bc72",
-                borderRadius: 999,
-              }}
-            />
-          </View>
-        )}
-        {netBalance !== null && recovery.totalCalories != null && (
-          <T kind="small" style={{ color: C.faint }}>
-            Total burn {Math.round(recovery.totalCalories).toLocaleString()} kcal
-            {" · "}Net {netBalance > 0 ? "+" : ""}
-            {netBalance.toLocaleString()} kcal
-          </T>
-        )}
-        <View
-          style={{
-            borderTopWidth: 1,
-            borderTopColor: "#242424",
-            paddingTop: 12,
-            flexDirection: wide ? "row" : "column",
-            gap: 12,
-          }}
-        >
-          {(["protein", "carbs", "fat"] as const).map((key) => {
-            const label = { protein: "Protein", carbs: "Carbs", fat: "Fat" }[
-              key
-            ];
-            const diff = target ? Math.round(target[key] - total[key]) : null;
-            return (
-              <View key={key} style={{ flex: wide ? 1 : undefined, gap: 4 }}>
-                {target ? (
-                  <>
-                    <ProgressBar
-                      label={label}
-                      value={total[key]}
-                      target={target[key]}
-                      unit="g"
-                    />
-                    <T
-                      kind="small"
-                      style={{
-                        color:
-                          diff! < 0
-                            ? "#efa474"
-                            : diff === 0
-                              ? "#8dcfa5"
-                              : C.faint,
-                        fontSize: 12,
-                      }}
-                    >
-                      {diff! > 0
-                        ? `${diff}g left`
-                        : diff === 0
-                          ? "Target met"
-                          : `+${Math.abs(diff!)}g over`}
-                    </T>
-                  </>
-                ) : (
-                  <Row>
-                    <T>{label}</T>
-                    <T>{total[key]} g</T>
-                  </Row>
-                )}
-              </View>
-            );
-          })}
-        </View>
-        {!target && (
-          <Button
-            compact
-            variant="subtle"
-            label="Calculate targets"
-            onPress={() => open({ kind: "calculateTargets", date })}
-          />
-        )}
-      </Panel>
+      <NutritionMacroRingsCard
+        total={total}
+        target={target}
+        proteinHitDays={proteinHitDays}
+        netBalance={netBalance}
+        totalBurn={recovery.totalCalories ?? null}
+        wide={wide}
+        onOpenTargets={() => open({ kind: "targets", date })}
+        onCalculateTargets={() => open({ kind: "calculateTargets", date })}
+      />
+      <WhatToEatNextCard
+        total={total}
+        target={target}
+        mealsToday={meals}
+        profile={state.profile}
+        onLogMeal={(meal) =>
+          dispatch({
+            type: "meal",
+            meal: {
+              id: uid(),
+              date,
+              ...meal,
+            },
+          })
+        }
+      />
       <View
         style={{
           flexDirection: wide ? "row" : "column",
