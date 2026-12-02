@@ -517,13 +517,24 @@ function RestStage({
   }, [ready, onReadyChange]);
   const totalMs = Math.max(1000, runner.restSeconds * 1000);
   const progress = Math.min(1, Math.max(0, (totalMs - remaining) / totalMs));
-  const ringRadius = 70;
+  const ringSize = 224;
+  const ringRadius = 98;
   const ringCircumference = 2 * Math.PI * ringRadius;
+  const currentTracking = current
+    ? effectiveSetTracking(current, trackingKind(current.exerciseId))
+    : "reps";
+  const nextTargetHint = current
+    ? currentTracking === "duration"
+      ? `${current.durationSeconds ?? 45}s`
+      : currentTracking === "distance"
+        ? `${current.distanceMetres ?? 20}m`
+        : `${current.reps} reps`
+    : "";
   return (
     <MotionSurface
       motionKey={`${session.id}:${session.restUntil}:${ready ? "ready" : "rest"}`}
       active={visible}
-      style={{ minHeight: 330 }}
+      style={{ minHeight: 360 }}
     >
       <WorkoutRestCue
         ready={ready}
@@ -532,14 +543,14 @@ function RestStage({
         restUntil={session.restUntil ?? null}
         nextExerciseName={exerciseName}
       >
-        <Row>
+        <Row style={{ alignItems: "center" }}>
           <View
             style={{
               paddingHorizontal: 12,
               paddingVertical: 5,
               borderRadius: 999,
               backgroundColor: ready
-                ? "rgba(255, 255, 255, 0.95)"
+                ? "rgba(255, 255, 255, 0.96)"
                 : "rgba(255, 255, 255, 0.08)",
             }}
           >
@@ -550,8 +561,8 @@ function RestStage({
               style={{
                 color: ready ? "#b91c1c" : C.ink,
                 fontFamily: font.semibold,
-                letterSpacing: 0.4,
-                fontSize: 12,
+                letterSpacing: 0.5,
+                fontSize: 11.5,
               }}
             >
               {ready ? "TIME’S UP · NEXT SET" : "RESTING"}
@@ -566,7 +577,7 @@ function RestStage({
                 label={
                   notifPermission === "granted"
                     ? "Alerts: On"
-                    : "Enable rest alerts"
+                    : "Rest alerts"
                 }
                 onPress={() => {
                   if (typeof Notification === "undefined") return;
@@ -581,75 +592,108 @@ function RestStage({
           style={{
             alignItems: "center",
             justifyContent: "center",
-            height: 168,
+            height: ringSize,
             position: "relative",
           }}
         >
           <Svg
-            width={168}
-            height={168}
-            viewBox="0 0 168 168"
-            style={{ position: "absolute" }}
+            width={ringSize}
+            height={ringSize}
+            viewBox={`0 0 ${ringSize} ${ringSize}`}
+            style={{
+              position: "absolute",
+              ...(Platform.OS === "web" && !ready
+                ? ({
+                    filter: "drop-shadow(0 0 14px rgba(239, 93, 108, 0.28))",
+                  } as any)
+                : {}),
+            }}
           >
             <Circle
-              cx={84}
-              cy={84}
+              cx={ringSize / 2}
+              cy={ringSize / 2}
               r={ringRadius}
-              stroke={ready ? "rgba(255,255,255,0.28)" : "rgba(255,255,255,0.12)"}
-              strokeWidth={8}
+              stroke={
+                ready ? "rgba(255,255,255,0.34)" : "rgba(255,255,255,0.09)"
+              }
+              strokeWidth={7}
               fill="none"
             />
             <Circle
-              cx={84}
-              cy={84}
+              cx={ringSize / 2}
+              cy={ringSize / 2}
               r={ringRadius}
               stroke={ready ? "#ffffff" : C.accent}
-              strokeWidth={8}
+              strokeWidth={7}
               strokeLinecap="round"
               fill="none"
               strokeDasharray={`${ringCircumference}`}
               strokeDashoffset={ringCircumference * progress}
               rotation={-90}
-              origin="84, 84"
+              origin={`${ringSize / 2}, ${ringSize / 2}`}
             />
           </Svg>
-          <T
-            kind="number"
-            testID="workout-countdown"
-            style={{ fontSize: 46, lineHeight: 54, textAlign: "center" }}
-          >
-            {clock(remaining)}
-          </T>
+          <View style={{ alignItems: "center", gap: 4 }}>
+            <T
+              kind="number"
+              testID="workout-countdown"
+              style={{
+                fontSize: 58,
+                lineHeight: 64,
+                textAlign: "center",
+                letterSpacing: -1,
+              }}
+            >
+              {clock(remaining)}
+            </T>
+            <T kind="small" style={{ color: ready ? "#ffffff" : C.muted, fontSize: 12.5 }}>
+              {ready
+                ? "Ready when you are"
+                : `of ${clock(runner.restSeconds * 1000)} rest`}
+            </T>
+          </View>
         </View>
         {current && (
           <View
             style={{
-              backgroundColor: "rgba(16, 16, 20, 0.82)",
-              borderRadius: 18,
-              padding: 12,
+              backgroundColor: "rgba(255, 255, 255, 0.05)",
+              borderRadius: 999,
+              paddingHorizontal: 12,
+              paddingVertical: 9,
               borderWidth: 1,
-              borderColor: "rgba(255,255,255,0.1)",
+              borderColor: "rgba(255, 255, 255, 0.1)",
             }}
           >
-            <Row style={{ gap: 12 }}>
-              <ExerciseThumb id={current.exerciseId} size={48} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <T kind="small" style={{ color: C.muted }}>
+            <Row style={{ gap: 11, alignItems: "center" }}>
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  overflow: "hidden",
+                }}
+              >
+                <ExerciseThumb id={current.exerciseId} size={40} />
+              </View>
+              <View style={{ flex: 1, gap: 1, minWidth: 0 }}>
+                <T kind="small" style={{ color: C.muted, fontSize: 11.5 }}>
                   Up next · Set {setIndex}/{setCount}
                 </T>
                 <T
+                  numberOfLines={1}
                   style={{
                     fontFamily: font.semibold,
-                    fontSize: 16,
-                    lineHeight: 22,
+                    fontSize: 14.5,
+                    lineHeight: 20,
                   }}
                 >
                   {exerciseName}
+                  {nextTargetHint ? ` · ${nextTargetHint}` : ""}
                 </T>
               </View>
               <FloatingPill
                 compact
-                label="Swap"
+                label="⇄ Swap"
                 accessibilityLabel="Swap next exercise"
                 onPress={onSwapNext}
               />
@@ -964,81 +1008,23 @@ function ActiveSet({
       ? "Weight (lb)"
       : "Weight (kg)";
 
+  const workRingSize = 208;
+  const workRingRadius = 90;
+  const workRingCircumference = 2 * Math.PI * workRingRadius;
+  const displayWeightNum = (() => {
+    const n = Number(weight);
+    return Number.isFinite(n) ? n : 0;
+  })();
+
   return (
     <View style={{ gap: 14, display: paused ? "none" : "flex" }}>
-      {allowModeSwitch && (
-        <View
-          accessibilityRole="tablist"
-          style={{
-            flexDirection: "row",
-            backgroundColor: "#0c0c0f",
-            borderWidth: 1,
-            borderColor: "#2b2b33",
-            borderRadius: 999,
-            padding: 3,
-            gap: 4,
-          }}
-        >
-          {(
-            [
-              { id: "reps", text: "By reps" },
-              { id: "duration", text: "By time" },
-            ] as const
-          ).map(({ id, text }) => {
-            const active = tracking === id;
-            return (
-              <Pressable
-                key={id}
-                testID={`tracking-mode-${id}`}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                onPress={() => switchTrackingMode(id)}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  minHeight: 36,
-                  borderRadius: 999,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: active ? C.ink : "transparent",
-                  opacity: pressed ? 0.78 : 1,
-                })}
-              >
-                <T
-                  kind="small"
-                  style={{
-                    color: active ? C.bg : C.muted,
-                    fontFamily: active ? font.semibold : font.medium,
-                    fontSize: 12.5,
-                  }}
-                >
-                  {text}
-                </T>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
-
-      {tracking === "duration" && (
-        <View
-          style={{
-            gap: 12,
-            backgroundColor: workTimerDone
-              ? "rgba(220, 38, 38, 0.24)"
-              : "#101015",
-            borderWidth: 1,
-            borderColor: workTimerDone
-              ? "rgba(255, 255, 255, 0.65)"
-              : "rgba(255,255,255,0.12)",
-            borderRadius: 20,
-            padding: 14,
-          }}
-        >
-          <Row style={{ alignItems: "center", gap: 8 }}>
+      {tracking === "duration" ? (
+        <View style={{ gap: 14, alignItems: "center" }}>
+          <Row style={{ width: "100%", alignItems: "center", gap: 8 }}>
             <View
               style={{
-                paddingHorizontal: 10,
-                paddingVertical: 4,
+                paddingHorizontal: 11,
+                paddingVertical: 5,
                 borderRadius: 999,
                 backgroundColor: workTimerDone
                   ? "#ffffff"
@@ -1050,282 +1036,632 @@ function ActiveSet({
                 style={{
                   color: workTimerDone ? "#b91c1c" : C.ink,
                   fontFamily: font.semibold,
-                  fontSize: 11.5,
-                  letterSpacing: 0.4,
+                  fontSize: 11,
+                  letterSpacing: 0.45,
                 }}
               >
                 {workTimerDone
                   ? "TIME’S UP · COMPLETE SET"
                   : workTimerRunning
                     ? "TIMING SET"
-                    : "WORK TIMER"}
+                    : "BY TIME · READY"}
               </T>
             </View>
-            <View style={{ flexDirection: "row", gap: 4 }}>
-              {[30, 45, 60].map((secs) => {
-                const selected = parsedTargetSeconds === secs;
-                return (
-                  <Pressable
-                    key={secs}
-                    testID={`work-timer-preset-${secs}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => {
-                      resetWorkTimer(secs);
-                      edit(weight, String(secs), loadMode, "duration");
-                    }}
-                    style={({ pressed }) => ({
-                      paddingHorizontal: 9,
-                      minHeight: 28,
-                      borderRadius: 999,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: selected ? "#2b2b36" : "#18181f",
-                      borderWidth: 1,
-                      borderColor: selected
-                        ? "rgba(255,255,255,0.34)"
-                        : "rgba(255,255,255,0.1)",
-                      opacity: pressed ? 0.72 : 1,
-                    })}
-                  >
-                    <T
-                      kind="small"
-                      style={{
-                        color: selected ? C.ink : C.muted,
-                        fontFamily: font.semibold,
-                        fontSize: 11.5,
-                      }}
+            {allowModeSwitch && (
+              <View
+                accessibilityRole="tablist"
+                style={{
+                  flexDirection: "row",
+                  backgroundColor: "#0c0c10",
+                  borderWidth: 1,
+                  borderColor: "rgba(255,255,255,0.1)",
+                  borderRadius: 999,
+                  padding: 3,
+                  gap: 2,
+                }}
+              >
+                {(
+                  [
+                    { id: "reps", text: "Reps" },
+                    { id: "duration", text: "Time" },
+                  ] as const
+                ).map(({ id, text }) => {
+                  const active = tracking === id;
+                  return (
+                    <Pressable
+                      key={id}
+                      testID={`tracking-mode-${id}`}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => switchTrackingMode(id)}
+                      style={({ pressed }) => ({
+                        minHeight: 30,
+                        paddingHorizontal: 12,
+                        borderRadius: 999,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: active ? "#2b2b36" : "transparent",
+                        opacity: pressed ? 0.78 : 1,
+                      })}
                     >
-                      {secs}s
-                    </T>
-                  </Pressable>
-                );
-              })}
-            </View>
+                      <T
+                        kind="small"
+                        style={{
+                          color: active ? C.ink : C.muted,
+                          fontFamily: active ? font.semibold : font.medium,
+                          fontSize: 12,
+                        }}
+                      >
+                        {text}
+                      </T>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
           </Row>
-
-          <T
-            kind="number"
-            testID="work-timer-countdown"
-            style={{
-              fontSize: 42,
-              lineHeight: 48,
-              textAlign: "center",
-              color: C.ink,
-            }}
-          >
-            {clock(liveRemainingMs)}
-          </T>
 
           <View
             style={{
-              height: 6,
-              borderRadius: 999,
-              backgroundColor: "rgba(255,255,255,0.1)",
-              overflow: "hidden",
+              alignItems: "center",
+              justifyContent: "center",
+              height: workRingSize,
+              width: workRingSize,
+              position: "relative",
             }}
           >
-            <View
+            <Svg
+              width={workRingSize}
+              height={workRingSize}
+              viewBox={`0 0 ${workRingSize} ${workRingSize}`}
               style={{
-                height: "100%",
-                width: `${Math.round(workProgress * 100)}%`,
-                backgroundColor: workTimerDone ? "#ffffff" : C.accent,
-                borderRadius: 999,
+                position: "absolute",
+                ...(Platform.OS === "web" && !workTimerDone
+                  ? ({
+                      filter: "drop-shadow(0 0 14px rgba(239, 93, 108, 0.25))",
+                    } as any)
+                  : {}),
               }}
-            />
+            >
+              <Circle
+                cx={workRingSize / 2}
+                cy={workRingSize / 2}
+                r={workRingRadius}
+                stroke={
+                  workTimerDone
+                    ? "rgba(255,255,255,0.34)"
+                    : "rgba(255,255,255,0.09)"
+                }
+                strokeWidth={7}
+                fill="none"
+              />
+              <Circle
+                cx={workRingSize / 2}
+                cy={workRingSize / 2}
+                r={workRingRadius}
+                stroke={workTimerDone ? "#ffffff" : C.accent}
+                strokeWidth={7}
+                strokeLinecap="round"
+                fill="none"
+                strokeDasharray={`${workRingCircumference}`}
+                strokeDashoffset={workRingCircumference * workProgress}
+                rotation={-90}
+                origin={`${workRingSize / 2}, ${workRingSize / 2}`}
+              />
+            </Svg>
+            <View style={{ alignItems: "center", gap: 6 }}>
+              <T
+                kind="number"
+                testID="work-timer-countdown"
+                style={{
+                  fontSize: 54,
+                  lineHeight: 60,
+                  textAlign: "center",
+                  color: C.ink,
+                  letterSpacing: -1,
+                }}
+              >
+                {clock(liveRemainingMs)}
+              </T>
+              <T
+                kind="small"
+                style={{
+                  color: workTimerDone ? "#ffffff" : C.muted,
+                  fontSize: 12,
+                }}
+              >
+                {workTimerDone
+                  ? "Tap Complete set below"
+                  : `of ${clock(parsedTargetSeconds * 1000)} work`}
+              </T>
+              <View style={{ flexDirection: "row", gap: 4, marginTop: 2 }}>
+                {[30, 45, 60].map((secs) => {
+                  const selected = parsedTargetSeconds === secs;
+                  return (
+                    <Pressable
+                      key={secs}
+                      testID={`work-timer-preset-${secs}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => {
+                        resetWorkTimer(secs);
+                        edit(weight, String(secs), loadMode, "duration");
+                      }}
+                      style={({ pressed }) => ({
+                        paddingHorizontal: 9,
+                        minHeight: 26,
+                        borderRadius: 999,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: selected
+                          ? "#2b2b36"
+                          : "rgba(24,24,30,0.8)",
+                        borderWidth: 1,
+                        borderColor: selected
+                          ? "rgba(255,255,255,0.34)"
+                          : "rgba(255,255,255,0.1)",
+                        opacity: pressed ? 0.72 : 1,
+                      })}
+                    >
+                      <T
+                        kind="small"
+                        style={{
+                          color: selected ? C.ink : C.muted,
+                          fontFamily: font.semibold,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        {secs}s
+                      </T>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
           </View>
 
-          <Row style={{ gap: 8 }}>
+          <Row style={{ width: "100%", gap: 7 }}>
             <FloatingPill
               grow
               primary={!workTimerDone}
               testID="work-timer-toggle"
               label={
                 workTimerRunning
-                  ? "Pause timer"
+                  ? "⏸ Pause"
                   : workTimerDone
-                    ? "Restart timer"
+                    ? "↺ Restart"
                     : timerStarted
-                      ? "Resume timer"
-                      : "Start timer"
+                      ? "▶ Resume"
+                      : "▶ Start timer"
               }
               onPress={toggleWorkTimer}
             />
             <FloatingPill
+              compact
+              label="−5s"
+              accessibilityLabel="Decrease work timer by 5 seconds"
+              onPress={() => {
+                const nextSec = Math.max(5, parsedTargetSeconds - 5);
+                resetWorkTimer(nextSec);
+                edit(weight, String(nextSec), loadMode, "duration");
+              }}
+            />
+            <FloatingPill
+              compact
+              label="+5s"
+              accessibilityLabel="Increase work timer by 5 seconds"
+              onPress={() => {
+                const nextSec = Math.min(300, parsedTargetSeconds + 5);
+                resetWorkTimer(nextSec);
+                edit(weight, String(nextSec), loadMode, "duration");
+              }}
+            />
+            <FloatingPill
+              compact
               testID="work-timer-reset"
-              label="Reset"
+              label="↺"
+              accessibilityLabel="Reset timer"
               onPress={() => resetWorkTimer()}
             />
           </Row>
+
+          <Row
+            style={{
+              width: "100%",
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              borderRadius: 999,
+              backgroundColor: "rgba(255,255,255,0.04)",
+              borderWidth: 1,
+              borderColor: "rgba(255,255,255,0.09)",
+              gap: 8,
+            }}
+          >
+            {isBwExercise ? (
+              <>
+                <View
+                  accessibilityRole="tablist"
+                  style={{
+                    flexDirection: "row",
+                    backgroundColor: "rgba(12,12,16,0.9)",
+                    borderWidth: 1,
+                    borderColor: "rgba(255,255,255,0.1)",
+                    borderRadius: 999,
+                    padding: 3,
+                    gap: 2,
+                  }}
+                >
+                  {(
+                    [
+                      { id: "bodyweight", text: "Bodyweight" },
+                      { id: "weighted", text: "+Weight" },
+                    ] as const
+                  ).map(({ id, text }) => {
+                    const active = loadMode === id;
+                    return (
+                      <Pressable
+                        key={id}
+                        testID={`load-mode-${id}`}
+                        accessibilityRole="tab"
+                        accessibilityState={{ selected: active }}
+                        onPress={() => switchLoadMode(id)}
+                        style={({ pressed }) => ({
+                          minHeight: 30,
+                          paddingHorizontal: 11,
+                          borderRadius: 999,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          backgroundColor: active ? "#272731" : "transparent",
+                          opacity: pressed ? 0.78 : 1,
+                        })}
+                      >
+                        <T
+                          kind="small"
+                          style={{
+                            color: active
+                              ? id === "bodyweight"
+                                ? C.success
+                                : C.ink
+                              : C.muted,
+                            fontFamily: active ? font.semibold : font.medium,
+                            fontSize: 12,
+                          }}
+                        >
+                          {text}
+                        </T>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {usingBodyweight ? (
+                  <T kind="small" style={{ color: C.muted, fontSize: 12, paddingRight: 6 }}>
+                    No added load
+                  </T>
+                ) : (
+                  <Row style={{ gap: 8, alignItems: "center" }}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Decrease added weight by ${bigStep} ${weightUnit}`}
+                      onPress={() =>
+                        edit(step(weight, -bigStep, 0), amount, "weighted", "duration")
+                      }
+                      style={({ pressed }) => ({
+                        width: 28,
+                        height: 28,
+                        borderRadius: 14,
+                        backgroundColor: "rgba(30,30,38,0.95)",
+                        borderWidth: 1,
+                        borderColor: "rgba(255,255,255,0.14)",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        opacity: pressed ? 0.75 : 1,
+                      })}
+                    >
+                      <T style={{ fontFamily: font.semibold, fontSize: 15 }}>−</T>
+                    </Pressable>
+                    <T kind="small" style={{ fontFamily: font.semibold, fontSize: 13 }}>
+                      +{displayWeightNum} {weightUnit}
+                    </T>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Increase added weight by ${bigStep} ${weightUnit}`}
+                      onPress={() =>
+                        edit(step(weight, bigStep, 0), amount, "weighted", "duration")
+                      }
+                      style={({ pressed }) => ({
+                        width: 28,
+                        height: 28,
+                        borderRadius: 14,
+                        backgroundColor: "rgba(30,30,38,0.95)",
+                        borderWidth: 1,
+                        borderColor: "rgba(255,255,255,0.14)",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        opacity: pressed ? 0.75 : 1,
+                      })}
+                    >
+                      <T style={{ fontFamily: font.semibold, fontSize: 15 }}>+</T>
+                    </Pressable>
+                  </Row>
+                )}
+              </>
+            ) : (
+              <>
+                <T kind="small" style={{ color: C.muted, fontSize: 12, paddingLeft: 6 }}>
+                  Weight
+                </T>
+                <Row style={{ gap: 8, alignItems: "center" }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Decrease weight by ${bigStep} ${weightUnit}`}
+                    onPress={() =>
+                      edit(step(weight, -bigStep, 0), amount, loadMode, "duration")
+                    }
+                    style={({ pressed }) => ({
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: "rgba(30,30,38,0.95)",
+                      borderWidth: 1,
+                      borderColor: "rgba(255,255,255,0.14)",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      opacity: pressed ? 0.75 : 1,
+                    })}
+                  >
+                    <T style={{ fontFamily: font.semibold, fontSize: 15 }}>−</T>
+                  </Pressable>
+                  <T kind="small" style={{ fontFamily: font.semibold, fontSize: 13 }}>
+                    {displayWeightNum} {weightUnit}
+                  </T>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Increase weight by ${bigStep} ${weightUnit}`}
+                    onPress={() =>
+                      edit(step(weight, bigStep, 0), amount, loadMode, "duration")
+                    }
+                    style={({ pressed }) => ({
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: "rgba(30,30,38,0.95)",
+                      borderWidth: 1,
+                      borderColor: "rgba(255,255,255,0.14)",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      opacity: pressed ? 0.75 : 1,
+                    })}
+                  >
+                    <T style={{ fontFamily: font.semibold, fontSize: 15 }}>+</T>
+                  </Pressable>
+                </Row>
+              </>
+            )}
+          </Row>
         </View>
-      )}
-      {isBwExercise && (
-        <View
-          accessibilityRole="tablist"
-          style={{
-            flexDirection: "row",
-            backgroundColor: "#0c0c0f",
-            borderWidth: 1,
-            borderColor: "#2b2b33",
-            borderRadius: 999,
-            padding: 3,
-            gap: 4,
-          }}
-        >
-          {(
-            [
-              { id: "bodyweight", text: "Bodyweight" },
-              {
-                id: "weighted",
-                text: isLb ? "Weighted (+lb)" : "Weighted (+kg)",
-              },
-            ] as const
-          ).map(({ id, text }) => {
-            const active = loadMode === id;
-            return (
-              <Pressable
-                key={id}
-                testID={`load-mode-${id}`}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                onPress={() => switchLoadMode(id)}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  minHeight: 36,
-                  borderRadius: 999,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: active ? "#272731" : "transparent",
-                  opacity: pressed ? 0.78 : 1,
-                })}
+      ) : (
+        <>
+          {allowModeSwitch && (
+            <View
+              accessibilityRole="tablist"
+              style={{
+                flexDirection: "row",
+                backgroundColor: "#0c0c0f",
+                borderWidth: 1,
+                borderColor: "#2b2b33",
+                borderRadius: 999,
+                padding: 3,
+                gap: 4,
+              }}
+            >
+              {(
+                [
+                  { id: "reps", text: "By reps" },
+                  { id: "duration", text: "By time" },
+                ] as const
+              ).map(({ id, text }) => {
+                const active = tracking === id;
+                return (
+                  <Pressable
+                    key={id}
+                    testID={`tracking-mode-${id}`}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => switchTrackingMode(id)}
+                    style={({ pressed }) => ({
+                      flex: 1,
+                      minHeight: 36,
+                      borderRadius: 999,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: active ? C.ink : "transparent",
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
+                    <T
+                      kind="small"
+                      style={{
+                        color: active ? C.bg : C.muted,
+                        fontFamily: active ? font.semibold : font.medium,
+                        fontSize: 12.5,
+                      }}
+                    >
+                      {text}
+                    </T>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+          {isBwExercise && (
+            <View
+              accessibilityRole="tablist"
+              style={{
+                flexDirection: "row",
+                backgroundColor: "#0c0c0f",
+                borderWidth: 1,
+                borderColor: "#2b2b33",
+                borderRadius: 999,
+                padding: 3,
+                gap: 4,
+              }}
+            >
+              {(
+                [
+                  { id: "bodyweight", text: "Bodyweight" },
+                  {
+                    id: "weighted",
+                    text: isLb ? "Weighted (+lb)" : "Weighted (+kg)",
+                  },
+                ] as const
+              ).map(({ id, text }) => {
+                const active = loadMode === id;
+                return (
+                  <Pressable
+                    key={id}
+                    testID={`load-mode-${id}`}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => switchLoadMode(id)}
+                    style={({ pressed }) => ({
+                      flex: 1,
+                      minHeight: 36,
+                      borderRadius: 999,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: active ? "#272731" : "transparent",
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
+                    <T
+                      kind="small"
+                      style={{
+                        color: active ? C.ink : C.muted,
+                        fontFamily: active ? font.semibold : font.medium,
+                        fontSize: 12.5,
+                      }}
+                    >
+                      {text}
+                    </T>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
+          {usingBodyweight ? (
+            <View style={{ gap: 10 }}>
+              <Row
+                style={{
+                  backgroundColor: "rgba(141, 207, 165, 0.09)",
+                  borderWidth: 1,
+                  borderColor: "rgba(141, 207, 165, 0.25)",
+                  borderRadius: 14,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                }}
               >
                 <T
                   kind="small"
-                  style={{
-                    color: active ? C.ink : C.muted,
-                    fontFamily: active ? font.semibold : font.medium,
-                    fontSize: 12.5,
-                  }}
+                  style={{ color: C.success, fontFamily: font.semibold }}
                 >
-                  {text}
+                  ✓ Using bodyweight
                 </T>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
-
-      {usingBodyweight ? (
-        <View style={{ gap: 10 }}>
-          <Row
-            style={{
-              backgroundColor: "rgba(141, 207, 165, 0.09)",
-              borderWidth: 1,
-              borderColor: "rgba(141, 207, 165, 0.25)",
-              borderRadius: 14,
-              paddingHorizontal: 12,
-              paddingVertical: 9,
-            }}
-          >
-            <T
-              kind="small"
-              style={{ color: C.success, fontFamily: font.semibold }}
-            >
-              ✓ Using bodyweight
-            </T>
-            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
-              No extra load
-            </T>
-          </Row>
-          <Field
-            label={label}
-            value={amount}
-            editable={!paused}
-            keyboardType={
-              tracking === "distance" ? "decimal-pad" : "number-pad"
-            }
-            onChangeText={(v) => edit("0", v)}
-          />
-          <View style={{ flexDirection: "row", gap: 6 }}>
-            <StepChip
-              label={`−${bigRepStep}`}
-              accessibilityLabel={`Decrease ${label.toLowerCase()} by ${bigRepStep}`}
-              onPress={() => edit("0", step(amount, -bigRepStep, 1))}
-            />
-            <StepChip
-              label={`−${increment}`}
-              accessibilityLabel={`Decrease ${label.toLowerCase()}`}
-              onPress={() => edit("0", step(amount, -increment, 1))}
-            />
-            <StepChip
-              label={`+${increment}`}
-              accessibilityLabel={`Increase ${label.toLowerCase()}`}
-              onPress={() => edit("0", step(amount, increment, 1))}
-            />
-            <StepChip
-              label={`+${bigRepStep}`}
-              accessibilityLabel={`Increase ${label.toLowerCase()} by ${bigRepStep}`}
-              onPress={() => edit("0", step(amount, bigRepStep, 1))}
-            />
-          </View>
-        </View>
-      ) : (
-        <Row style={{ alignItems: "flex-start", gap: 10 }}>
-          <View style={{ flex: 1.25, gap: 8 }}>
-            <Field
-              label={weightFieldLabel}
-              value={weight}
-              editable={!paused}
-              keyboardType="decimal-pad"
-              onChangeText={(v) => edit(v, amount)}
-            />
-            <View style={{ flexDirection: "row", gap: 5 }}>
-              <StepChip
-                label={`−${bigStep}`}
-                accessibilityLabel={`Decrease weight by ${bigStep} ${weightUnit}`}
-                onPress={() => edit(step(weight, -bigStep, 0), amount)}
+                <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+                  No extra load
+                </T>
+              </Row>
+              <Field
+                label={label}
+                value={amount}
+                editable={!paused}
+                keyboardType={
+                  tracking === "distance" ? "decimal-pad" : "number-pad"
+                }
+                onChangeText={(v) => edit("0", v)}
               />
-              <StepChip
-                label="−"
-                accessibilityLabel={`Decrease weight by ${smallStep} ${weightUnit}`}
-                onPress={() => edit(step(weight, -smallStep, 0), amount)}
-              />
-              <StepChip
-                label="+"
-                accessibilityLabel={`Increase weight by ${smallStep} ${weightUnit}`}
-                onPress={() => edit(step(weight, smallStep, 0), amount)}
-              />
-              <StepChip
-                label={`+${bigStep}`}
-                accessibilityLabel={`Increase weight by ${bigStep} ${weightUnit}`}
-                onPress={() => edit(step(weight, bigStep, 0), amount)}
-              />
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                <StepChip
+                  label={`−${bigRepStep}`}
+                  accessibilityLabel={`Decrease ${label.toLowerCase()} by ${bigRepStep}`}
+                  onPress={() => edit("0", step(amount, -bigRepStep, 1))}
+                />
+                <StepChip
+                  label={`−${increment}`}
+                  accessibilityLabel={`Decrease ${label.toLowerCase()}`}
+                  onPress={() => edit("0", step(amount, -increment, 1))}
+                />
+                <StepChip
+                  label={`+${increment}`}
+                  accessibilityLabel={`Increase ${label.toLowerCase()}`}
+                  onPress={() => edit("0", step(amount, increment, 1))}
+                />
+                <StepChip
+                  label={`+${bigRepStep}`}
+                  accessibilityLabel={`Increase ${label.toLowerCase()} by ${bigRepStep}`}
+                  onPress={() => edit("0", step(amount, bigRepStep, 1))}
+                />
+              </View>
             </View>
-          </View>
-          <View style={{ flex: 0.75, gap: 8 }}>
-            <Field
-              label={label}
-              value={amount}
-              editable={!paused}
-              keyboardType={
-                tracking === "distance" ? "decimal-pad" : "number-pad"
-              }
-              onChangeText={(v) => edit(weight, v)}
-            />
-            <View style={{ flexDirection: "row", gap: 5 }}>
-              <StepChip
-                label="−"
-                accessibilityLabel={`Decrease ${label.toLowerCase()}`}
-                onPress={() => edit(weight, step(amount, -increment, 1))}
-              />
-              <StepChip
-                label="+"
-                accessibilityLabel={`Increase ${label.toLowerCase()}`}
-                onPress={() => edit(weight, step(amount, increment, 1))}
-              />
-            </View>
-          </View>
-        </Row>
+          ) : (
+            <Row style={{ alignItems: "flex-start", gap: 10 }}>
+              <View style={{ flex: 1.25, gap: 8 }}>
+                <Field
+                  label={weightFieldLabel}
+                  value={weight}
+                  editable={!paused}
+                  keyboardType="decimal-pad"
+                  onChangeText={(v) => edit(v, amount)}
+                />
+                <View style={{ flexDirection: "row", gap: 5 }}>
+                  <StepChip
+                    label={`−${bigStep}`}
+                    accessibilityLabel={`Decrease weight by ${bigStep} ${weightUnit}`}
+                    onPress={() => edit(step(weight, -bigStep, 0), amount)}
+                  />
+                  <StepChip
+                    label="−"
+                    accessibilityLabel={`Decrease weight by ${smallStep} ${weightUnit}`}
+                    onPress={() => edit(step(weight, -smallStep, 0), amount)}
+                  />
+                  <StepChip
+                    label="+"
+                    accessibilityLabel={`Increase weight by ${smallStep} ${weightUnit}`}
+                    onPress={() => edit(step(weight, smallStep, 0), amount)}
+                  />
+                  <StepChip
+                    label={`+${bigStep}`}
+                    accessibilityLabel={`Increase weight by ${bigStep} ${weightUnit}`}
+                    onPress={() => edit(step(weight, bigStep, 0), amount)}
+                  />
+                </View>
+              </View>
+              <View style={{ flex: 0.75, gap: 8 }}>
+                <Field
+                  label={label}
+                  value={amount}
+                  editable={!paused}
+                  keyboardType={
+                    tracking === "distance" ? "decimal-pad" : "number-pad"
+                  }
+                  onChangeText={(v) => edit(weight, v)}
+                />
+                <View style={{ flexDirection: "row", gap: 5 }}>
+                  <StepChip
+                    label="−"
+                    accessibilityLabel={`Decrease ${label.toLowerCase()}`}
+                    onPress={() => edit(weight, step(amount, -increment, 1))}
+                  />
+                  <StepChip
+                    label="+"
+                    accessibilityLabel={`Increase ${label.toLowerCase()}`}
+                    onPress={() => edit(weight, step(amount, increment, 1))}
+                  />
+                </View>
+              </View>
+            </Row>
+          )}
+        </>
       )}
       <ErrorText message={error} />
     </View>
@@ -2143,7 +2479,20 @@ export function WorkoutRunner({
               display: paused ? "none" : "flex",
             }}
           >
-            <Panel style={{ padding: 16, borderRadius: 22, gap: 16 }}>
+            <Panel
+              style={
+                effectiveSetTracking(current, trackingKind(current.exerciseId)) ===
+                "duration"
+                  ? {
+                      padding: 6,
+                      paddingHorizontal: 4,
+                      backgroundColor: "transparent",
+                      borderWidth: 0,
+                      gap: 14,
+                    }
+                  : { padding: 16, borderRadius: 22, gap: 16 }
+              }
+            >
               <Row style={{ gap: 12, alignItems: "center" }}>
                 <ExerciseThumb id={current.exerciseId} size={56} />
                 <View style={{ flex: 1, gap: 2 }}>

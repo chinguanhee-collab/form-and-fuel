@@ -90,9 +90,9 @@ export function WorkoutRestCue({
         styles.surface,
         ready
           ? {
-              backgroundColor: "rgba(32, 10, 14, 0.56)",
-              borderWidth: 1,
-              borderColor: "rgba(255, 255, 255, 0.24)",
+              backgroundColor: "rgba(32, 10, 14, 0.24)",
+              paddingHorizontal: 14,
+              paddingVertical: 14,
             }
           : null,
       ]}
@@ -111,12 +111,12 @@ export function WorkoutRestCue({
 }
 const styles = StyleSheet.create({
   surface: {
-    padding: 22,
+    paddingVertical: 8,
+    paddingHorizontal: 0,
     borderRadius: 24,
-    gap: 18,
-    backgroundColor: "rgba(22, 22, 26, 0.88)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
+    gap: 20,
+    backgroundColor: "transparent",
+    borderWidth: 0,
     overflow: "hidden",
     position: "relative",
   },
