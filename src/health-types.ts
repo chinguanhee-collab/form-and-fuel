@@ -21,6 +21,11 @@ export type HealthValue = {
   recordIds: string[];
   estimated: boolean;
 };
+export type SleepStageSegment = {
+  s: number;
+  e: number;
+  t: "D" | "R" | "L" | "A";
+};
 export type SleepDetails = {
   asleepMinutes: number;
   inBedMinutes: number;
@@ -32,6 +37,14 @@ export type SleepDetails = {
   efficiencyPct: number | null;
   bedTime: string | null;
   wakeTime: string | null;
+  hypnogram?: SleepStageSegment[];
+  source: string;
+  syncedAt: number;
+};
+export type HrZoneMinutes = {
+  fatBurn: number;
+  cardio: number;
+  peak: number;
   source: string;
   syncedAt: number;
 };
@@ -51,6 +64,13 @@ export type HealthDay = Partial<Record<HealthMetric, HealthValue | null>> & {
   activeZoneMinutes?: VitalSample | null;
   spO2?: VitalSample | null;
   respiratoryRate?: VitalSample | null;
+  weightKg?: VitalSample | null;
+  bodyFatPct?: VitalSample | null;
+  skinTempDeltaC?: VitalSample | null;
+  distanceMeters?: VitalSample | null;
+  floors?: VitalSample | null;
+  sedentaryMinutes?: VitalSample | null;
+  hrZoneMinutes?: HrZoneMinutes | null;
 };
 export type HealthHistory = {
   days: Record<string, HealthDay>;

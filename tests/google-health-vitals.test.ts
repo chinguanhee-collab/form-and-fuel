@@ -2,14 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseGoogleSessions, readGoogleHealth } from "../src/google-health-sync";
 import {
+  computeBodyComposition,
+  computeDailyReadiness,
   computeSleepScore,
+  parseDailyBodyFat,
+  parseDailyHrZones,
   parseDailyHrv,
   parseDailyRespiratoryRate,
   parseDailyRollupVital,
+  parseDailySkinTemp,
   parseDailySpO2,
   parseDailyVo2Max,
+  parseDailyWeight,
   vo2FitnessBand,
 } from "../src/google-health-vitals";
+import { progressDays } from "../src/progress-core";
 import { decodeState, emptyState, reducer } from "../src/model";
 
 const dates = ["2020-01-01", "2020-01-02"];
@@ -316,4 +323,141 @@ test("readGoogleHealth hydrates extended vitals while ignoring 403/404 on unsupp
 
   const synced = reducer(emptyState(), { type: "googleHealthSync", history });
   assert.equal(decodeState(JSON.stringify(synced)).googleHealth?.days[dates[1]].vo2Max?.value, 50.2);
+});
+
+test("Group A body weight, body fat, skin temp, hypnogram, distance, floors, HR zones & readiness round-trip cleanly", () => {
+  const sleepWithHypnogram = {
+    dataPointName: "sleep-hyp-1",
+    sleep: {
+      interval: {
+        startTime: "2020-01-01T15:00:00Z",
+        endTime: "2020-01-01T23:00:00Z",
+        startUtcOffset: "28800s",
+        endUtcOffset: "28800s",
+      },
+      stages: [
+        { type: "LIGHT", startTime: "2020-01-01T15:00:00Z", endTime: "2020-01-01T15:30:00Z" },
+        { type: "DEEP", startTime: "2020-01-01T15:30:00Z", endTime: "2020-01-01T16:30:00Z" },
+        { type: "REM", startTime: "2020-01-01T16:30:00Z", endTime: "2020-01-01T17:15:00Z" },
+        { type: "AWAKE", startTime: "2020-01-01T17:15:00Z", endTime: "2020-01-01T17:25:00Z" },
+      ],
+      summary: {
+        minutesAsleep: "430",
+        minutesInSleepPeriod: "480",
+      },
+    },
+  };
+  const hyp = parseGoogleSessions([sleepWithHypnogram], "sleep", dates, syncedAt);
+  assert.equal(hyp.days[dates[1]].sleepDetails?.hypnogram?.length, 4);
+  assert.equal(hyp.days[dates[1]].sleepDetails?.deepMinutes, 60);
+
+  const wt = parseDailyWeight(
+    [
+      {
+        weight: {
+          sampleTime: { civilTime: "2020-01-02T07:15:00" },
+          weightGrams: "63840",
+        },
+      },
+    ],
+    dates,
+    syncedAt,
+  );
+  assert.equal(wt.days[dates[1]].weightKg?.value, 63.8);
+
+  const bf = parseDailyBodyFat(
+    [
+      {
+        bodyFat: {
+          sampleTime: { civilTime: { date: { year: 2020, month: 1, day: 2 } } },
+          percentage: 14.23,
+        },
+      },
+    ],
+    dates,
+    syncedAt,
+  );
+  assert.equal(bf.days[dates[1]].bodyFatPct?.value, 14.2);
+
+  const st = parseDailySkinTemp(
+    [
+      {
+        dailySleepTemperatureDerivations: {
+          date: { year: 2020, month: 1, day: 2 },
+          relativeTemperatureCelsius: -0.24,
+        },
+      },
+    ],
+    dates,
+    syncedAt,
+  );
+  assert.equal(st.days[dates[1]].skinTempDeltaC?.value, -0.24);
+
+  const dist = parseDailyRollupVital(
+    [
+      {
+        civilStartTime: { date: { year: 2020, month: 1, day: 2 } },
+        distance: { millimetersSum: "7840000" },
+      },
+    ],
+    "distanceMeters",
+    "distance",
+    ["millimetersSum", "metersSum"],
+    500000,
+    dates,
+    syncedAt,
+    1000,
+  );
+  assert.equal(dist.days[dates[1]].distanceMeters?.value, 7840);
+
+  const zones = parseDailyHrZones(
+    [
+      {
+        civilStartTime: { date: { year: 2020, month: 1, day: 2 } },
+        timeInHeartRateZone: { fatBurnMinutes: "28", cardioMinutes: "18", peakMinutes: 6 },
+      },
+    ],
+    dates,
+    syncedAt,
+  );
+  assert.deepEqual(zones.days[dates[1]].hrZoneMinutes, {
+    fatBurn: 28,
+    cardio: 18,
+    peak: 6,
+    source: "google-health-api",
+    syncedAt,
+  });
+
+  const comp = computeBodyComposition(63.8, 14.2);
+  assert.equal(comp.fatMassKg, 9.1);
+  assert.equal(comp.leanMassKg, 54.7);
+
+  const readiness = computeDailyReadiness({
+    sleepScore: 92,
+    hrv: 72,
+    hrvBaseline: 65,
+    rhr: 55,
+    rhrBaseline: 57,
+    skinTempDeltaC: -0.1,
+  });
+  assert.ok(readiness && readiness.score >= 82 && readiness.label === "Primed");
+
+  // Weight auto-hydrates into progressDays when manual weightHistory is unset, and validates through decodeState
+  const combinedHistory = {
+    syncedAt,
+    days: {
+      [dates[1]]: {
+        ...hyp.days[dates[1]],
+        ...wt.days[dates[1]],
+        ...bf.days[dates[1]],
+        ...st.days[dates[1]],
+        ...dist.days[dates[1]],
+        ...zones.days[dates[1]],
+      },
+    },
+  };
+  const next = reducer(emptyState(), { type: "googleHealthSync", history: combinedHistory });
+  assert.equal(decodeState(JSON.stringify(next)).googleHealth?.days[dates[1]].weightKg?.value, 63.8);
+  const trend = progressDays(next, dates[1], 2);
+  assert.equal(trend[1].weight, 63.8);
 });

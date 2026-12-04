@@ -133,14 +133,22 @@ function mock(
       };
     else if (
       url.includes("daily-vo2-max/") ||
+      url.includes("vo2-max/") ||
       url.includes("daily-heart-rate-variability/") ||
       url.includes("daily-oxygen-saturation/") ||
-      url.includes("daily-respiratory-rate/")
+      url.includes("daily-respiratory-rate/") ||
+      url.includes("weight/") ||
+      url.includes("body-fat/") ||
+      url.includes("daily-sleep-temperature-derivations/")
     )
       body = { dataPoints: [] };
     else if (
       url.includes("steps/") ||
-      url.includes("active-zone-minutes/")
+      url.includes("active-zone-minutes/") ||
+      url.includes("distance/") ||
+      url.includes("floors/") ||
+      url.includes("sedentary-period/") ||
+      url.includes("time-in-heart-rate-zone/")
     )
       body = { rollupDataPoints: [] };
     else throw Error("unexpected URL " + url);

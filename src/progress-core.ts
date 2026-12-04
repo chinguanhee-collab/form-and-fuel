@@ -18,7 +18,10 @@ export function progressDays(state: AppState, end: string, count: number) {
       calories: mealTotals ? mealTotals.calories : null,
       protein: mealTotals ? mealTotals.protein : null,
       sleep: recoveryFor(state, date).sleepMinutes,
-      weight: state.weightHistory?.[date] ?? null,
+      weight:
+        state.weightHistory?.[date] ??
+        state.googleHealth?.days[date]?.weightKg?.value ??
+        null,
       restingHeartRate:
         state.googleHealth?.days[date]?.restingHeartRate?.value ??
         state.healthConnect?.days[date]?.restingHeartRate?.value ??
