@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -150,6 +151,7 @@ export function MealPhotoScanner({
 
   function switchMode(next: MealScanMode) {
     if (next === mode) return;
+    Keyboard.dismiss();
     scanSeq.current += 1;
     setMode(next);
     setScanning(false);
@@ -210,6 +212,7 @@ export function MealPhotoScanner({
   }
 
   async function runDescribeScan(text: string, extraHint?: string) {
+    Keyboard.dismiss();
     const seq = ++scanSeq.current;
     setScanning(true);
     setScanError("");
@@ -329,6 +332,7 @@ export function MealPhotoScanner({
 
   function submit() {
     if (saving.current) return;
+    Keyboard.dismiss();
     saving.current = true;
     try {
       if (!name.trim()) throw Error("Enter a dish name.");
@@ -661,7 +665,10 @@ export function MealPhotoScanner({
               compact
               variant="ghost"
               label="Enter meal manually instead"
-              onPress={onManual}
+              onPress={() => {
+                Keyboard.dismiss();
+                onManual();
+              }}
             />
           )}
         </Panel>
