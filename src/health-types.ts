@@ -21,8 +21,36 @@ export type HealthValue = {
   recordIds: string[];
   estimated: boolean;
 };
+export type SleepDetails = {
+  asleepMinutes: number;
+  inBedMinutes: number;
+  awakeMinutes: number;
+  deepMinutes: number | null;
+  remMinutes: number | null;
+  lightMinutes: number | null;
+  latencyMinutes: number | null;
+  efficiencyPct: number | null;
+  bedTime: string | null;
+  wakeTime: string | null;
+  source: string;
+  syncedAt: number;
+};
+export type VitalSample = {
+  value: number;
+  level?: string;
+  estimated?: boolean;
+  source: string;
+  syncedAt: number;
+};
 export type HealthDay = Partial<Record<HealthMetric, HealthValue | null>> & {
   workouts?: WatchWorkout[];
+  sleepDetails?: SleepDetails | null;
+  vo2Max?: VitalSample | null;
+  hrv?: VitalSample | null;
+  steps?: VitalSample | null;
+  activeZoneMinutes?: VitalSample | null;
+  spO2?: VitalSample | null;
+  respiratoryRate?: VitalSample | null;
 };
 export type HealthHistory = {
   days: Record<string, HealthDay>;

@@ -71,6 +71,7 @@ import {
   resolveRoutineExercises,
 } from "./routine-alternatives";
 import { NutritionMacroRingsCard, WhatToEatNextCard } from "./NutritionHero";
+import { HealthVitalsSection } from "./HealthVitalsCards";
 import { TrainingOverview, TrainingActivity } from "./TrainingOverview";
 import { TrainingHistory } from "./TrainingHistory";
 import { exercisePictureFor } from "./exercise-pictures";
@@ -2431,6 +2432,7 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
           ) : undefined
         }
       />
+      <HealthVitalsSection date={date} setDate={setDate} open={open} />
       <ProgressTrends date={date} setDate={setDate} open={open} />
       <StrengthProgress date={date} />
       <View

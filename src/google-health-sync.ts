@@ -7,6 +7,16 @@ import {
   googleHealthJson,
   readGoogleRestingHeartRate,
 } from "./google-health";
+import {
+  extractSleepSpanDetails,
+  mergeSleepDetails,
+  readGoogleDailyHrv,
+  readGoogleDailyRespiratoryRate,
+  readGoogleDailyRollupVital,
+  readGoogleDailySpO2,
+  readGoogleDailyVo2Max,
+  type SleepSpanDetail,
+} from "./google-health-vitals";
 type Json = Record<string, unknown>;
 const object = (v: unknown): v is Json =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -153,10 +163,7 @@ export function parseGoogleSessions(
     ]),
   );
   const seen = new Set<string>(),
-    spans: Record<
-      string,
-      { start: number; end: number; minutes: number; id: string }[]
-    > = {};
+    spans: Record<string, (SleepSpanDetail & { id: string })[]> = {};
   for (const point of points) {
     const entry = point[type];
     if (
@@ -178,9 +185,7 @@ export function parseGoogleSessions(
       if (minutes > (span.end - span.start) / 60000 + 1)
         throw new GoogleHealthError("response");
       (spans[date] ??= []).push({
-        start: span.start,
-        end: span.end,
-        minutes,
+        ...extractSleepSpanDetails(entry, span, minutes),
         id: point.dataPointName,
       });
     } else {
@@ -250,12 +255,17 @@ export function parseGoogleSessions(
     list.sort((a, b) => a.start - b.start);
     if (list.some((span, i) => i > 0 && span.start < list[i - 1].end))
       throw new GoogleHealthError("response");
-    const total = list.reduce((sum, s) => sum + s.minutes, 0);
+    const total = list.reduce((sum, s) => sum + s.asleepMinutes, 0);
     if (total > 1440) throw new GoogleHealthError("response");
     days[date].sleep = healthValue(
       total,
       syncedAt,
       list.map((s) => s.id),
+    );
+    days[date].sleepDetails = mergeSleepDetails(
+      list,
+      GOOGLE_HEALTH_SOURCE,
+      syncedAt,
     );
   }
   return { days, syncedAt };
@@ -297,6 +307,26 @@ export async function readGoogleHealth(
           error.operation = label;
         throw error;
       }
+    }
+  }
+  async function optionalStream(read: () => Promise<HealthHistory>) {
+    try {
+      const patch = await read();
+      for (const [date, day] of Object.entries(patch.days)) {
+        const nonNull = Object.fromEntries(
+          Object.entries(day).filter(([, value]) => value != null),
+        );
+        if (Object.keys(nonNull).length)
+          history.days[date] = { ...history.days[date], ...nonNull };
+      }
+    } catch (error) {
+      if (
+        error instanceof GoogleHealthError &&
+        ["permission", "unlinked", "query", "response"].includes(error.code)
+      )
+        return;
+      if (error instanceof GoogleHealthError) return;
+      throw error;
     }
   }
   await Promise.all([
@@ -378,6 +408,50 @@ export async function readGoogleHealth(
           return { days, syncedAt };
         },
       ),
+    ),
+    optionalStream(() =>
+      readGoogleDailyVo2Max(token, dates, signal, request, syncedAt),
+    ),
+    optionalStream(() =>
+      readGoogleDailyHrv(token, dates, signal, request, syncedAt),
+    ),
+    optionalStream(() =>
+      readGoogleDailyRollupVital(
+        token,
+        dates,
+        {
+          dataType: "steps",
+          metric: "steps",
+          fieldKey: "steps",
+          sumKeys: ["countSum", "stepsSum"],
+          max: 250000,
+        },
+        signal,
+        request,
+        syncedAt,
+      ),
+    ),
+    optionalStream(() =>
+      readGoogleDailyRollupVital(
+        token,
+        dates,
+        {
+          dataType: "active-zone-minutes",
+          metric: "activeZoneMinutes",
+          fieldKey: "activeZoneMinutes",
+          sumKeys: ["minutesSum", "countSum", "totalMinutes"],
+          max: 1440,
+        },
+        signal,
+        request,
+        syncedAt,
+      ),
+    ),
+    optionalStream(() =>
+      readGoogleDailySpO2(token, dates, signal, request, syncedAt),
+    ),
+    optionalStream(() =>
+      readGoogleDailyRespiratoryRate(token, dates, signal, request, syncedAt),
     ),
   ]);
   if (unavailable.length === 5) throw new GoogleHealthError("permission");

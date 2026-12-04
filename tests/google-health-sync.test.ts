@@ -131,6 +131,18 @@ function mock(
           },
         ],
       };
+    else if (
+      url.includes("daily-vo2-max/") ||
+      url.includes("daily-heart-rate-variability/") ||
+      url.includes("daily-oxygen-saturation/") ||
+      url.includes("daily-respiratory-rate/")
+    )
+      body = { dataPoints: [] };
+    else if (
+      url.includes("steps/") ||
+      url.includes("active-zone-minutes/")
+    )
+      body = { rollupDataPoints: [] };
     else throw Error("unexpected URL " + url);
     return new Response(JSON.stringify(body), { status });
   }) as typeof fetch;
