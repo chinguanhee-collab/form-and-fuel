@@ -8,7 +8,9 @@ import React, {
 } from "react";
 import {
   Animated,
+  Keyboard,
   KeyboardAvoidingView,
+  LayoutChangeEvent,
   Modal,
   Platform,
   Pressable,
@@ -21,10 +23,15 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { X, ChevronLeft, ChevronRight } from "./icons";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { shiftDate, validDate } from "./model";
 import { metricPalette } from "./metric-palette";
 import { useReducedMotion } from "./motion";
+import { computeAndroidSheetBottomInset } from "./sheet-keyboard-core";
 import { font } from "./typography";
 import { exitSurface, useSurfaceTransition } from "./MotionSurface";
 import { motionTiming } from "./motion-tokens";
@@ -486,6 +493,97 @@ function SheetRedFlashOverlay({ active }: { active: boolean }) {
   );
 }
 
+function AndroidSheetViewport({
+  children,
+}: {
+  children: (androidKeyboardOpen: boolean) => React.ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const keyboardHeightRef = useRef(0);
+  const [viewport, setViewport] = useState({
+    width: 0,
+    height: 0,
+    baselineHeight: 0,
+  });
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener("keyboardDidShow", (event) => {
+      const next = Math.max(0, Math.round(event.endCoordinates?.height ?? 0));
+      keyboardHeightRef.current = next;
+      setKeyboardHeight(next);
+    });
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      keyboardHeightRef.current = 0;
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const handleLayout = (event: LayoutChangeEvent) => {
+    const nextW = Math.round(event.nativeEvent.layout.width);
+    const nextH = Math.round(event.nativeEvent.layout.height);
+    if (nextH <= 0) return;
+    setViewport((prev) => {
+      const orientationChanged = prev.width > 0 && prev.width !== nextW;
+      const nextBaseline =
+        keyboardHeightRef.current === 0 ||
+        orientationChanged ||
+        prev.baselineHeight === 0
+          ? nextH
+          : Math.max(prev.baselineHeight, nextH);
+      if (
+        prev.width === nextW &&
+        prev.height === nextH &&
+        prev.baselineHeight === nextBaseline
+      ) {
+        return prev;
+      }
+      return { width: nextW, height: nextH, baselineHeight: nextBaseline };
+    });
+  };
+
+  const paddingBottom = computeAndroidSheetBottomInset({
+    keyboardHeight,
+    baselineHeight: viewport.baselineHeight,
+    currentHeight: viewport.height,
+    safeAreaBottom: insets.bottom,
+  });
+
+  return (
+    <View
+      onLayout={handleLayout}
+      style={[
+        styles.backdrop,
+        {
+          paddingTop: insets.top,
+          paddingBottom,
+        },
+      ]}
+    >
+      {children(keyboardHeight > 0)}
+    </View>
+  );
+}
+
+function SheetViewport({
+  children,
+}: {
+  children: (androidKeyboardOpen: boolean) => React.ReactNode;
+}) {
+  if (Platform.OS === "android") {
+    return <AndroidSheetViewport>{children}</AndroidSheetViewport>;
+  }
+  return (
+    <SafeAreaView edges={["top", "bottom"]} style={styles.backdrop}>
+      {children(false)}
+    </SafeAreaView>
+  );
+}
+
 export function Sheet({
   title,
   onClose,
@@ -577,160 +675,164 @@ export function Sheet({
       visible
     >
       <SafeAreaProvider>
-        <SafeAreaView edges={["top", "bottom"]} style={styles.backdrop}>
-          <KeyboardAvoidingView
-            // Android's Modal window already uses adjustResize. A second
-            // height adjustment makes the form shrink when the IME opens.
-            enabled={Platform.OS === "ios"}
-            behavior="padding"
-            style={{
-              flex: 1,
-              width: "100%",
-              alignItems: "center",
-              justifyContent:
-                bottomSheet && width < 600 ? "flex-end" : "center",
-            }}
-          >
-            <Pressable
-              accessible={false}
-              disabled={isClosing}
-              onPress={requestClose}
-              style={StyleSheet.absoluteFill}
-            />
-            <Animated.View
-              ref={surface}
-              testID="app-sheet"
-              pointerEvents={isClosing ? "none" : "auto"}
-              {...(Platform.OS === "web"
-                ? {
-                    role: "dialog",
-                    "aria-modal": true,
-                    "aria-label": title,
-                    inert: isClosing,
-                  }
-                : {})}
-              style={[
-                styles.sheet,
-                { maxWidth: wide ? 880 : 600, position: "relative" },
-                flashRed
-                  ? {
-                      borderColor: "#ef4444",
-                    }
-                  : null,
-                width < 600 &&
-                  (bottomSheet
-                    ? {
-                        maxHeight: "92%",
-                        borderTopLeftRadius: 28,
-                        borderTopRightRadius: 28,
-                        borderBottomLeftRadius: 0,
-                        borderBottomRightRadius: 0,
-                        borderTopWidth: 1,
-                        borderColor: "#2f2f2f",
-                      }
-                    : {
-                        flex: 1,
-                        minHeight: 0,
-                        maxHeight: "100%",
-                        borderRadius: 0,
-                      }),
-                Platform.OS === "web"
-                  ? {}
-                  : {
-                      opacity: entrance,
-                      transform: [
-                        {
-                          translateY: entrance.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [16, 0],
-                          }),
-                        },
-                      ],
-                    },
-              ]}
+        <SheetViewport>
+          {(androidKeyboardOpen) => (
+            <KeyboardAvoidingView
+              enabled={Platform.OS === "ios"}
+              behavior="padding"
+              style={{
+                flex: 1,
+                width: "100%",
+                alignItems: "center",
+                justifyContent:
+                  bottomSheet && width < 600 ? "flex-end" : "center",
+              }}
             >
-              {bottomSheet && width < 600 && (
-                <View style={{ alignItems: "center", paddingTop: 10 }}>
-                  <View
-                    style={{
-                      width: 36,
-                      height: 4,
-                      borderRadius: 999,
-                      backgroundColor: "rgba(255,255,255,0.22)",
-                    }}
-                  />
-                </View>
-              )}
-              <SheetRedFlashOverlay active={flashRed} />
-              <Row
-                style={{
-                  zIndex: 3,
-                  paddingHorizontal: 20,
-                  paddingVertical: 16,
-                  borderBottomColor: flashRed
-                    ? "rgba(255,255,255,0.18)"
-                    : C.lineSubtle,
-                  borderBottomWidth: 1,
-                }}
-              >
-                <T
-                  accessibilityRole="header"
-                  kind="heading"
-                  style={{ flex: 1 }}
-                >
-                  {title}
-                </T>
-                <IconButton label="Close window" onPress={requestClose}>
-                  <X size={20} color={C.ink} />
-                </IconButton>
-              </Row>
-              <SheetSlotsContext.Provider value={slots}>
-                <ScrollView
-                  style={{ flexShrink: 1, minHeight: 0, zIndex: 2 }}
-                  keyboardShouldPersistTaps="handled"
-                  keyboardDismissMode={
-                    Platform.OS === "web" ? "none" : "on-drag"
-                  }
-                  contentContainerStyle={{
-                    padding: 20,
-                    gap: 20,
-                    paddingBottom: footer ? 168 : 40,
-                  }}
-                >
-                  {children}
-                </ScrollView>
-              </SheetSlotsContext.Provider>
-              {footer && (
-                <View
-                  pointerEvents="box-none"
-                  style={{
-                    position: "absolute",
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    zIndex: 12,
-                    paddingHorizontal: 16,
-                    paddingTop: 22,
-                    paddingBottom: 16,
-                    ...(Platform.OS === "web"
-                      ? ({
-                          backgroundImage: flashRed
-                            ? "linear-gradient(180deg, rgba(127,29,29,0) 0%, rgba(127,29,29,0.52) 44%, rgba(69,10,10,0.86) 100%)"
-                            : "linear-gradient(180deg, rgba(16,16,18,0) 0%, rgba(16,16,18,0.86) 38%, rgba(16,16,18,0.98) 100%)",
-                        } as any)
+              <Pressable
+                accessible={false}
+                disabled={isClosing}
+                onPress={requestClose}
+                style={StyleSheet.absoluteFill}
+              />
+              <Animated.View
+                ref={surface}
+                testID="app-sheet"
+                pointerEvents={isClosing ? "none" : "auto"}
+                {...(Platform.OS === "web"
+                  ? {
+                      role: "dialog",
+                      "aria-modal": true,
+                      "aria-label": title,
+                      inert: isClosing,
+                    }
+                  : {})}
+                style={[
+                  styles.sheet,
+                  { maxWidth: wide ? 880 : 600, position: "relative" },
+                  flashRed
+                    ? {
+                        borderColor: "#ef4444",
+                      }
+                    : null,
+                  width < 600 &&
+                    (bottomSheet
+                      ? {
+                          maxHeight: androidKeyboardOpen ? "100%" : "92%",
+                          borderTopLeftRadius: 28,
+                          borderTopRightRadius: 28,
+                          borderBottomLeftRadius: 0,
+                          borderBottomRightRadius: 0,
+                          borderTopWidth: 1,
+                          borderColor: "#2f2f2f",
+                        }
                       : {
-                          backgroundColor: flashRed
-                            ? "rgba(69, 10, 10, 0.85)"
-                            : "rgba(16, 16, 18, 0.94)",
+                          flex: 1,
+                          minHeight: 0,
+                          maxHeight: "100%",
+                          borderRadius: 0,
                         }),
+                  Platform.OS === "web"
+                    ? {}
+                    : {
+                        opacity: entrance,
+                        transform: [
+                          {
+                            translateY: entrance.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [16, 0],
+                            }),
+                          },
+                        ],
+                      },
+                ]}
+              >
+                {bottomSheet && width < 600 && (
+                  <View style={{ alignItems: "center", paddingTop: 10 }}>
+                    <View
+                      style={{
+                        width: 36,
+                        height: 4,
+                        borderRadius: 999,
+                        backgroundColor: "rgba(255,255,255,0.22)",
+                      }}
+                    />
+                  </View>
+                )}
+                <SheetRedFlashOverlay active={flashRed} />
+                <Row
+                  style={{
+                    zIndex: 3,
+                    paddingHorizontal: 20,
+                    paddingVertical: 16,
+                    borderBottomColor: flashRed
+                      ? "rgba(255,255,255,0.18)"
+                      : C.lineSubtle,
+                    borderBottomWidth: 1,
                   }}
                 >
-                  {footer}
-                </View>
-              )}
-            </Animated.View>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
+                  <T
+                    accessibilityRole="header"
+                    kind="heading"
+                    style={{ flex: 1 }}
+                  >
+                    {title}
+                  </T>
+                  <IconButton label="Close window" onPress={requestClose}>
+                    <X size={20} color={C.ink} />
+                  </IconButton>
+                </Row>
+                <SheetSlotsContext.Provider value={slots}>
+                  <ScrollView
+                    style={{ flexShrink: 1, minHeight: 0, zIndex: 2 }}
+                    keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode={
+                      Platform.OS === "web" ? "none" : "on-drag"
+                    }
+                    contentContainerStyle={{
+                      padding: 20,
+                      gap: 20,
+                      paddingBottom: footer
+                        ? 168
+                        : androidKeyboardOpen
+                          ? 24
+                          : 40,
+                    }}
+                  >
+                    {children}
+                  </ScrollView>
+                </SheetSlotsContext.Provider>
+                {footer && (
+                  <View
+                    pointerEvents="box-none"
+                    style={{
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      zIndex: 12,
+                      paddingHorizontal: 16,
+                      paddingTop: 22,
+                      paddingBottom: 16,
+                      ...(Platform.OS === "web"
+                        ? ({
+                            backgroundImage: flashRed
+                              ? "linear-gradient(180deg, rgba(127,29,29,0) 0%, rgba(127,29,29,0.52) 44%, rgba(69,10,10,0.86) 100%)"
+                              : "linear-gradient(180deg, rgba(16,16,18,0) 0%, rgba(16,16,18,0.86) 38%, rgba(16,16,18,0.98) 100%)",
+                          } as any)
+                        : {
+                            backgroundColor: flashRed
+                              ? "rgba(69, 10, 10, 0.85)"
+                              : "rgba(16, 16, 18, 0.94)",
+                          }),
+                    }}
+                  >
+                    {footer}
+                  </View>
+                )}
+              </Animated.View>
+            </KeyboardAvoidingView>
+          )}
+        </SheetViewport>
       </SafeAreaProvider>
     </Modal>
   );
