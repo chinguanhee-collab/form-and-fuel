@@ -977,6 +977,77 @@ function validWatchWorkouts(value: unknown): boolean {
     )
   );
 }
+const vitalBounds: Record<
+  string,
+  { min: number; max: number; wholeOnly?: boolean }
+> = {
+  vo2Max: { min: 5, max: 120 },
+  hrv: { min: 1, max: 400 },
+  steps: { min: 0, max: 250000, wholeOnly: true },
+  activeZoneMinutes: { min: 0, max: 1440, wholeOnly: true },
+  spO2: { min: 50, max: 100 },
+  respiratoryRate: { min: 4, max: 60 },
+};
+
+function validNullableMinutes(value: unknown, max = 1440): boolean {
+  return value === null || (whole(value) && value <= max);
+}
+
+function validNullableIsoText(value: unknown): boolean {
+  return (
+    value === null ||
+    (typeof value === "string" && value.length > 0 && value.length <= 64)
+  );
+}
+
+function validSleepDetails(entry: unknown): boolean {
+  if (entry === null) return true;
+  if (!object(entry)) return false;
+  return (
+    whole(entry.asleepMinutes) &&
+    entry.asleepMinutes <= 1440 &&
+    whole(entry.inBedMinutes) &&
+    entry.inBedMinutes <= 1440 &&
+    whole(entry.awakeMinutes) &&
+    entry.awakeMinutes <= 1440 &&
+    validNullableMinutes(entry.deepMinutes) &&
+    validNullableMinutes(entry.remMinutes) &&
+    validNullableMinutes(entry.lightMinutes) &&
+    validNullableMinutes(entry.latencyMinutes, 600) &&
+    (entry.efficiencyPct === null ||
+      (whole(entry.efficiencyPct) && entry.efficiencyPct <= 100)) &&
+    validNullableIsoText(entry.bedTime) &&
+    validNullableIsoText(entry.wakeTime) &&
+    idText(entry.source) &&
+    timestamp(entry.syncedAt)
+  );
+}
+
+function validVitalSample(
+  entry: unknown,
+  bounds: { min: number; max: number; wholeOnly?: boolean },
+): boolean {
+  if (entry === null) return true;
+  if (!object(entry)) return false;
+  const val = entry.value;
+  if (
+    typeof val !== "number" ||
+    !Number.isFinite(val) ||
+    val < bounds.min ||
+    val > bounds.max
+  )
+    return false;
+  if (bounds.wholeOnly && !Number.isInteger(val)) return false;
+  if (
+    entry.level !== undefined &&
+    (typeof entry.level !== "string" || entry.level.length > 40)
+  )
+    return false;
+  if (entry.estimated !== undefined && typeof entry.estimated !== "boolean")
+    return false;
+  return idText(entry.source) && timestamp(entry.syncedAt);
+}
+
 function validHealthHistory(v: unknown): v is HealthHistory {
   return (
     object(v) &&
@@ -986,28 +1057,32 @@ function validHealthHistory(v: unknown): v is HealthHistory {
       ([day, values]) =>
         validDate(day) &&
         object(values) &&
-        Object.entries(values).every(([metric, entry]) =>
-          metric === "workouts"
-            ? validWatchWorkouts(entry)
-            : healthMetrics.includes(
-                metric as (typeof healthMetrics)[number],
-              ) &&
-              (entry === null ||
-                (object(entry) &&
-                  whole(entry.value) &&
-                  entry.value <=
-                    (metric === "sleep"
-                      ? 1440
-                      : metric === "restingHeartRate"
-                        ? 300
-                        : 30000) &&
-                  idText(entry.source) &&
-                  timestamp(entry.syncedAt) &&
-                  idText(entry.timeZone) &&
-                  typeof entry.estimated === "boolean" &&
-                  Array.isArray(entry.recordIds) &&
-                  entry.recordIds.every(idText))),
-        ),
+        Object.entries(values).every(([metric, entry]) => {
+          if (metric === "workouts") return validWatchWorkouts(entry);
+          if (metric === "sleepDetails") return validSleepDetails(entry);
+          if (Object.hasOwn(vitalBounds, metric))
+            return validVitalSample(entry, vitalBounds[metric]);
+          return (
+            healthMetrics.includes(
+              metric as (typeof healthMetrics)[number],
+            ) &&
+            (entry === null ||
+              (object(entry) &&
+                whole(entry.value) &&
+                entry.value <=
+                  (metric === "sleep"
+                    ? 1440
+                    : metric === "restingHeartRate"
+                      ? 300
+                      : 30000) &&
+                idText(entry.source) &&
+                timestamp(entry.syncedAt) &&
+                idText(entry.timeZone) &&
+                typeof entry.estimated === "boolean" &&
+                Array.isArray(entry.recordIds) &&
+                entry.recordIds.every(idText)))
+          );
+        }),
     )
   );
 }

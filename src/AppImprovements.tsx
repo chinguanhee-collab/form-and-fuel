@@ -20,6 +20,8 @@ import { Button, C, Field, IconButton, Panel, Row, T } from "./ui";
 import { scaleMeal } from "./quick-meal-core";
 import { restingHeartDelta } from "./watch-insights";
 import { WatchDetail } from "./WatchDetail";
+import { computeSleepScore } from "./google-health-vitals";
+import { HealthVitalDetailSheet } from "./HealthVitalsCards";
 
 function formatShortDate(iso: string) {
   return new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
@@ -43,6 +45,20 @@ export function DailyOverview({
     total = totalsFor(state, date),
     recovery = recoveryFor(state, date);
   const [hrOpen, setHrOpen] = useState(false);
+  const [sleepOpen, setSleepOpen] = useState(false);
+  const sleepDetails = state.googleHealth?.days[date]?.sleepDetails;
+  const sleepScore =
+    recovery.sleepMinutes != null
+      ? computeSleepScore({
+          asleepMinutes: sleepDetails?.asleepMinutes ?? recovery.sleepMinutes,
+          inBedMinutes: sleepDetails?.inBedMinutes,
+          deepMinutes: sleepDetails?.deepMinutes,
+          remMinutes: sleepDetails?.remMinutes,
+          awakeMinutes: sleepDetails?.awakeMinutes,
+          latencyMinutes: sleepDetails?.latencyMinutes,
+          targetMinutes: target?.sleepMinutes ?? 480,
+        })
+      : null;
   const calRatio = target?.calories
     ? Math.min(1, total.calories / target.calories)
     : 0;
@@ -92,6 +108,14 @@ export function DailyOverview({
         gap: 10,
       }}
     >
+      {sleepOpen && (
+        <HealthVitalDetailSheet
+          kind="sleep"
+          date={date}
+          open={open}
+          onClose={() => setSleepOpen(false)}
+        />
+      )}
       {hrOpen && (
         <WatchDetail
           date={date}
@@ -260,22 +284,46 @@ export function DailyOverview({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Sleep ${recovery.sleepMinutes === null ? "not logged" : sleepLabel(recovery.sleepMinutes)}, log sleep`}
-        onPress={() => open({ kind: "recovery", date })}
+        accessibilityLabel={`Sleep ${recovery.sleepMinutes === null ? "not logged" : sleepLabel(recovery.sleepMinutes)}${sleepScore ? `, score ${sleepScore.total}` : ""}, view sleep details`}
+        onPress={() =>
+          recovery.sleepMinutes !== null
+            ? setSleepOpen(true)
+            : open({ kind: "recovery", date })
+        }
         style={({ pressed }) => [cardStyle, pressed && { opacity: 0.85 }]}
       >
         <Row>
           <T kind="small" style={{ color: C.muted }}>
             Sleep
           </T>
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: metricPalette.sleep,
-            }}
-          />
+          {sleepScore ? (
+            <View
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: 999,
+                backgroundColor: "rgba(183,160,223,0.14)",
+                borderWidth: 1,
+                borderColor: "rgba(183,160,223,0.34)",
+              }}
+            >
+              <T
+                kind="small"
+                style={{ color: sleepScore.qualityColor, fontSize: 11, lineHeight: 14 }}
+              >
+                {sleepScore.total}
+              </T>
+            </View>
+          ) : (
+            <View
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: metricPalette.sleep,
+              }}
+            />
+          )}
         </Row>
         <T
           kind="heading"
