@@ -5,6 +5,7 @@ import Svg, {
   Line,
   Path,
   Polygon,
+  Rect,
 } from "react-native-svg";
 import {
   Activity,
@@ -17,14 +18,17 @@ import {
 import { DailyValueChart } from "./DailyValueChart";
 import type { Editor } from "./editors";
 import {
+  computeBodyComposition,
+  computeDailyReadiness,
   computeSleepScore,
   vo2FitnessBand,
 } from "./google-health-vitals";
-import type { SleepDetails } from "./health-types";
+import type { SleepDetails, SleepStageSegment } from "./health-types";
 import { healthSourceName } from "./health-core";
 import { metricPalette } from "./metric-palette";
 import {
   type AppState,
+  kgToLb,
   recoveryFor,
   shiftDate,
   sleepLabel,
@@ -37,7 +41,7 @@ import { Button, C, Panel, Row, Sheet, T } from "./ui";
 import { WatchDetail } from "./WatchDetail";
 import { restingHeartDelta } from "./watch-insights";
 
-export type VitalSheetKind = "sleep" | "burn" | "vo2" | "heart";
+export type VitalSheetKind = "sleep" | "burn" | "vo2" | "heart" | "body";
 
 type NumericPoint = { date: string; value: number | null };
 
@@ -90,6 +94,51 @@ function getRhrForDay(state: AppState, d: string) {
     state.healthConnect?.days[d]?.restingHeartRate?.value ??
     null
   );
+}
+
+function getWeightKgForDay(state: AppState, d: string) {
+  return (
+    state.weightHistory?.[d] ??
+    state.googleHealth?.days[d]?.weightKg?.value ??
+    null
+  );
+}
+
+function getBodyFatForDay(state: AppState, d: string) {
+  return state.googleHealth?.days[d]?.bodyFatPct?.value ?? null;
+}
+
+function getSkinTempForDay(state: AppState, d: string) {
+  return state.googleHealth?.days[d]?.skinTempDeltaC?.value ?? null;
+}
+
+function getDistanceMetersForDay(state: AppState, d: string) {
+  const daily = state.googleHealth?.days[d]?.distanceMeters?.value ?? null;
+  if (daily !== null) return daily;
+  const workouts =
+    state.googleHealth?.days[d]?.workouts ??
+    state.healthConnect?.days[d]?.workouts ??
+    [];
+  const sum = workouts.reduce((acc, w) => acc + (w.distanceMeters ?? 0), 0);
+  return sum > 0 ? Math.round(sum) : null;
+}
+
+function getFloorsForDay(state: AppState, d: string) {
+  return state.googleHealth?.days[d]?.floors?.value ?? null;
+}
+
+function getSedentaryMinutesForDay(state: AppState, d: string) {
+  return state.googleHealth?.days[d]?.sedentaryMinutes?.value ?? null;
+}
+
+function getHrZonesForDay(state: AppState, d: string) {
+  return state.googleHealth?.days[d]?.hrZoneMinutes ?? null;
+}
+
+function averageValid(values: (number | null)[]): number | null {
+  const nums = values.filter((v): v is number => v !== null);
+  if (!nums.length) return null;
+  return nums.reduce((sum, n) => sum + n, 0) / nums.length;
 }
 
 function latestVitalWithin(
@@ -218,6 +267,99 @@ export function MiniTrendSparkline({
       <Circle cx={last.x} cy={last.y} r={5.5} fill={color} fillOpacity={0.22} />
       <Circle cx={last.x} cy={last.y} r={3.2} fill={color} />
     </Svg>
+  );
+}
+
+function SleepHypnogramChart({
+  segments,
+  bedTime,
+  wakeTime,
+}: {
+  segments: SleepStageSegment[];
+  bedTime: string | null;
+  wakeTime: string | null;
+}) {
+  const maxEnd = Math.max(1, ...segments.map((seg) => seg.e));
+  const w = 320;
+  const h = 76;
+  const yMap: Record<SleepStageSegment["t"], { y: number; color: string }> = {
+    A: { y: 8, color: "#efa474" },
+    R: { y: 26, color: "#b7a0df" },
+    L: { y: 44, color: "#76c6cb" },
+    D: { y: 60, color: "#6b8afd" },
+  };
+  return (
+    <View style={{ gap: 6 }}>
+      <Row>
+        <T kind="small" style={{ color: C.muted, fontSize: 11.5 }}>
+          Overnight sleep stages
+        </T>
+        <T kind="small" style={{ color: C.faint, fontSize: 11 }}>
+          {formatClockTime(bedTime)} – {formatClockTime(wakeTime)}
+        </T>
+      </Row>
+      <View
+        style={{
+          backgroundColor: "rgba(255,255,255,0.03)",
+          borderRadius: 12,
+          padding: 8,
+          borderWidth: 1,
+          borderColor: C.lineSubtle,
+        }}
+      >
+        <Svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`}>
+          {[14, 32, 50, 66].map((yLine) => (
+            <Line
+              key={yLine}
+              x1={0}
+              x2={w}
+              y1={yLine}
+              y2={yLine}
+              stroke="rgba(255,255,255,0.06)"
+              strokeWidth={1}
+            />
+          ))}
+          {segments.map((seg, idx) => {
+            const x = (seg.s / maxEnd) * w;
+            const segW = Math.max(2, ((seg.e - seg.s) / maxEnd) * w);
+            const meta = yMap[seg.t];
+            return (
+              <Rect
+                key={idx}
+                x={x}
+                y={meta.y}
+                width={segW}
+                height={10}
+                rx={3}
+                fill={meta.color}
+              />
+            );
+          })}
+        </Svg>
+        <Row style={{ justifyContent: "space-between", marginTop: 4 }}>
+          {[
+            { label: "Awake", color: "#efa474" },
+            { label: "REM", color: "#b7a0df" },
+            { label: "Light", color: "#76c6cb" },
+            { label: "Deep", color: "#6b8afd" },
+          ].map((k) => (
+            <Row key={k.label} style={{ gap: 4 }}>
+              <View
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor: k.color,
+                }}
+              />
+              <T kind="small" style={{ color: C.faint, fontSize: 10 }}>
+                {k.label}
+              </T>
+            </Row>
+          ))}
+        </Row>
+      </View>
+    </View>
   );
 }
 
@@ -392,7 +534,11 @@ export function HealthVitalDetailSheet({
         ? "Energy burn & activity"
         : kind === "vo2"
           ? "VO2 max & cardio fitness"
-          : "Heart & recovery vitals";
+          : kind === "body"
+            ? "Body composition & pace"
+            : "Heart & recovery vitals";
+
+  const weightUnit = state.preferences?.weightUnit ?? "kg";
 
   const sheetChart = useMemo(() => {
     if (kind === "sleep") {
@@ -463,6 +609,21 @@ export function HealthVitalDetailSheet({
           })),
         };
       }
+      if (chartTab === "distance") {
+        return {
+          label: "Distance",
+          unit: "km",
+          color: metricPalette.heartRate,
+          goal: null as number | null,
+          points: dayList.map((d) => {
+            const meters = getDistanceMetersForDay(state, d);
+            return {
+              date: d,
+              value: meters != null ? Math.round((meters / 1000) * 10) / 10 : null,
+            };
+          }),
+        };
+      }
       return {
         label: "Total energy burn",
         unit: "kcal",
@@ -488,6 +649,39 @@ export function HealthVitalDetailSheet({
       };
     }
 
+    if (kind === "body") {
+      if (chartTab === "fat") {
+        return {
+          label: "Body fat",
+          unit: "%",
+          color: metricPalette.nutrition,
+          goal: null as number | null,
+          points: dayList.map((d) => ({
+            date: d,
+            value: getBodyFatForDay(state, d),
+          })),
+        };
+      }
+      return {
+        label: "Body weight",
+        unit: weightUnit,
+        color: metricPalette.weight,
+        goal: null as number | null,
+        points: dayList.map((d) => {
+          const kg = getWeightKgForDay(state, d);
+          return {
+            date: d,
+            value:
+              kg != null
+                ? weightUnit === "lb"
+                  ? Math.round(kgToLb(kg) * 10) / 10
+                  : kg
+                : null,
+          };
+        }),
+      };
+    }
+
     if (chartTab === "hrv") {
       return {
         label: "HRV (RMSSD)",
@@ -510,7 +704,7 @@ export function HealthVitalDetailSheet({
         value: getRhrForDay(state, d),
       })),
     };
-  }, [kind, chartTab, dayList, state, target, sleepInfo?.qualityColor]);
+  }, [kind, chartTab, dayList, state, target, sleepInfo, weightUnit]);
 
   const asleepMin = sleepDetails?.asleepMinutes ?? rec.sleepMinutes;
   const totalBurn = rec.totalCalories;
@@ -526,6 +720,11 @@ export function HealthVitalDetailSheet({
       : activeBurn;
   const stepsToday = getStepsForDay(state, date);
   const azmToday = getAzmForDay(state, date);
+  const distMetersToday = getDistanceMetersForDay(state, date);
+  const floorsToday = getFloorsForDay(state, date);
+  const sedentaryToday = getSedentaryMinutesForDay(state, date);
+  const hrZonesToday = getHrZonesForDay(state, date);
+
   const latestVo2 = latestVitalWithin(state, date, 30, (d) =>
     getVo2ForDay(state, d)?.value ?? null,
   );
@@ -535,8 +734,40 @@ export function HealthVitalDetailSheet({
   const rhrDelta =
     rhrToday !== null ? restingHeartDelta(state, date, rhrToday) : null;
   const hrvToday = getHrvForDay(state, date)?.value ?? null;
+  const hrvBaseline = averageValid(
+    Array.from({ length: 7 }, (_, i) => getHrvForDay(state, shiftDate(date, -i))?.value ?? null),
+  );
   const spo2Today = getSpO2ForDay(state, date);
   const respToday = getRespRateForDay(state, date);
+  const skinTempToday = getSkinTempForDay(state, date);
+  const readiness = computeDailyReadiness({
+    sleepScore: sleepInfo?.total,
+    hrv: hrvToday,
+    hrvBaseline,
+    rhr: rhrToday,
+    rhrBaseline: rhrDelta?.average ?? null,
+    skinTempDeltaC: skinTempToday,
+  });
+
+  const latestWeight = latestVitalWithin(state, date, 30, (d) =>
+    getWeightKgForDay(state, d),
+  );
+  const priorWeight = latestWeight
+    ? latestVitalWithin(state, shiftDate(latestWeight.date, -7), 14, (d) =>
+        getWeightKgForDay(state, d),
+      )
+    : null;
+  const weeklyPaceKg =
+    latestWeight && priorWeight
+      ? Math.round((latestWeight.value - priorWeight.value) * 100) / 100
+      : null;
+  const latestBodyFat = latestVitalWithin(state, date, 30, (d) =>
+    getBodyFatForDay(state, d),
+  );
+  const comp = computeBodyComposition(
+    latestWeight?.value ?? null,
+    latestBodyFat?.value ?? null,
+  );
   const ghSyncTime = state.googleHealth?.syncedAt;
 
   return (
@@ -867,6 +1098,14 @@ export function HealthVitalDetailSheet({
                   </T>
                 </Row>
               ))}
+
+              {sleepDetails.hypnogram && sleepDetails.hypnogram.length > 0 && (
+                <SleepHypnogramChart
+                  segments={sleepDetails.hypnogram}
+                  bedTime={sleepDetails.bedTime}
+                  wakeTime={sleepDetails.wakeTime}
+                />
+              )}
             </Panel>
           )}
 
@@ -1006,13 +1245,87 @@ export function HealthVitalDetailSheet({
               sub="Moderate & vigorous"
               color={metricPalette.protein}
             />
+            <StatTile
+              label="Distance"
+              value={
+                distMetersToday != null
+                  ? `${(distMetersToday / 1000).toFixed(1)} km`
+                  : "—"
+              }
+              sub={floorsToday != null ? `${floorsToday} floors climbed` : "Walking & workouts"}
+              color={metricPalette.heartRate}
+            />
+            <StatTile
+              label="Sedentary time"
+              value={sedentaryToday != null ? sleepLabel(sedentaryToday) : "—"}
+              sub="Daily inactive time"
+              color={C.muted}
+            />
           </View>
+
+          {hrZonesToday && (
+            <Panel style={{ padding: 14, borderRadius: 18, gap: 8 }}>
+              <Row>
+                <T style={{ fontFamily: font.semibold }}>Heart-rate zones</T>
+                <T kind="small" style={{ color: C.muted }}>
+                  {hrZonesToday.fatBurn + hrZonesToday.cardio + hrZonesToday.peak} min total
+                </T>
+              </Row>
+              {(() => {
+                const sum = Math.max(
+                  1,
+                  hrZonesToday.fatBurn + hrZonesToday.cardio + hrZonesToday.peak,
+                );
+                return (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      height: 10,
+                      borderRadius: 999,
+                      overflow: "hidden",
+                      backgroundColor: "rgba(255,255,255,0.08)",
+                    }}
+                  >
+                    {hrZonesToday.fatBurn > 0 && (
+                      <View
+                        style={{
+                          width: `${(hrZonesToday.fatBurn / sum) * 100}%`,
+                          backgroundColor: metricPalette.protein,
+                        }}
+                      />
+                    )}
+                    {hrZonesToday.cardio > 0 && (
+                      <View
+                        style={{
+                          width: `${(hrZonesToday.cardio / sum) * 100}%`,
+                          backgroundColor: metricPalette.nutrition,
+                        }}
+                      />
+                    )}
+                    {hrZonesToday.peak > 0 && (
+                      <View
+                        style={{
+                          width: `${(hrZonesToday.peak / sum) * 100}%`,
+                          backgroundColor: metricPalette.training,
+                        }}
+                      />
+                    )}
+                  </View>
+                );
+              })()}
+              <T kind="small" style={{ color: C.muted, fontSize: 11.5 }}>
+                Fat Burn {hrZonesToday.fatBurn}m · Cardio {hrZonesToday.cardio}m · Peak{" "}
+                {hrZonesToday.peak}m
+              </T>
+            </Panel>
+          )}
 
           <Row style={{ justifyContent: "flex-start", gap: 6, flexWrap: "wrap" }}>
             {[
               { id: "primary", label: "Total burn" },
               { id: "active", label: "Active burn" },
               { id: "steps", label: "Steps" },
+              { id: "distance", label: "Distance" },
             ].map((tab) => (
               <Button
                 key={tab.id}
@@ -1117,8 +1430,172 @@ export function HealthVitalDetailSheet({
         </View>
       )}
 
+      {kind === "body" && (
+        <View style={{ gap: 12 }}>
+          <Panel
+            style={{
+              padding: 16,
+              borderRadius: 20,
+              backgroundColor: C.surfaceSubtle,
+              gap: 10,
+            }}
+          >
+            <Row>
+              <View style={{ gap: 2 }}>
+                <T kind="small" style={{ color: C.muted }}>
+                  Current body weight
+                </T>
+                <T kind="number" style={{ fontSize: 32, lineHeight: 36 }}>
+                  {latestWeight
+                    ? (weightUnit === "lb"
+                        ? kgToLb(latestWeight.value)
+                        : latestWeight.value
+                      ).toFixed(1)
+                    : "—"}
+                  <T kind="small" style={{ color: C.muted }}>
+                    {" "}
+                    {weightUnit}
+                  </T>
+                </T>
+              </View>
+              {weeklyPaceKg !== null && (
+                <View style={{ alignItems: "flex-end", gap: 2 }}>
+                  <T kind="small" style={{ color: C.muted }}>
+                    Weekly pace
+                  </T>
+                  <T
+                    style={{
+                      fontFamily: font.semibold,
+                      color:
+                        weeklyPaceKg >= 0.1 && weeklyPaceKg <= 0.45
+                          ? metricPalette.protein
+                          : metricPalette.nutrition,
+                    }}
+                  >
+                    {weeklyPaceKg > 0 ? "+" : ""}
+                    {weightUnit === "lb"
+                      ? (Math.round(kgToLb(weeklyPaceKg) * 10) / 10).toFixed(1)
+                      : weeklyPaceKg.toFixed(2)}{" "}
+                    {weightUnit}/wk
+                  </T>
+                </View>
+              )}
+            </Row>
+
+            {comp.leanMassKg !== null && comp.fatMassKg !== null && latestWeight && (
+              <View style={{ gap: 6 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    height: 10,
+                    borderRadius: 999,
+                    overflow: "hidden",
+                    backgroundColor: "rgba(255,255,255,0.08)",
+                  }}
+                >
+                  <View
+                    style={{
+                      width: `${(comp.leanMassKg / latestWeight.value) * 100}%`,
+                      backgroundColor: metricPalette.weight,
+                    }}
+                  />
+                  <View
+                    style={{
+                      width: `${(comp.fatMassKg / latestWeight.value) * 100}%`,
+                      backgroundColor: metricPalette.nutrition,
+                    }}
+                  />
+                </View>
+                <T kind="small" style={{ color: C.muted, fontSize: 11.5 }}>
+                  Lean mass{" "}
+                  {(weightUnit === "lb" ? kgToLb(comp.leanMassKg) : comp.leanMassKg).toFixed(1)}{" "}
+                  {weightUnit} · Fat mass{" "}
+                  {(weightUnit === "lb" ? kgToLb(comp.fatMassKg) : comp.fatMassKg).toFixed(1)}{" "}
+                  {weightUnit}
+                </T>
+              </View>
+            )}
+          </Panel>
+
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            <StatTile
+              label="Body fat"
+              value={latestBodyFat ? `${latestBodyFat.value.toFixed(1)}%` : "—"}
+              sub={
+                latestBodyFat
+                  ? formatShortDay(latestBodyFat.date)
+                  : "Sync smart scale"
+              }
+              color={metricPalette.nutrition}
+            />
+            <StatTile
+              label="Lean mass"
+              value={
+                comp.leanMassKg !== null
+                  ? `${(weightUnit === "lb" ? kgToLb(comp.leanMassKg) : comp.leanMassKg).toFixed(1)} ${weightUnit}`
+                  : "—"
+              }
+              sub="Muscle, bone & water"
+              color={metricPalette.weight}
+            />
+          </View>
+
+          <Row style={{ justifyContent: "flex-start", gap: 6 }}>
+            {[
+              { id: "primary", label: "Weight trend" },
+              { id: "fat", label: "Body fat %" },
+            ].map((tab) => (
+              <Button
+                key={tab.id}
+                compact
+                variant={chartTab === tab.id ? "subtle" : "ghost"}
+                selected={chartTab === tab.id}
+                label={tab.label}
+                onPress={() => setChartTab(tab.id)}
+              />
+            ))}
+          </Row>
+        </View>
+      )}
+
       {kind === "heart" && (
         <View style={{ gap: 12 }}>
+          {readiness && (
+            <Panel
+              style={{
+                padding: 14,
+                borderRadius: 18,
+                backgroundColor: C.surfaceSubtle,
+                gap: 6,
+              }}
+            >
+              <Row>
+                <T style={{ fontFamily: font.semibold }}>
+                  Daily readiness · {readiness.score}/100
+                </T>
+                <View
+                  style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 2,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: readiness.color,
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                  }}
+                >
+                  <T
+                    kind="small"
+                    style={{ color: readiness.color, fontFamily: font.semibold }}
+                  >
+                    {readiness.label}
+                  </T>
+                </View>
+              </Row>
+              <T kind="small" style={{ color: C.muted }}>
+                {readiness.summary}
+              </T>
+            </Panel>
+          )}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             <StatTile
               label="Resting HR"
@@ -1143,9 +1620,17 @@ export function HealthVitalDetailSheet({
               color={metricPalette.protein}
             />
             <StatTile
-              label="Breathing rate"
-              value={respToday !== null ? `${respToday} br/m` : "—"}
-              sub="Sleep respiratory rate"
+              label="Skin temp"
+              value={
+                skinTempToday !== null
+                  ? `${skinTempToday > 0 ? "+" : ""}${skinTempToday.toFixed(1)}°C`
+                  : "—"
+              }
+              sub={
+                respToday !== null
+                  ? `Breathing ${respToday} br/m`
+                  : "Sleep baseline delta"
+              }
               color={metricPalette.sleep}
             />
           </View>
@@ -1213,6 +1698,17 @@ export function HealthVitalDetailSheet({
             variant="subtle"
             label="24h HR timeline"
             onPress={() => setWatchOpen(true)}
+          />
+        )}
+        {kind === "body" && (
+          <Button
+            compact
+            variant="subtle"
+            label="Log weigh-in"
+            onPress={() => {
+              onClose();
+              open({ kind: "weighIn", date });
+            }}
           />
         )}
         <Button
@@ -1326,19 +1822,52 @@ export function HealthVitalsSection({
   const rhrToday = getRhrForDay(state, date);
   const spo2Today = getSpO2ForDay(state, date);
   const respToday = getRespRateForDay(state, date);
+  const skinTempToday = getSkinTempForDay(state, date);
   const rhrDelta =
     rhrToday !== null ? restingHeartDelta(state, date, rhrToday) : null;
-  const heartSpark = useMemo(
-    () =>
-      weekDatesList.map((d) => ({
-        date: d,
-        value:
-          hrvToday !== null
-            ? (getHrvForDay(state, d)?.value ?? null)
-            : getRhrForDay(state, d),
-      })),
-    [weekDatesList, state, hrvToday],
+  const hrvBaseline = averageValid(
+    weekDatesList.map((d) => getHrvForDay(state, d)?.value ?? null),
   );
+  const readiness = computeDailyReadiness({
+    sleepScore: sleepScore?.total,
+    hrv: hrvToday,
+    hrvBaseline,
+    rhr: rhrToday,
+    rhrBaseline: rhrDelta?.average ?? null,
+    skinTempDeltaC: skinTempToday,
+  });
+  const heartSpark = weekDatesList.map((d) => ({
+    date: d,
+    value:
+      hrvToday !== null
+        ? (getHrvForDay(state, d)?.value ?? null)
+        : getRhrForDay(state, d),
+  }));
+
+  // 5. Body composition card (weight + body fat % + lean mass)
+  const weightUnit = state.preferences?.weightUnit ?? "kg";
+  const latestWeight = useMemo(
+    () => latestVitalWithin(state, date, 30, (d) => getWeightKgForDay(state, d)),
+    [state, date],
+  );
+  const latestBodyFat = useMemo(
+    () => latestVitalWithin(state, date, 30, (d) => getBodyFatForDay(state, d)),
+    [state, date],
+  );
+  const bodyComp = computeBodyComposition(
+    latestWeight?.value ?? null,
+    latestBodyFat?.value ?? null,
+  );
+  const weightSpark = useMemo(() => {
+    const last14 = Array.from({ length: 14 }, (_, i) => shiftDate(date, i - 13)).map(
+      (d) => ({
+        date: d,
+        value: getWeightKgForDay(state, d),
+      }),
+    );
+    const first = last14.findIndex((p) => p.value !== null);
+    return first >= 0 ? last14.slice(first) : last14;
+  }, [state, date]);
 
   const cardStyle = {
     flexBasis: (wide ? "23%" : "47%") as "23%" | "47%",
@@ -1378,6 +1907,48 @@ export function HealthVitalsSection({
           onPress={() => open({ kind: "services", date })}
         />
       </Row>
+
+      {readiness && (
+        <View testID="daily-readiness-banner">
+          <Panel
+            style={{
+              padding: 13,
+              borderRadius: 18,
+              backgroundColor: C.surfaceSubtle,
+              gap: 4,
+            }}
+          >
+            <Row>
+              <T style={{ fontFamily: font.semibold, fontSize: 14 }}>
+                Daily readiness · {readiness.score}/100
+              </T>
+              <View
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 2,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: readiness.color,
+                }}
+              >
+                <T
+                  kind="small"
+                  style={{
+                    color: readiness.color,
+                    fontSize: 11,
+                    fontFamily: font.semibold,
+                  }}
+                >
+                  {readiness.label}
+                </T>
+              </View>
+            </Row>
+            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+              {readiness.summary}
+            </T>
+          </Panel>
+        </View>
+      )}
 
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
         {/* 1. Sleep Score */}
@@ -1589,6 +2160,83 @@ export function HealthVitalsSection({
                   ? `${respToday} br/min · ${spo2Today ?? "—"}% SpO2`
                   : "Resting HR, HRV & SpO2"}
           </T>
+        </Pressable>
+
+        {/* 5. Body & Lean Mass */}
+        <Pressable
+          testID="vital-card-body"
+          accessibilityRole="button"
+          accessibilityLabel="Body weight and body fat composition, tap for details"
+          onPress={() => setActiveSheet("body")}
+          style={({ pressed }) => [
+            cardStyle,
+            {
+              flexBasis: wide ? "100%" : "100%",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 14,
+            },
+            pressed && { opacity: 0.84 },
+          ]}
+        >
+          <View style={{ flex: 1, gap: 4 }}>
+            <Row style={{ justifyContent: "flex-start", gap: 6 }}>
+              <View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: metricPalette.weight,
+                }}
+              />
+              <T kind="small" style={{ color: C.muted }}>
+                Body &amp; fat %
+              </T>
+            </Row>
+            <Row style={{ alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+              <T kind="heading" style={{ fontSize: 24, lineHeight: 28 }}>
+                {latestWeight
+                  ? `${(weightUnit === "lb" ? kgToLb(latestWeight.value) : latestWeight.value).toFixed(1)} ${weightUnit}`
+                  : "—"}
+              </T>
+              {latestBodyFat && (
+                <View
+                  style={{
+                    paddingHorizontal: 7,
+                    paddingVertical: 2,
+                    borderRadius: 999,
+                    backgroundColor: "rgba(145, 184, 234, 0.14)",
+                  }}
+                >
+                  <T
+                    kind="small"
+                    style={{
+                      color: metricPalette.weight,
+                      fontSize: 10.5,
+                      fontFamily: font.semibold,
+                    }}
+                  >
+                    {latestBodyFat.value.toFixed(1)}% BF
+                  </T>
+                </View>
+              )}
+            </Row>
+            <T kind="small" style={{ color: C.faint, fontSize: 11.5 }} numberOfLines={1}>
+              {bodyComp.leanMassKg !== null
+                ? `Lean ${(weightUnit === "lb" ? kgToLb(bodyComp.leanMassKg) : bodyComp.leanMassKg).toFixed(1)} ${weightUnit} · ${formatShortDay(latestWeight!.date)}`
+                : latestWeight
+                  ? `Recorded ${formatShortDay(latestWeight.date)}`
+                  : "Sync smart scale or log weigh-in"}
+            </T>
+          </View>
+          <View style={{ width: 120, flexShrink: 0 }}>
+            <MiniTrendSparkline
+              points={weightSpark}
+              color={metricPalette.weight}
+              height={42}
+            />
+          </View>
+          <ChevronRight size={14} color={C.faint} />
         </Pressable>
       </View>
     </View>

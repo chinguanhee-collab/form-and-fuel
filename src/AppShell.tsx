@@ -27,12 +27,12 @@ import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import {
   Activity,
   CalendarDays,
-  Camera,
   Dumbbell,
   LayoutGrid,
   UserRound,
   Utensils,
 } from "./icons";
+import { CameraShutterBubble } from "./CameraShutterBubble";
 import { StoreProvider, useStore } from "./store";
 import { activeSession, localDate, Tab } from "./model";
 import { Button, C, Row, T } from "./ui";
@@ -531,43 +531,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {ready &&
             !editor &&
             (tab === "Today" || tab === "Nutrition") && (
-              <Pressable
-                {...(Platform.OS === "web"
-                  ? { dataSet: { motionControl: "button" } }
-                  : {})}
-                testID="scan-meal-fab"
-                accessibilityRole="button"
-                accessibilityLabel="Scan or describe a meal to log"
-                onPress={() => setEditor({ kind: "scanMeal", date })}
-                style={({ pressed }) => ({
-                  position: "absolute",
-                  right: desktop ? 28 : 18,
-                  bottom: desktop ? 28 : 96,
-                  zIndex: 12,
-                  width: 54,
-                  height: 54,
-                  borderRadius: 27,
-                  backgroundColor: C.ink,
-                  borderWidth: 1,
-                  borderColor: "rgba(255,255,255,0.22)",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  opacity: pressed ? 0.82 : 1,
-                  ...(Platform.OS === "web"
-                    ? ({
-                        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.55)",
-                      } as any)
-                    : {
-                        shadowColor: "#000000",
-                        shadowOffset: { width: 0, height: 8 },
-                        shadowOpacity: 0.45,
-                        shadowRadius: 14,
-                        elevation: 8,
-                      }),
-                })}
-              >
-                <Camera size={22} strokeWidth={2.1} color={C.bg} />
-              </Pressable>
+              <CameraShutterBubble
+                date={date}
+                desktop={desktop}
+                onAction={(action) => {
+                  if (action === "manual") setEditor({ kind: "meal", date });
+                  else setEditor({ kind: "scanMeal", date, scanMode: action });
+                }}
+              />
             )}
           {!desktop && (
             <View

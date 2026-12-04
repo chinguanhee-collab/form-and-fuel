@@ -987,6 +987,12 @@ const vitalBounds: Record<
   activeZoneMinutes: { min: 0, max: 1440, wholeOnly: true },
   spO2: { min: 50, max: 100 },
   respiratoryRate: { min: 4, max: 60 },
+  weightKg: { min: 20, max: 350 },
+  bodyFatPct: { min: 2, max: 70 },
+  skinTempDeltaC: { min: -5, max: 5 },
+  distanceMeters: { min: 0, max: 500000, wholeOnly: true },
+  floors: { min: 0, max: 2000, wholeOnly: true },
+  sedentaryMinutes: { min: 0, max: 1440, wholeOnly: true },
 };
 
 function validNullableMinutes(value: unknown, max = 1440): boolean {
@@ -997,6 +1003,36 @@ function validNullableIsoText(value: unknown): boolean {
   return (
     value === null ||
     (typeof value === "string" && value.length > 0 && value.length <= 64)
+  );
+}
+
+function validSleepHypnogram(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value) || value.length > 240) return false;
+  return value.every(
+    (seg) =>
+      object(seg) &&
+      whole(seg.s) &&
+      seg.s <= 1440 &&
+      whole(seg.e) &&
+      seg.e > seg.s &&
+      seg.e <= 1440 &&
+      (seg.t === "D" || seg.t === "R" || seg.t === "L" || seg.t === "A"),
+  );
+}
+
+function validHrZoneMinutes(entry: unknown): boolean {
+  if (entry === null) return true;
+  if (!object(entry)) return false;
+  return (
+    whole(entry.fatBurn) &&
+    entry.fatBurn <= 1440 &&
+    whole(entry.cardio) &&
+    entry.cardio <= 1440 &&
+    whole(entry.peak) &&
+    entry.peak <= 1440 &&
+    idText(entry.source) &&
+    timestamp(entry.syncedAt)
   );
 }
 
@@ -1018,6 +1054,7 @@ function validSleepDetails(entry: unknown): boolean {
       (whole(entry.efficiencyPct) && entry.efficiencyPct <= 100)) &&
     validNullableIsoText(entry.bedTime) &&
     validNullableIsoText(entry.wakeTime) &&
+    validSleepHypnogram(entry.hypnogram) &&
     idText(entry.source) &&
     timestamp(entry.syncedAt)
   );
@@ -1060,6 +1097,7 @@ function validHealthHistory(v: unknown): v is HealthHistory {
         Object.entries(values).every(([metric, entry]) => {
           if (metric === "workouts") return validWatchWorkouts(entry);
           if (metric === "sleepDetails") return validSleepDetails(entry);
+          if (metric === "hrZoneMinutes") return validHrZoneMinutes(entry);
           if (Object.hasOwn(vitalBounds, metric))
             return validVitalSample(entry, vitalBounds[metric]);
           return (

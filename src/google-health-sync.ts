@@ -10,11 +10,15 @@ import {
 import {
   extractSleepSpanDetails,
   mergeSleepDetails,
+  readGoogleBodyFat,
+  readGoogleDailyHrZones,
   readGoogleDailyHrv,
   readGoogleDailyRespiratoryRate,
   readGoogleDailyRollupVital,
+  readGoogleDailySkinTemp,
   readGoogleDailySpO2,
   readGoogleDailyVo2Max,
+  readGoogleWeight,
   type SleepSpanDetail,
 } from "./google-health-vitals";
 type Json = Record<string, unknown>;
@@ -452,6 +456,68 @@ export async function readGoogleHealth(
     ),
     optionalStream(() =>
       readGoogleDailyRespiratoryRate(token, dates, signal, request, syncedAt),
+    ),
+    optionalStream(() =>
+      readGoogleWeight(token, dates, signal, request, syncedAt),
+    ),
+    optionalStream(() =>
+      readGoogleBodyFat(token, dates, signal, request, syncedAt),
+    ),
+    optionalStream(() =>
+      readGoogleDailySkinTemp(token, dates, signal, request, syncedAt),
+    ),
+    optionalStream(() =>
+      readGoogleDailyHrZones(token, dates, signal, request, syncedAt),
+    ),
+    optionalStream(() =>
+      readGoogleDailyRollupVital(
+        token,
+        dates,
+        {
+          dataType: "distance",
+          metric: "distanceMeters",
+          fieldKey: "distance",
+          sumKeys: ["millimetersSum", "metersSum"],
+          max: 500000,
+          divisor: 1000,
+        },
+        signal,
+        request,
+        syncedAt,
+      ),
+    ),
+    optionalStream(() =>
+      readGoogleDailyRollupVital(
+        token,
+        dates,
+        {
+          dataType: "floors",
+          metric: "floors",
+          fieldKey: "floors",
+          sumKeys: ["countSum", "floorsSum"],
+          max: 2000,
+        },
+        signal,
+        request,
+        syncedAt,
+      ),
+    ),
+    optionalStream(() =>
+      readGoogleDailyRollupVital(
+        token,
+        dates,
+        {
+          dataType: "sedentary-period",
+          metric: "sedentaryMinutes",
+          fieldKey: "sedentaryPeriod",
+          sumKeys: ["durationSum"],
+          max: 1440,
+          divisor: 60,
+        },
+        signal,
+        request,
+        syncedAt,
+      ),
     ),
   ]);
   if (unavailable.length === 5) throw new GoogleHealthError("permission");
