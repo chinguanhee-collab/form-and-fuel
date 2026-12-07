@@ -18,6 +18,8 @@ import Svg, {
 import { C, T } from "./ui";
 import { font } from "./typography";
 import { Camera, Plus, Sparkles } from "./icons";
+import { hapticSelection, hapticSuccess, hapticTap } from "./haptics";
+import { useStoreSelector } from "./store";
 
 export type CameraBubbleAction = "photo" | "describe" | "manual";
 
@@ -138,6 +140,9 @@ export function CameraShutterBubble({
   );
   const [tetherPoint, setTetherPoint] = useState<{ x: number; y: number } | null>(
     null,
+  );
+  const hapticsEnabled = useStoreSelector(
+    (s) => s.state.preferences?.hapticsEnabled !== false,
   );
 
   useEffect(() => {
@@ -316,6 +321,7 @@ export function CameraShutterBubble({
       g.options = opts;
       setRadialOpts(opts);
       setPhase("radial");
+      void hapticTap(hapticsEnabled);
     }, HOLD_DELAY_MS);
   }
 
@@ -356,8 +362,12 @@ export function CameraShutterBubble({
         }
       }
 
-      g.pickedId = bestOpt ? bestOpt.id : null;
-      setActiveOption(bestOpt ? bestOpt.id : null);
+      const nextOpt = bestOpt ? bestOpt.id : null;
+      if (nextOpt && g.pickedId !== nextOpt) {
+        void hapticSelection(hapticsEnabled);
+      }
+      g.pickedId = nextOpt;
+      setActiveOption(nextOpt);
       setTetherPoint(
         bestOpt
           ? { x: bestOpt.cx, y: bestOpt.cy }
@@ -418,6 +428,7 @@ export function CameraShutterBubble({
     setTetherPoint(null);
     setRadialOpts([]);
     if (picked) {
+      void hapticSuccess(hapticsEnabled);
       latestRef.current.onAction(picked);
     }
   }

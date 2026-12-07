@@ -22,6 +22,7 @@ import {
   kgToLb,
   lbToKg,
   type LoggedSet,
+  type RestAlertMode,
   type Session,
   type SetLoadMode,
   type SetTrackingMode,
@@ -51,6 +52,7 @@ import { MotionSurface } from "./MotionSurface";
 import { useWorkoutClock } from "./useWorkoutClock";
 import { WorkoutRestCue } from "./WorkoutRestCue";
 import { MotionSketch } from "./MotionSketch";
+import { hapticSelection, hapticSuccess, hapticTap } from "./haptics";
 import {
   Button,
   C,
@@ -503,6 +505,8 @@ function RestStage({
   onSwapNext,
   onReadyChange,
   silent = false,
+  restAlerts = "sound",
+  hapticsEnabled = true,
   restTotalMs,
 }: {
   session: Session;
@@ -514,6 +518,8 @@ function RestStage({
   onSwapNext: () => void;
   onReadyChange: (ready: boolean) => void;
   silent?: boolean;
+  restAlerts?: RestAlertMode;
+  hapticsEnabled?: boolean;
   restTotalMs?: number;
 }) {
   const { now, visible } = useWorkoutClock(
@@ -564,6 +570,8 @@ function RestStage({
         restUntil={session.restUntil ?? null}
         nextExerciseName={exerciseName}
         silent={silent}
+        restAlerts={restAlerts}
+        hapticsEnabled={hapticsEnabled}
       >
         <Row style={{ alignItems: "center" }}>
           <View
@@ -766,15 +774,20 @@ function StepChip({
   );
 }
 
-function fireWorkTimerCue() {
+function fireWorkTimerCue(hapticsEnabled = true, restAlerts: RestAlertMode = "sound") {
+  if (restAlerts === "silent") return;
   try {
     if (Platform.OS !== "web") {
-      Vibration.vibrate([0, 140, 80, 220]);
+      if (hapticsEnabled) {
+        void hapticSuccess(true);
+        Vibration.vibrate([0, 140, 80, 220]);
+      }
       return;
     }
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+    if (hapticsEnabled && typeof navigator !== "undefined" && "vibrate" in navigator) {
       navigator.vibrate([120, 80, 180]);
     }
+    if (restAlerts !== "sound") return;
     const AudioCtx =
       typeof window !== "undefined"
         ? window.AudioContext ||
@@ -808,6 +821,8 @@ function ActiveSet({
   set,
   paused,
   weightUnit,
+  hapticsEnabled,
+  restAlerts,
   onEntry,
   onComplete,
   onInvalid,
@@ -816,6 +831,8 @@ function ActiveSet({
   set: LoggedSet;
   paused: boolean;
   weightUnit: WeightUnit;
+  hapticsEnabled: boolean;
+  restAlerts: RestAlertMode;
   onEntry: (patch: SetPatch) => void;
   onComplete: (patch: SetPatch) => void;
   onInvalid: (message: string | null) => void;
@@ -879,25 +896,21 @@ function ActiveSet({
     const sec = Math.ceil(liveRemainingMs / 1000);
     if (sec <= 3 && sec >= 1 && lastCountdownSecRef.current !== sec) {
       lastCountdownSecRef.current = sec;
-      if (Platform.OS !== "web") {
-        try {
-          Vibration.vibrate(25);
-        } catch {
-          /* Ignore vibration errors on unsupported devices. */
-        }
+      if (Platform.OS !== "web" && hapticsEnabled) {
+        void hapticSelection(true);
       }
     } else if (sec > 3) {
       lastCountdownSecRef.current = null;
     }
-  }, [timerActive, liveRemainingMs]);
+  }, [timerActive, liveRemainingMs, hapticsEnabled]);
   useEffect(() => {
     if (workTimerDone && !cuedWorkTimer.current) {
       cuedWorkTimer.current = true;
-      fireWorkTimerCue();
+      fireWorkTimerCue(hapticsEnabled, restAlerts);
     } else if (!workTimerDone) {
       cuedWorkTimer.current = false;
     }
-  }, [workTimerDone]);
+  }, [workTimerDone, hapticsEnabled, restAlerts]);
 
   const prevWeightUnitRef = useRef(weightUnit);
   useEffect(() => {
@@ -1887,6 +1900,8 @@ export function WorkoutRunner({
 }) {
   const { state, dispatch } = useStore();
   const weightUnit: WeightUnit = state.preferences?.weightUnit ?? "kg";
+  const hapticsEnabled = state.preferences?.hapticsEnabled !== false;
+  const restAlerts: RestAlertMode = state.preferences?.restAlerts ?? "sound";
   const [options, setOptions] = useState(false),
     [swappingFor, setSwappingFor] = useState<string | null>(null),
     [swapNotice, setSwapNotice] = useState(""),
@@ -2347,6 +2362,7 @@ export function WorkoutRunner({
                 grow
                 label="Skip rest"
                 onPress={() => {
+                  void hapticTap(hapticsEnabled);
                   setSkippedRestKey(restTargetKey);
                   event({ kind: "skipRest", now: Date.now() });
                 }}
@@ -2356,6 +2372,7 @@ export function WorkoutRunner({
                 label="+30s"
                 accessibilityLabel="Add 30 seconds of rest"
                 onPress={() => {
+                  void hapticTap(hapticsEnabled);
                   setSkippedRestKey(null);
                   setRestExtra((prev) => ({
                     key: restTargetKey,
@@ -2460,6 +2477,7 @@ export function WorkoutRunner({
     done,
     event,
     restTargetKey,
+    hapticsEnabled,
   ]);
   useSheetFooter(floatingDock);
 
@@ -2489,6 +2507,7 @@ export function WorkoutRunner({
                 dispatch({
                   type: "preferences",
                   preferences: {
+                    ...state.preferences,
                     autoplayDemos: state.preferences?.autoplayDemos !== false,
                     weightUnit: weightUnit === "kg" ? "lb" : "kg",
                   },
@@ -2692,11 +2711,50 @@ export function WorkoutRunner({
                 </View>
               </Row>
 
+              {!paused &&
+                previous &&
+                previous.sets.length > 0 &&
+                (() => {
+                  const prevSet =
+                    previous.sets[setIndex - 1] ??
+                    previous.sets[previous.sets.length - 1];
+                  const prevMode = effectiveSetTracking(
+                    prevSet,
+                    trackingKind(current.exerciseId),
+                  );
+                  const hint =
+                    prevMode === "duration"
+                      ? `Last time: ${prevSet.durationSeconds ?? 45}s — aim for ${(prevSet.durationSeconds ?? 45) + 5}s`
+                      : prevMode === "distance"
+                        ? `Last time: ${prevSet.distanceMetres ?? 20}m — push +5m`
+                        : prevSet.weightKg > 0
+                          ? `Last time: ${formatWeight(prevSet.weightKg, weightUnit)} × ${prevSet.reps} — try ${formatWeight(prevSet.weightKg + (weightUnit === "lb" ? lbToKg(5) : 2.5), weightUnit)} or ${prevSet.reps + 1} reps`
+                          : `Last time: BW × ${prevSet.reps} — aim for ${prevSet.reps + 1} reps`;
+                  return (
+                    <View
+                      style={{
+                        backgroundColor: "rgba(255, 255, 255, 0.04)",
+                        borderWidth: 1,
+                        borderColor: C.lineSubtle,
+                        borderRadius: 12,
+                        paddingHorizontal: 10,
+                        paddingVertical: 7,
+                      }}
+                    >
+                      <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+                        {hint}
+                      </T>
+                    </View>
+                  );
+                })()}
+
               <ActiveSet
                 key={`${current.id}:${current.exerciseId}:${version}`}
                 set={current}
                 paused={paused}
                 weightUnit={weightUnit}
+                hapticsEnabled={hapticsEnabled}
+                restAlerts={restAlerts}
                 onInvalid={onInvalid}
                 completeRef={completeRef}
                 onEntry={(patch) =>
@@ -2708,6 +2766,7 @@ export function WorkoutRunner({
                   })
                 }
                 onComplete={(entry) => {
+                  void hapticSuccess(hapticsEnabled);
                   setSwapNotice("");
                   setSkippedRestKey(null);
                   setRestExtra(null);
@@ -2787,6 +2846,8 @@ export function WorkoutRunner({
           setIndex={setIndex}
           setCount={exerciseSets.length}
           silent={restSilent}
+          restAlerts={restAlerts}
+          hapticsEnabled={hapticsEnabled}
           restTotalMs={(runner.restSeconds + extraRestSeconds) * 1000}
           onReadyChange={setRestReady}
           onSwapNext={() => {

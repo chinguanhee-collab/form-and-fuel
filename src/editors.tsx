@@ -1229,6 +1229,9 @@ function ProfileForm({
     [profile, setProfile] = useState(state.profile),
     [weight, setWeight] = useState(state.profile.weightKg?.toString() ?? ""),
     [height, setHeight] = useState(state.profile.heightCm?.toString() ?? ""),
+    [maxHrInput, setMaxHrInput] = useState(
+      state.profile.maxHeartRate?.toString() ?? "",
+    ),
     [error, setError] = useState(""),
     [exported, setExported] = useState(false),
     [backingUp, setBackingUp] = useState(false);
@@ -1239,7 +1242,7 @@ function ProfileForm({
     [reviewTargets, setReviewTargets] = useState(false),
     [showTools, setShowTools] = useState(false);
   const [initial, setInitial] = useState(() =>
-    JSON.stringify({ profile, weight, height }),
+    JSON.stringify({ profile, weight, height, maxHrInput }),
   );
   const storedProfile = JSON.stringify([
     state.profile.name,
@@ -1247,10 +1250,12 @@ function ProfileForm({
     state.profile.weightKg,
     state.profile.heightCm,
     state.profile.goal,
+    state.profile.maxHeartRate ?? null,
   ]);
   const [openedProfile, setOpenedProfile] = useState(storedProfile);
   const profileChanged = storedProfile !== openedProfile;
-  const profileDirty = JSON.stringify({ profile, weight, height }) !== initial;
+  const profileDirty =
+    JSON.stringify({ profile, weight, height, maxHrInput }) !== initial;
   const { user } = useAccount();
   useDraftGuard(profileDirty);
   useBackStepGuard(section !== null, () => {
@@ -1264,12 +1269,19 @@ function ProfileForm({
   function resetDraft() {
     const next = state.profile;
     const nextWeight = next.weightKg?.toString() ?? "",
-      nextHeight = next.heightCm?.toString() ?? "";
+      nextHeight = next.heightCm?.toString() ?? "",
+      nextMaxHr = next.maxHeartRate?.toString() ?? "";
     setProfile(next);
     setWeight(nextWeight);
     setHeight(nextHeight);
+    setMaxHrInput(nextMaxHr);
     setInitial(
-      JSON.stringify({ profile: next, weight: nextWeight, height: nextHeight }),
+      JSON.stringify({
+        profile: next,
+        weight: nextWeight,
+        height: nextHeight,
+        maxHrInput: nextMaxHr,
+      }),
     );
     setOpenedProfile(storedProfile);
     setError("");
@@ -1337,14 +1349,20 @@ function ProfileForm({
       const weightKg = weight.trim()
           ? parseNumber(weight, "Weight", 500)
           : null,
-        heightCm = height.trim() ? parseNumber(height, "Height", 250) : null;
+        heightCm = height.trim() ? parseNumber(height, "Height", 250) : null,
+        maxHeartRate = maxHrInput.trim()
+          ? parseNumber(maxHrInput, "Max heart rate", 230, true)
+          : null;
       if (weightKg === 0 || heightCm === 0)
         throw Error("Height and weight must be greater than zero, or blank.");
+      if (maxHeartRate !== null && maxHeartRate < 120)
+        throw Error("Max heart rate: enter a whole number from 120 to 230.");
       const next = {
         ...profile,
         name: profile.name.trim(),
         weightKg,
         heightCm,
+        ...(maxHeartRate !== null ? { maxHeartRate } : { maxHeartRate: null }),
       };
       const needsReview =
         next.weightKg !== state.profile.weightKg ||
@@ -1352,7 +1370,9 @@ function ProfileForm({
         next.birthDate !== state.profile.birthDate ||
         next.goal !== state.profile.goal;
       setProfile(next);
-      setInitial(JSON.stringify({ profile: next, weight, height }));
+      setInitial(
+        JSON.stringify({ profile: next, weight, height, maxHrInput }),
+      );
       setOpenedProfile(
         JSON.stringify([
           next.name,
@@ -1360,6 +1380,7 @@ function ProfileForm({
           next.weightKg,
           next.heightCm,
           next.goal,
+          next.maxHeartRate ?? null,
         ]),
       );
       dispatch({
@@ -1534,6 +1555,7 @@ function ProfileForm({
                       dispatch({
                         type: "preferences",
                         preferences: {
+                          ...state.preferences,
                           autoplayDemos:
                             state.preferences?.autoplayDemos !== false,
                           weightUnit: unit,
@@ -1551,6 +1573,95 @@ function ProfileForm({
                   >
                     <T kind="small" style={{ color: active ? C.ink : C.muted }}>
                       {unit}
+                    </T>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.divider} />
+            <Row>
+              <T kind="small" style={{ color: C.muted }}>
+                Haptic feedback
+              </T>
+              <T kind="small">
+                {state.preferences?.hapticsEnabled === false ? "Off" : "On"}
+              </T>
+            </Row>
+            <Button
+              fullWidth
+              label="Enable tactile haptics"
+              selected={state.preferences?.hapticsEnabled !== false}
+              onPress={() =>
+                dispatch({
+                  type: "preferences",
+                  preferences: {
+                    ...state.preferences,
+                    autoplayDemos: state.preferences?.autoplayDemos !== false,
+                    hapticsEnabled: state.preferences?.hapticsEnabled === false,
+                  },
+                })
+              }
+            />
+            <View style={styles.divider} />
+            <Row>
+              <T kind="small" style={{ color: C.muted }}>
+                Rest timer alerts
+              </T>
+              <T kind="small">
+                {(state.preferences?.restAlerts ?? "sound") === "sound"
+                  ? "Sound + vibrate"
+                  : state.preferences?.restAlerts === "vibrate"
+                    ? "Vibrate"
+                    : "Silent"}
+              </T>
+            </Row>
+            <View
+              style={{
+                flexDirection: "row",
+                backgroundColor: C.surfaceSubtle,
+                borderWidth: 1,
+                borderColor: C.lineSubtle,
+                borderRadius: 999,
+                padding: 4,
+                gap: 4,
+              }}
+            >
+              {(
+                [
+                  ["sound", "Sound"],
+                  ["vibrate", "Vibrate"],
+                  ["silent", "Silent"],
+                ] as const
+              ).map(([mode, label]) => {
+                const active = (state.preferences?.restAlerts ?? "sound") === mode;
+                return (
+                  <Pressable
+                    key={mode}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ selected: active }}
+                    onPress={() =>
+                      dispatch({
+                        type: "preferences",
+                        preferences: {
+                          ...state.preferences,
+                          autoplayDemos:
+                            state.preferences?.autoplayDemos !== false,
+                          restAlerts: mode,
+                        },
+                      })
+                    }
+                    style={{
+                      flex: 1,
+                      minHeight: 40,
+                      borderRadius: 999,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: active ? "#2c2c2c" : "transparent",
+                    }}
+                  >
+                    <T kind="small" style={{ color: active ? C.ink : C.muted }}>
+                      {label}
                     </T>
                   </Pressable>
                 );
@@ -1606,6 +1717,14 @@ function ProfileForm({
                 keyboardType="decimal-pad"
               />
             </Row>
+            <Field
+              label="Max heart rate (bpm)"
+              value={maxHrInput}
+              editable={ready && !profileChanged}
+              onChangeText={setMaxHrInput}
+              keyboardType="number-pad"
+              placeholder="Auto (220 − age)"
+            />
             <Button
               compact
               variant="subtle"

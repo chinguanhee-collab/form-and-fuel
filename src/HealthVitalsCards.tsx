@@ -1725,6 +1725,17 @@ export function HealthVitalDetailSheet({
   );
 }
 
+function formatSyncedAgo(ts: number): string {
+  const diff = Math.max(0, Date.now() - ts);
+  if (diff < 60_000) return "Just now";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  return new Date(ts).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+  });
+}
+
 export function HealthVitalsSection({
   date,
   open,
@@ -1737,6 +1748,12 @@ export function HealthVitalsSection({
   const wide = useWindowDimensions().width >= 800;
   const [activeSheet, setActiveSheet] = useState<VitalSheetKind | null>(null);
   const [watchOpen, setWatchOpen] = useState(false);
+
+  const lastSyncedAt = Math.max(
+    state.healthConnect?.syncedAt ?? 0,
+    state.googleHealth?.syncedAt ?? 0,
+  );
+  const syncedLabel = lastSyncedAt > 0 ? formatSyncedAgo(lastSyncedAt) : null;
 
   const rec = recoveryFor(state, date);
   const target = targetsFor(state, date);
@@ -1911,7 +1928,33 @@ export function HealthVitalsSection({
 
       <Row style={{ alignItems: "center", gap: 10 }}>
         <View style={{ flex: 1, gap: 2 }}>
-          <T kind="heading">Health & vitals</T>
+          <Row style={{ justifyContent: "flex-start", gap: 8, flexWrap: "wrap" }}>
+            <T kind="heading">Health & vitals</T>
+            {syncedLabel && (
+              <View
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 2,
+                  borderRadius: 999,
+                  backgroundColor: "rgba(141, 207, 165, 0.12)",
+                  borderWidth: 1,
+                  borderColor: "rgba(141, 207, 165, 0.28)",
+                }}
+              >
+                <T
+                  kind="small"
+                  style={{
+                    color: "#8dcfa5",
+                    fontSize: 11,
+                    lineHeight: 14,
+                    fontFamily: font.medium,
+                  }}
+                >
+                  Synced {syncedLabel}
+                </T>
+              </View>
+            )}
+          </Row>
           <T kind="small" style={{ color: C.muted }}>
             Tap any card for stage, VO2 max & recovery details
           </T>

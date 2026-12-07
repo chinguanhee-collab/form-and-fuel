@@ -202,6 +202,11 @@ export function StrengthProgress({ date }: { date: string }) {
                         ? `${best.seconds} seconds`
                         : `${best.metres} metres`}
                   </T>
+                  {tracking === "reps" && best.bestE1rm !== null && best.bestReps > 1 && (
+                    <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+                      Est. 1RM · {formatWeight(best.bestE1rm, weightUnit)}
+                    </T>
+                  )}
                 </View>
                 <View
                   style={{
@@ -262,6 +267,11 @@ export function StrengthProgress({ date }: { date: string }) {
                     {row.sets} completed sets
                     {row.volume !== null && row.volume > 0
                       ? ` · ${(weightUnit === "lb" ? Math.round(kgToLb(row.volume)) : row.volume).toLocaleString()} ${weightUnit} × reps`
+                      : ""}
+                    {tracking === "reps" &&
+                    row.bestE1rm !== null &&
+                    row.bestReps > 1
+                      ? ` · e1RM ${formatWeight(row.bestE1rm, weightUnit)}`
                       : ""}
                   </T>
                 </View>

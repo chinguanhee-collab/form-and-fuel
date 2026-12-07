@@ -1,4 +1,4 @@
-import { shiftDate, type AppState, type Session } from "./model";
+import { ageAt, shiftDate, type AppState, type Profile, type Session } from "./model";
 import { watchExerciseTypeName, type WatchWorkout } from "./health-workouts";
 import type { HeartSample } from "./heart-rate-detail";
 
@@ -166,6 +166,20 @@ export function matchedStrengthSession(
     return a.midDiff - b.midDiff;
   });
   return candidates[0].session;
+}
+
+export function effectiveMaxHeartRate(profile: Profile, date: string): number {
+  if (
+    typeof profile.maxHeartRate === "number" &&
+    Number.isFinite(profile.maxHeartRate) &&
+    profile.maxHeartRate >= 120 &&
+    profile.maxHeartRate <= 230
+  ) {
+    return Math.round(profile.maxHeartRate);
+  }
+  const age = profile.birthDate ? ageAt(profile.birthDate, date) : null;
+  if (age !== null) return Math.max(140, Math.min(220, 220 - age));
+  return 190;
 }
 
 /** Drop from peak in the final 3 minutes to the last reading (useful for HIIT/cardio). */
