@@ -13,7 +13,8 @@ import * as ImageManipulator from "expo-image-manipulator";
 import { File as ExpoFile } from "expo-file-system";
 import { Camera, ImageIcon, RotateCcw, Sparkles } from "./icons";
 import { useStore } from "./store";
-import { Meal, targetsFor, uid, validDate } from "./model";
+import { localDate, Meal, targetsFor, uid, validDate } from "./model";
+import { getAiScanCount, incrementAiScanCount } from "./ai-usage";
 import {
   normalizeDecimalInput,
   parseEditorNumber as parseNumber,
@@ -142,7 +143,17 @@ export function MealPhotoScanner({
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const [creationId] = useState(uid);
+  const [scanCount, setScanCount] = useState<number | null>(null);
   const saving = useRef(false);
+  useEffect(() => {
+    let alive = true;
+    void getAiScanCount(localDate()).then((n) => {
+      if (alive) setScanCount(n);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const scanSeq = useRef(0);
   const scanAbort = useRef<AbortController | null>(null);
   const pickingRef = useRef(false);
@@ -278,6 +289,7 @@ export function MealPhotoScanner({
       setBaseEstimate(estimate);
       if (estimate.isFood) {
         applyEstimate(estimate, 1);
+        void incrementAiScanCount(localDate()).then(setScanCount);
       } else {
         setScanError(estimate.note);
       }
@@ -318,6 +330,7 @@ export function MealPhotoScanner({
       setBaseEstimate(estimate);
       if (estimate.isFood) {
         applyEstimate(estimate, 1);
+        void incrementAiScanCount(localDate()).then(setScanCount);
       } else {
         setScanError(estimate.note);
       }
@@ -507,6 +520,13 @@ export function MealPhotoScanner({
           }),
         )}
 
+      {scanCount !== null && (
+        <Row style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <T kind="small" style={{ color: C.faint }}>
+            {scanCount} AI {scanCount === 1 ? "scan" : "scans"} today
+          </T>
+        </Row>
+      )}
       {/* Photo | Describe segmented toggle */}
       <View
         accessibilityRole="tablist"

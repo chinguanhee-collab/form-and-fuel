@@ -6,19 +6,33 @@ import { muscleIllustration } from "./muscle-illustration";
 import { C } from "./ui";
 import { useReducedMotion } from "./motion";
 import { motionEase, motionTiming } from "./motion-tokens";
+import { hapticSelection } from "./haptics";
+import { useStoreSelector } from "./store";
 export function MuscleMap({
   side,
   selected,
+  heatSets,
   onSelect,
 }: {
   side: "front" | "back";
   selected: string;
+  heatSets?: Record<string, number>;
   onSelect: (id: string) => void;
 }) {
   const { height } = useWindowDimensions();
+  const hapticsEnabled = useStoreSelector(
+    (s) => s.state.preferences?.hapticsEnabled !== false,
+  );
   const map = muscleIllustration[side];
   function regionFill(muscle: string, index: number) {
     if (selected === muscle) return C.accent;
+    if (heatSets) {
+      const sets = heatSets[muscle] ?? 0;
+      if (sets >= 10) return "#63a97d";
+      if (sets >= 5) return "#b89352";
+      if (sets >= 1) return "#5c7394";
+      return "#383838";
+    }
     return index % 4 < 2 ? "#525252" : "#444444";
   }
   return (
@@ -61,7 +75,10 @@ export function MuscleMap({
             strokeWidth={selected === r.muscle ? 2.4 : 1.6}
             label={(muscles as any)[r.muscle].name}
             selected={selected === r.muscle}
-            activate={() => onSelect(r.muscle)}
+            activate={() => {
+              void hapticSelection(hapticsEnabled);
+              onSelect(r.muscle);
+            }}
           />
         ))}
       </G>

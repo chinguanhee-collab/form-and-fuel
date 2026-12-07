@@ -1,6 +1,17 @@
 import { canonicalExerciseId, trackingKind } from "./exerciseMetadata";
 import { effectiveSetTracking, type Session } from "./model";
 
+export function estimatedOneRepMax(
+  weightKg: number,
+  reps: number,
+): number | null {
+  if (!Number.isFinite(weightKg) || weightKg <= 0 || !Number.isInteger(reps))
+    return null;
+  if (reps <= 0 || reps > 15) return null;
+  if (reps === 1) return Math.round(weightKg * 10) / 10;
+  return Math.round(weightKg * (1 + reps / 30) * 2) / 2;
+}
+
 export function strengthHistory(
   sessions: Session[],
   exerciseId: string,
@@ -60,6 +71,11 @@ export function strengthHistory(
         (sum, set) => sum + set.weightKg * set.reps,
         0,
       );
+      const bestE1rm = repSets.reduce<number | null>((bestVal, set) => {
+        const est = estimatedOneRepMax(set.weightKg, set.reps);
+        if (est === null) return bestVal;
+        return bestVal === null ? est : Math.max(bestVal, est);
+      }, null);
       return [
         {
           id: session.id,
@@ -67,6 +83,7 @@ export function strengthHistory(
           sets: sets.length,
           bestLoad: best.weightKg,
           bestReps: best.reps,
+          bestE1rm,
           volume: repSets.length ? repVolume : null,
           seconds: hasDuration ? durationTotal : null,
           metres: hasDistance ? distanceTotal : null,

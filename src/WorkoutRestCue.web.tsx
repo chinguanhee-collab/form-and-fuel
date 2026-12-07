@@ -1,12 +1,18 @@
 import React, { useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { useReducedMotion } from "./motion";
+import type { RestAlertMode } from "./model";
 
-function fireRestAudioAndHaptics() {
+function fireRestAudioAndHaptics(
+  mode: RestAlertMode = "sound",
+  hapticsEnabled = true,
+) {
+  if (mode === "silent") return;
   try {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+    if (hapticsEnabled && typeof navigator !== "undefined" && "vibrate" in navigator) {
       navigator.vibrate([120, 80, 180]);
     }
+    if (mode !== "sound") return;
     const AudioCtx =
       typeof window !== "undefined"
         ? window.AudioContext ||
@@ -61,6 +67,8 @@ export function WorkoutRestCue({
   restUntil,
   nextExerciseName,
   silent = false,
+  restAlerts = "sound",
+  hapticsEnabled = true,
   children,
 }: {
   ready: boolean;
@@ -69,23 +77,26 @@ export function WorkoutRestCue({
   restUntil?: number | null;
   nextExerciseName?: string;
   silent?: boolean;
+  restAlerts?: RestAlertMode;
+  hapticsEnabled?: boolean;
   children: React.ReactNode;
 }) {
   const reduced = useReducedMotion();
   const overlay = useRef<React.ComponentRef<typeof View> | null>(null);
   const started = useRef<string | null>(null);
   const cued = useRef<string | null>(null);
+  const muted = silent || restAlerts === "silent";
   useEffect(() => {
-    if (silent || !ready || !visible || cued.current === alertKey) return;
+    if (muted || !ready || !visible || cued.current === alertKey) return;
     cued.current = alertKey;
-    fireRestAudioAndHaptics();
-  }, [silent, ready, visible, alertKey]);
+    fireRestAudioAndHaptics(restAlerts, hapticsEnabled);
+  }, [muted, ready, visible, alertKey, restAlerts, hapticsEnabled]);
   useEffect(() => {
-    if (silent || restUntil == null || cued.current === alertKey) return;
+    if (muted || restUntil == null || cued.current === alertKey) return;
     const trigger = () => {
       if (cued.current === alertKey || Date.now() < restUntil) return;
       cued.current = alertKey;
-      fireRestAudioAndHaptics();
+      fireRestAudioAndHaptics(restAlerts, hapticsEnabled);
       if (typeof document !== "undefined" && document.hidden) {
         showRestNotification(alertKey, nextExerciseName);
       }
@@ -100,7 +111,7 @@ export function WorkoutRestCue({
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [silent, restUntil, alertKey, nextExerciseName]);
+  }, [muted, restUntil, alertKey, nextExerciseName, restAlerts, hapticsEnabled]);
   useEffect(() => {
     const element = overlay.current as unknown as HTMLElement | null;
     if (!element) return;

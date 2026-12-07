@@ -1,13 +1,22 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, StyleSheet, Vibration, View } from "react-native";
 import { useReducedMotion } from "./motion";
+import { hapticSuccess } from "./haptics";
+import {
+  cancelRestNotification,
+  scheduleRestNotification,
+} from "./rest-notifications";
+import type { RestAlertMode } from "./model";
 
 export function WorkoutRestCue({
   ready,
   visible,
   alertKey,
   restUntil,
+  nextExerciseName,
   silent = false,
+  restAlerts = "sound",
+  hapticsEnabled = true,
   children,
 }: {
   ready: boolean;
@@ -16,35 +25,56 @@ export function WorkoutRestCue({
   restUntil?: number | null;
   nextExerciseName?: string;
   silent?: boolean;
+  restAlerts?: RestAlertMode;
+  hapticsEnabled?: boolean;
   children: React.ReactNode;
 }) {
   const reduced = useReducedMotion(),
     [opacity] = useState(() => new Animated.Value(0));
   const started = useRef<string | null>(null);
   const cued = useRef<string | null>(null);
+  const muted = silent || restAlerts === "silent";
   useEffect(() => {
-    if (silent || !ready || !visible || cued.current === alertKey) return;
+    if (muted || !ready || !visible || cued.current === alertKey) return;
     cued.current = alertKey;
-    try {
-      Vibration.vibrate([0, 120, 80, 180]);
-    } catch {
-      /* Ignore vibration errors on unsupported devices. */
-    }
-  }, [silent, ready, visible, alertKey]);
-  useEffect(() => {
-    if (silent || restUntil == null || cued.current === alertKey) return;
-    const delay = Math.max(0, restUntil - Date.now());
-    const timer = setTimeout(() => {
-      if (cued.current === alertKey) return;
-      cued.current = alertKey;
+    if (hapticsEnabled) {
+      void hapticSuccess(true);
       try {
         Vibration.vibrate([0, 120, 80, 180]);
       } catch {
         /* Ignore vibration errors on unsupported devices. */
       }
+    }
+  }, [muted, ready, visible, alertKey, hapticsEnabled]);
+  useEffect(() => {
+    if (muted || restUntil == null) {
+      void cancelRestNotification();
+      return;
+    }
+    void scheduleRestNotification(restUntil, nextExerciseName, restAlerts);
+    if (cued.current === alertKey) {
+      return () => {
+        void cancelRestNotification();
+      };
+    }
+    const delay = Math.max(0, restUntil - Date.now());
+    const timer = setTimeout(() => {
+      if (cued.current === alertKey) return;
+      cued.current = alertKey;
+      if (hapticsEnabled) {
+        void hapticSuccess(true);
+        try {
+          Vibration.vibrate([0, 120, 80, 180]);
+        } catch {
+          /* Ignore vibration errors on unsupported devices. */
+        }
+      }
     }, delay);
-    return () => clearTimeout(timer);
-  }, [silent, restUntil, alertKey]);
+    return () => {
+      clearTimeout(timer);
+      void cancelRestNotification();
+    };
+  }, [muted, restUntil, alertKey, nextExerciseName, restAlerts, hapticsEnabled]);
   useEffect(() => {
     opacity.stopAnimation();
     opacity.setValue(ready && !silent ? 1 : 0);

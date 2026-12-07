@@ -29,6 +29,7 @@ import {
 } from "./WatchActivityIcon";
 import {
   computeKilometerSplits,
+  effectiveMaxHeartRate,
   formatBurnRate,
   formatDistance,
   formatPace,
@@ -461,6 +462,8 @@ export function WatchDetail({
     : null;
   const category = workout ? watchCategory(workout) : null;
   const matchedSession = workout ? matchedStrengthSession(state, workout) : null;
+  const maxHr = effectiveMaxHeartRate(state.profile, date);
+  const peakPct = peakHr != null ? Math.round((peakHr / maxHr) * 100) : null;
   const rhrDelta = !workout ? restingHeartDelta(state, date, resting) : null;
   const burnRate = workout
     ? formatBurnRate(workout.caloriesKcal, workout.durationMinutes)
@@ -661,7 +664,14 @@ export function WatchDetail({
         {
           label: "Peak HR",
           value: peakHr == null ? "—" : `${peakHr} bpm`,
-          sub: hrRecovery ? `-${hrRecovery} bpm recovery` : undefined,
+          sub:
+            hrRecovery && peakPct != null
+              ? `-${hrRecovery} bpm recovery · ${peakPct}% max`
+              : hrRecovery
+                ? `-${hrRecovery} bpm recovery`
+                : peakPct != null
+                  ? `${peakPct}% of ${maxHr} max`
+                  : undefined,
           dot: metricPalette.nutrition,
         },
       );

@@ -6,6 +6,7 @@ import {
   weekDates,
 } from "./model";
 import { canonicalExerciseId, trackingKind } from "./exerciseMetadata";
+import { exerciseById } from "./library";
 import { workoutElapsed } from "./workout-flow";
 import type { WatchWorkout } from "./health-workouts";
 
@@ -190,4 +191,68 @@ export function watchWorkoutsHistory(
   return list.sort(
     (a, b) => Date.parse(b.workout.startTime) - Date.parse(a.workout.startTime),
   );
+}
+
+export function weeklyMuscleSets(
+  sessions: Session[],
+  date: string,
+): Record<string, number> {
+  const heat: Record<string, number> = {};
+  const cutoff = shiftDate(date, -6);
+  for (const s of sessions) {
+    if (!s.completedAt || s.date < cutoff || s.date > date) continue;
+    for (const set of s.sets) {
+      if (!set.complete) continue;
+      const ex = exerciseById[canonicalExerciseId(set.exerciseId)];
+      if (!ex) continue;
+      for (const muscle of ex.muscles) {
+        heat[muscle] = (heat[muscle] ?? 0) + 1;
+      }
+    }
+  }
+  return heat;
+}
+
+export type WeightTrendSummary = {
+  recentAvgKg: number;
+  priorAvgKg: number;
+  deltaKgPerWeek: number;
+  samplesCount: number;
+};
+
+export function computeWeightTrend(
+  state: AppState,
+  date: string,
+): WeightTrendSummary | null {
+  const daily = new Map<string, number>();
+  for (let i = 13; i >= 0; i--) {
+    const d = shiftDate(date, -i);
+    const val =
+      state.weightHistory?.[d] ??
+      state.googleHealth?.days[d]?.weightKg?.value ??
+      state.healthConnect?.days[d]?.weightKg?.value;
+    if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+      daily.set(d, val);
+    }
+  }
+  const cutoff = shiftDate(date, -6);
+  const recent: number[] = [];
+  const prior: number[] = [];
+  for (const [d, w] of daily.entries()) {
+    if (d >= cutoff) recent.push(w);
+    else prior.push(w);
+  }
+  if (recent.length < 2 || prior.length < 2) return null;
+  const recentAvg =
+    recent.reduce((sum, w) => sum + w, 0) / recent.length;
+  const priorAvg = prior.reduce((sum, w) => sum + w, 0) / prior.length;
+  const recentRounded = Math.round(recentAvg * 10) / 10;
+  const priorRounded = Math.round(priorAvg * 10) / 10;
+  const deltaKgPerWeek = Math.round((recentAvg - priorAvg) * 10) / 10;
+  return {
+    recentAvgKg: recentRounded,
+    priorAvgKg: priorRounded,
+    deltaKgPerWeek,
+    samplesCount: daily.size,
+  };
 }

@@ -84,6 +84,8 @@ import {
   sessionSummary,
   watchWorkoutsHistory,
   weeklyStreak,
+  weeklyMuscleSets,
+  computeWeightTrend,
 } from "./training-insights";
 import { matchedStrengthSession } from "./watch-insights";
 import { useToday } from "./AppShell";
@@ -1491,14 +1493,14 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
     [picker, setPicker] = useState(false),
     [muscleQuery, setMuscleQuery] = useState(""),
     [muscleDetails, setMuscleDetails] = useState(false),
+    [showHeat, setShowHeat] = useState(true),
     [visible, setVisible] = useState(12),
     wide = useWide();
   const m = (muscles as any)[selected],
     p = m.parts[part];
   const muscleStats = useMemo(() => {
-    const heat: Record<string, number> = {};
+    const heat = weeklyMuscleSets(state.sessions, date);
     const lastDate: Record<string, string> = {};
-    const cutoff = shiftDate(date, -6);
     for (const s of state.sessions) {
       if (!s.completedAt || s.date > date) continue;
       for (const set of s.sets) {
@@ -1506,7 +1508,6 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
         const ex = exerciseById[canonicalExerciseId(set.exerciseId)];
         if (!ex) continue;
         for (const mu of ex.muscles) {
-          if (s.date >= cutoff) heat[mu] = (heat[mu] ?? 0) + 1;
           if (!lastDate[mu] || s.date > lastDate[mu]) lastDate[mu] = s.date;
         }
       }
@@ -1604,10 +1605,18 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
               gap: 20,
             }}
           >
-            <Row style={{ flexWrap: "wrap" }}>
+            <Row style={{ flexWrap: "wrap", gap: 8 }}>
               <T kind="heading" style={{ flexGrow: 1 }}>
                 Target muscle
               </T>
+              <Button
+                compact
+                variant="subtle"
+                selected={showHeat}
+                label="7d volume"
+                accessibilityLabel="Toggle 7-day muscle volume heat map"
+                onPress={() => setShowHeat((v) => !v)}
+              />
               <View
                 style={{
                   flexDirection: "row",
@@ -1661,9 +1670,15 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
               <MuscleMap
                 side={side}
                 selected={selected}
+                heatSets={showHeat ? muscleStats.heat : undefined}
                 onSelect={choose}
               />
             </View>
+            {showHeat && (
+              <T kind="small" style={{ color: C.faint }}>
+                Volume key: 10+ sets (optimal) · 5–9 building · 1–4 light
+              </T>
+            )}
             {muscleStats.untrained.length > 0 && (
               <T kind="small" style={{ color: C.faint }}>
                 Untrained last 7d: {muscleStats.untrained.join(", ")}
@@ -2158,6 +2173,36 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
     meals = state.meals.filter((meal) => meal.date === date);
   const [showDishes, setShowDishes] = useState(false);
   const [confirmDishId, setConfirmDishId] = useState<string | null>(null);
+  const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
+  const yesterdayDate = shiftDate(date, -1);
+  const yesterdayMeals = useMemo(
+    () => state.meals.filter((meal) => meal.date === yesterdayDate),
+    [state.meals, yesterdayDate],
+  );
+  const weightTrend = useMemo(
+    () => computeWeightTrend(state, date),
+    [state, date],
+  );
+  function copyYesterdayMeals() {
+    if (!yesterdayMeals.length) return;
+    for (const m of yesterdayMeals) {
+      dispatch({
+        type: "meal",
+        meal: {
+          id: uid(),
+          date,
+          name: m.name,
+          calories: m.calories,
+          protein: m.protein,
+          carbs: m.carbs,
+          fat: m.fat,
+        },
+      });
+    }
+    setCopiedNotice(
+      `Copied ${yesterdayMeals.length} ${yesterdayMeals.length === 1 ? "meal" : "meals"} from yesterday.`,
+    );
+  }
   const proteinHitDays = useMemo(() => {
     let hits = 0,
       logged = 0;
@@ -2196,6 +2241,8 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
         proteinHitDays={proteinHitDays}
         netBalance={netBalance}
         totalBurn={recovery.totalCalories ?? null}
+        weightTrend={weightTrend}
+        profileGoal={state.profile.goal}
         wide={wide}
         onOpenTargets={() => open({ kind: "targets", date })}
         onCalculateTargets={() => open({ kind: "calculateTargets", date })}
@@ -2229,7 +2276,22 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
             title={
               meals.length ? `Meal journal (${meals.length})` : "Meal journal"
             }
+            action={
+              yesterdayMeals.length > 0 ? (
+                <Button
+                  compact
+                  variant="subtle"
+                  label="Copy yesterday"
+                  onPress={copyYesterdayMeals}
+                />
+              ) : undefined
+            }
           >
+            {copiedNotice && (
+              <T kind="small" style={{ color: "#8dcfa5" }}>
+                {copiedNotice}
+              </T>
+            )}
             {meals.length ? (
               <Panel
                 style={{

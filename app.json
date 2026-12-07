@@ -2,7 +2,7 @@
   "expo": {
     "name": "Form & Fuel Preview",
     "slug": "formandfuel",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "scheme": "formfuelpreview",
     "orientation": "default",
     "icon": "./assets/branding/form-fuel-icon.png",
@@ -11,7 +11,7 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 21,
+      "versionCode": 22,
       "package": "com.formandfuel.preview",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
@@ -21,6 +21,7 @@
       "predictiveBackGestureEnabled": true,
       "permissions": [
         "android.permission.VIBRATE",
+        "android.permission.POST_NOTIFICATIONS",
         "android.permission.health.READ_SLEEP",
         "android.permission.health.READ_TOTAL_CALORIES_BURNED",
         "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
@@ -49,6 +50,7 @@
         }
       ],
       "expo-font",
+      "expo-notifications",
       [
         "expo-video",
         {

@@ -11,6 +11,7 @@ import {
   suggestNextMealsWithAI,
 } from "./meal-suggestions-core";
 import type { Macros, Meal, Profile, Targets } from "./model";
+import type { WeightTrendSummary } from "./training-insights";
 import { font } from "./typography";
 import { Button, C, Panel, Row, T } from "./ui";
 
@@ -57,6 +58,8 @@ export function NutritionMacroRingsCard({
   proteinHitDays,
   netBalance,
   totalBurn,
+  weightTrend,
+  profileGoal,
   wide = false,
   onOpenTargets,
   onCalculateTargets,
@@ -66,6 +69,8 @@ export function NutritionMacroRingsCard({
   proteinHitDays: { hits: number; logged: number };
   netBalance: number | null;
   totalBurn: number | null;
+  weightTrend?: WeightTrendSummary | null;
+  profileGoal?: string;
   wide?: boolean;
   onOpenTargets: () => void;
   onCalculateTargets: () => void;
@@ -377,6 +382,46 @@ export function NutritionMacroRingsCard({
             Total burn {Math.round(totalBurn).toLocaleString()} kcal
             {" · "}Net {netBalance > 0 ? "+" : ""}
             {netBalance.toLocaleString()} kcal
+          </T>
+        </View>
+      )}
+
+      {weightTrend && (
+        <View
+          style={{
+            borderTopWidth: netBalance !== null && totalBurn != null ? 0 : 1,
+            borderTopColor: "#242424",
+            paddingTop: netBalance !== null && totalBurn != null ? 0 : 10,
+          }}
+        >
+          <T kind="small" style={{ color: C.muted }}>
+            {(() => {
+              const sign =
+                weightTrend.deltaKgPerWeek > 0
+                  ? "+"
+                  : weightTrend.deltaKgPerWeek < 0
+                    ? "−"
+                    : "";
+              const abs = Math.abs(weightTrend.deltaKgPerWeek).toFixed(1);
+              const goalLower = (profileGoal ?? "").toLowerCase();
+              const status =
+                Math.abs(weightTrend.deltaKgPerWeek) < 0.1
+                  ? "Steady"
+                  : goalLower.includes("lose") ||
+                      goalLower.includes("cut") ||
+                      goalLower.includes("fat")
+                    ? weightTrend.deltaKgPerWeek < 0
+                      ? "On track"
+                      : "Trending up"
+                    : goalLower.includes("gain") ||
+                        goalLower.includes("muscle") ||
+                        goalLower.includes("strength")
+                      ? weightTrend.deltaKgPerWeek > 0
+                        ? "Trending up"
+                        : "Flat / cut"
+                      : `${weightTrend.recentAvgKg.toFixed(1)} kg avg`;
+              return `7d weight trend ${sign}${abs} kg/wk · ${status}`;
+            })()}
           </T>
         </View>
       )}

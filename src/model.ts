@@ -22,6 +22,7 @@ export type Profile = {
   heightCm: number | null;
   weightKg: number | null;
   goal: string;
+  maxHeartRate?: number | null;
 };
 export type TargetPreferences = {
   sex: "male" | "female";
@@ -122,9 +123,12 @@ export type Recovery = {
   totalCalories: number | null;
 };
 export type WeightUnit = "kg" | "lb";
+export type RestAlertMode = "sound" | "vibrate" | "silent";
 export type AppPreferences = {
   autoplayDemos: boolean;
   weightUnit?: WeightUnit;
+  hapticsEnabled?: boolean;
+  restAlerts?: RestAlertMode;
 };
 const KG_TO_LB = 2.20462262;
 export function kgToLb(kg: number): number {
@@ -760,7 +764,10 @@ function validProfile(v: unknown): v is Profile {
     (!v.birthDate || validDate(v.birthDate)) &&
     nullable(v.weightKg) &&
     nullable(v.heightCm) &&
-    text(v.goal)
+    text(v.goal) &&
+    (v.maxHeartRate === undefined ||
+      v.maxHeartRate === null ||
+      (whole(v.maxHeartRate) && v.maxHeartRate >= 120 && v.maxHeartRate <= 230))
   );
 }
 function validTargets(v: unknown): v is Targets {
@@ -1130,7 +1137,13 @@ function validPreferences(value: unknown): value is AppPreferences {
     typeof value.autoplayDemos === "boolean" &&
     (value.weightUnit === undefined ||
       value.weightUnit === "kg" ||
-      value.weightUnit === "lb")
+      value.weightUnit === "lb") &&
+    (value.hapticsEnabled === undefined ||
+      typeof value.hapticsEnabled === "boolean") &&
+    (value.restAlerts === undefined ||
+      value.restAlerts === "sound" ||
+      value.restAlerts === "vibrate" ||
+      value.restAlerts === "silent")
   );
 }
 function validTargetPreferences(value: unknown): value is TargetPreferences {

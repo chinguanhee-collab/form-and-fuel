@@ -1,4 +1,5 @@
 import { AppState, decodeState, emptyState } from "./model";
+import { tryAutoMergeStates } from "./cloud-merge";
 
 export type CloudStatus =
   "loading" | "saved" | "saving" | "offline" | "conflict";
@@ -161,6 +162,22 @@ export function createCloudSync(options: CloudSyncOptions) {
       meta({ revision: remote.revision, dirty: true });
     } else if (!metadata.dirty && remote.revision > metadata.revision) {
       accept(remote);
+    } else if (
+      metadata.dirty &&
+      metadata.revision > 0 &&
+      !metadata.requiresResolution &&
+      remote.revision > metadata.revision &&
+      remote.state
+    ) {
+      const merged = tryAutoMergeStates(current, remote.state);
+      if (merged) {
+        current = merged;
+        lastAttemptedSent = null;
+        conflict = undefined;
+        meta({ revision: remote.revision, dirty: true });
+      } else {
+        setConflict(remote);
+      }
     } else {
       // Includes rollback, inconsistent clean metadata and changed remote data.
       setConflict(remote);
@@ -230,6 +247,20 @@ export function createCloudSync(options: CloudSyncOptions) {
                 meta({ revision: remote.revision, dirty: true });
                 continue;
               } else if (remote.revision !== revision) {
+                const merged =
+                  revision > 0 &&
+                  !metadata.requiresResolution &&
+                  remote.revision > revision &&
+                  remote.state
+                    ? tryAutoMergeStates(current, remote.state)
+                    : null;
+                if (merged) {
+                  current = merged;
+                  lastAttemptedSent = null;
+                  conflict = undefined;
+                  meta({ revision: remote.revision, dirty: true });
+                  continue;
+                }
                 setConflict(remote);
               } else {
                 report(
