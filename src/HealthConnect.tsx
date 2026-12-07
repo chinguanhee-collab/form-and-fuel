@@ -10,7 +10,11 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState as NativeAppState, View, Pressable } from "react-native";
 import { ChevronRight } from "./icons";
 import { healthAdapter, healthSupported } from "./health-api";
-import { healthDates, healthSourceName } from "./health-core";
+import {
+  healthDates,
+  healthSourceName,
+  mergeHealthDay,
+} from "./health-core";
 import {
   healthMetrics,
   type HealthPermission,
@@ -479,10 +483,10 @@ export function HealthConnectPanel({ date }: { date: string }) {
 
 export function HealthSourceNote({ date }: { date: string }) {
   const { state } = useStore();
-  const day = {
-    ...state.healthConnect?.days[date],
-    ...state.googleHealth?.days[date],
-  };
+  const day = mergeHealthDay(
+    state.healthConnect?.days[date],
+    state.googleHealth?.days[date],
+  );
   const entries = healthMetrics
     .map((metric) => day?.[metric])
     .filter((value) => value != null);
@@ -512,10 +516,10 @@ export function HealthSourceNote({ date }: { date: string }) {
 
 export function ImportedRecovery({ date }: { date: string }) {
   const { state } = useStore();
-  const day = {
-    ...state.healthConnect?.days[date],
-    ...state.googleHealth?.days[date],
-  };
+  const day = mergeHealthDay(
+    state.healthConnect?.days[date],
+    state.googleHealth?.days[date],
+  );
   if (!day || !healthMetrics.some((metric) => day[metric] != null)) return null;
   return (
     <Panel>
@@ -551,10 +555,10 @@ function WatchSummaryContent({ date }: { date: string }) {
   const { open } = useAppNavigation();
   const healthConnect = useStoreSelector((s) => s.state.healthConnect);
   const googleHealth = useStoreSelector((s) => s.state.googleHealth);
-  const day = {
-    ...healthConnect?.days[date],
-    ...googleHealth?.days[date],
-  };
+  const day = mergeHealthDay(
+    healthConnect?.days[date],
+    googleHealth?.days[date],
+  );
   const direct = googleHealth?.days[date]?.restingHeartRate;
   const resting = direct ?? healthConnect?.days[date]?.restingHeartRate;
   function showDetail(next: WatchWorkout | "heart") {

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Keyboard, Platform, Pressable, View } from "react-native";
 import DateTimePicker, {
   DateTimePickerAndroid,
@@ -16,8 +16,23 @@ export function BirthDateField({ value, onChange, disabled }: BirthDateProps) {
   const [draft, setDraft] = useState<Date | null>(null);
   const [error, setError] = useState("");
   const opening = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (Platform.OS === "android" && opening.current) {
+        opening.current = false;
+        void DateTimePickerAndroid.dismiss("date", "material");
+      }
+    };
+  }, []);
   const limits = birthDateRange();
-  const selected = birthDateSelection(value, limits.maximumDate);
+  const selected = birthDateSelection(
+    value,
+    limits.maximumDate,
+    limits.minimumDate,
+  );
   const label = value
     ? selected.toLocaleDateString(undefined, {
         day: "numeric",
@@ -27,6 +42,7 @@ export function BirthDateField({ value, onChange, disabled }: BirthDateProps) {
     : "Choose date";
   const finish = (date?: Date) => {
     opening.current = false;
+    if (!alive.current) return;
     setDraft(null);
     if (date) onChange(localDate(date));
   };
@@ -40,7 +56,9 @@ export function BirthDateField({ value, onChange, disabled }: BirthDateProps) {
     }
     opening.current = true;
     const failed = () => {
-      finish();
+      opening.current = false;
+      if (!alive.current) return;
+      setDraft(null);
       setError("Couldn't open the calendar. Try again.");
     };
     try {
@@ -48,7 +66,8 @@ export function BirthDateField({ value, onChange, disabled }: BirthDateProps) {
         ...limits,
         value: selected,
         mode: "date",
-        display: "calendar",
+        design: "material",
+        startOnYearSelection: !value,
         onValueChange: (_event, date) => finish(date),
         onDismiss: () => finish(),
         onError: failed,

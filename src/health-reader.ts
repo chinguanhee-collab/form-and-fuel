@@ -117,7 +117,10 @@ export function createHealthAdapter(client: HealthClient): HealthAdapter {
     permissions,
     async sources(granted) {
       const now = new Date();
-      const range = healthDayRange(healthDates()[0], now);
+      const range = {
+        ...healthDayRange(healthDates()[0], now),
+        endTime: now.toISOString(),
+      };
       const packages = new Set<string>();
       if (granted.includes("sleep")) {
         const records = await readAll("SleepSession", range);
@@ -125,23 +128,33 @@ export function createHealthAdapter(client: HealthClient): HealthAdapter {
           if (record.metadata?.dataOrigin)
             packages.add(record.metadata.dataOrigin);
       }
-      for (const type of [
-        "TotalCaloriesBurned",
-        "ActiveCaloriesBurned",
+      for (const [metric, type] of [
+        ["totalCalories", "TotalCaloriesBurned"],
+        ["activeCalories", "ActiveCaloriesBurned"],
+        ["heartRate", "HeartRate"],
       ] as const) {
-        const metric =
-          type === "TotalCaloriesBurned" ? "totalCalories" : "activeCalories";
         if (!granted.includes(metric)) continue;
-        const result = await aggregateRecord({
-          recordType: type,
-          timeRangeFilter: range,
-        });
-        for (const source of result.dataOrigins ?? []) packages.add(source);
+        try {
+          const result = await aggregateRecord({
+            recordType: type,
+            timeRangeFilter: range,
+          });
+          for (const source of result.dataOrigins ?? []) packages.add(source);
+          if (type === "HeartRate" && (result.dataOrigins?.length ?? 0) > 0) {
+            continue;
+          }
+        } catch {
+          if (type !== "HeartRate") throw Error("Health Connect aggregation failed.");
+        }
+        if (type === "HeartRate") {
+          for (const record of await readAll(type, range))
+            if (record.metadata?.dataOrigin)
+              packages.add(record.metadata.dataOrigin);
+        }
       }
       for (const [metric, type] of [
         ["restingHeartRate", "RestingHeartRate"],
         ["workouts", "ExerciseSession"],
-        ["heartRate", "HeartRate"],
       ] as const) {
         if (!granted.includes(metric)) continue;
         for (const record of await readAll(type, range))
@@ -179,31 +192,45 @@ export function createHealthAdapter(client: HealthClient): HealthAdapter {
         ? await readAll("ExerciseSession", range, source)
         : [];
       // A session starting on the selected day may finish after midnight.
-      const heartRange = {
-        ...range,
-        endTime: new Date(
-          workouts.reduce((end, workout) => {
-            const finish = Date.parse(workout.endTime);
-            return Number.isFinite(finish) && finish <= syncedAt
-              ? Math.max(end, finish)
-              : end;
-          }, Date.parse(range.endTime)),
-        ).toISOString(),
-      };
+      // Only fetch high-frequency HR/Distance/Steps/Elevation when workouts exist.
+      const completedWorkoutSpans = workouts
+        .map((w) => ({
+          start: Date.parse(w.startTime),
+          end: Date.parse(w.endTime),
+        }))
+        .filter(
+          (w) =>
+            Number.isFinite(w.start) &&
+            Number.isFinite(w.end) &&
+            w.end > w.start &&
+            w.end <= syncedAt,
+        );
+      const heartRange = completedWorkoutSpans.length
+        ? {
+            operator: "between" as const,
+            startTime: new Date(
+              Math.min(...completedWorkoutSpans.map((w) => w.start)),
+            ).toISOString(),
+            endTime: new Date(
+              Math.max(...completedWorkoutSpans.map((w) => w.end)),
+            ).toISOString(),
+          }
+        : range;
+      const hasWorkouts = completedWorkoutSpans.length > 0;
       const hearts =
-        granted.includes("workouts") && granted.includes("heartRate")
+        hasWorkouts && granted.includes("workouts") && granted.includes("heartRate")
           ? await readAll("HeartRate", heartRange, source)
           : [];
       const distances =
-        granted.includes("workouts") && granted.includes("distance")
+        hasWorkouts && granted.includes("workouts") && granted.includes("distance")
           ? await readAll("Distance", heartRange, source)
           : [];
       const steps =
-        granted.includes("workouts") && granted.includes("steps")
+        hasWorkouts && granted.includes("workouts") && granted.includes("steps")
           ? await readAll("Steps", heartRange, source)
           : [];
       const elevations =
-        granted.includes("workouts") && granted.includes("elevation")
+        hasWorkouts && granted.includes("workouts") && granted.includes("elevation")
           ? await readAll("ElevationGained", heartRange, source)
           : [];
       const days: Record<string, HealthDay> = {};

@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useStoreSelector } from "./store";
-import { formatWeight, kgToLb } from "./model";
-import { exerciseById, trackingKind } from "./library";
+import { canonicalExerciseId, exerciseById, trackingKind } from "./library";
+import { effectiveSetTracking, formatWeight, kgToLb } from "./model";
 import { recordedExercises, strengthHistory } from "./strength-progress";
 import { C, Empty, Panel, Row, styles, T } from "./ui";
 import { font } from "./typography";
@@ -15,6 +15,16 @@ function formatShortDate(iso: string) {
   });
 }
 
+function formatRepsLabel(
+  weightKg: number,
+  reps: number,
+  unit: "kg" | "lb",
+) {
+  return weightKg > 0
+    ? `${formatWeight(weightKg, unit)} × ${reps} reps`
+    : `BW × ${reps} reps`;
+}
+
 export function StrengthProgress({ date }: { date: string }) {
   const sessions = useStoreSelector((s) => s.state.sessions);
   const weightUnit = useStoreSelector(
@@ -22,11 +32,29 @@ export function StrengthProgress({ date }: { date: string }) {
   );
   const ids = useMemo(() => {
     const raw = recordedExercises(sessions, date);
-    return [...raw].sort((a, b) => {
-      const lastA = strengthHistory(sessions, a, date).at(-1)?.date ?? "";
-      const lastB = strengthHistory(sessions, b, date).at(-1)?.date ?? "";
-      return lastB.localeCompare(lastA);
-    });
+    const latestById = new Map<string, string>();
+    for (const session of sessions) {
+      if (session.completedAt === null || session.date > date) continue;
+      for (const set of session.sets) {
+        if (!set.complete) continue;
+        const mode = effectiveSetTracking(set, trackingKind(set.exerciseId));
+        const hasValue =
+          mode === "duration"
+            ? (set.durationSeconds ?? 0) > 0
+            : mode === "distance"
+              ? (set.distanceMetres ?? 0) > 0
+              : set.reps > 0;
+        if (!hasValue) continue;
+        const canonical = canonicalExerciseId(set.exerciseId);
+        const prevDate = latestById.get(canonical);
+        if (!prevDate || session.date > prevDate) {
+          latestById.set(canonical, session.date);
+        }
+      }
+    }
+    return [...raw].sort((a, b) =>
+      (latestById.get(b) ?? "").localeCompare(latestById.get(a) ?? ""),
+    );
   }, [sessions, date]);
   const [selection, setSelection] = useState("");
   const id = ids.includes(selection) ? selection : ids[0];
@@ -169,7 +197,7 @@ export function StrengthProgress({ date }: { date: string }) {
                     }}
                   >
                     {tracking === "reps"
-                      ? `${formatWeight(best.bestLoad, weightUnit)} × ${best.bestReps} reps`
+                      ? formatRepsLabel(best.bestLoad, best.bestReps, weightUnit)
                       : tracking === "duration"
                         ? `${best.seconds} seconds`
                         : `${best.metres} metres`}
@@ -224,7 +252,7 @@ export function StrengthProgress({ date }: { date: string }) {
                     </T>
                     <T style={[styles.numeric, { fontFamily: font.medium }]}>
                       {tracking === "reps"
-                        ? `${formatWeight(row.bestLoad, weightUnit)} × ${row.bestReps} reps`
+                        ? formatRepsLabel(row.bestLoad, row.bestReps, weightUnit)
                         : tracking === "duration"
                           ? `${row.seconds} seconds`
                           : `${row.metres} metres`}
@@ -232,7 +260,7 @@ export function StrengthProgress({ date }: { date: string }) {
                   </Row>
                   <T kind="small" style={{ color: C.faint }}>
                     {row.sets} completed sets
-                    {row.volume !== null
+                    {row.volume !== null && row.volume > 0
                       ? ` · ${(weightUnit === "lb" ? Math.round(kgToLb(row.volume)) : row.volume).toLocaleString()} ${weightUnit} × reps`
                       : ""}
                   </T>

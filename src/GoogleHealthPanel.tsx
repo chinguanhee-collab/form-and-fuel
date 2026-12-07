@@ -41,6 +41,8 @@ import { readGoogleHealth } from "./google-health-sync";
 import { healthDates } from "./health-core";
 import { Button, C, ErrorText, Panel, T } from "./ui";
 
+const pausedAutoSyncUsers = new Set<string>();
+
 export function GoogleHealthPanel({
   date,
   automatic = false,
@@ -86,6 +88,13 @@ export function GoogleHealthPanel({
 
   async function sync(silent = false) {
     if (blocked || request.current) return;
+    const targetUid = user?.uid;
+    if (silent && targetUid && pausedAutoSyncUsers.has(targetUid)) {
+      return;
+    }
+    if (!silent && targetUid) {
+      pausedAutoSyncUsers.delete(targetUid);
+    }
     if (silent && Platform.OS === "web" && !cachedHealthAccess()) {
       setHealthSyncStatus(user!.uid, {
         phase: "reconnect",
@@ -266,7 +275,15 @@ export function GoogleHealthPanel({
             : `No accessible records returned for these seven days.${unavailable.length ? ` Permission not granted: ${unavailable.join(", ")}.` : ""}`,
         );
     } catch (e) {
-      if ((e as { code?: string })?.code === "expired") forgetHealthAccess();
+      const code = (e as { code?: string })?.code;
+      if (code === "expired") forgetHealthAccess();
+      if (
+        silent &&
+        uid &&
+        (code === "cancelled" || code === "expired" || code === "permission")
+      ) {
+        pausedAutoSyncUsers.add(uid);
+      }
       if (uid && current.current.uid === uid && request.current === controller)
         setHealthSyncStatus(uid, {
           phase:

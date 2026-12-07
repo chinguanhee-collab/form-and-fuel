@@ -54,25 +54,6 @@ export const MEAL_SCAN_MODELS = [
 
 const MODEL_TIMEOUT_MS = 16000;
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error("Request timed out.")),
-      ms,
-    );
-    promise.then(
-      (val) => {
-        clearTimeout(timer);
-        resolve(val);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      },
-    );
-  });
-}
-
 export const PORTION_MULTIPLIERS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 const clampRound = (value: unknown, max: number): number => {
@@ -85,6 +66,17 @@ const cleanText = (value: unknown, maxLen: number): string => {
   if (typeof value !== "string") return "";
   return value.replace(/\s+/g, " ").trim().slice(0, maxLen);
 };
+
+export function sniffBase64Mime(
+  base64: string,
+  fallback?: string | null,
+): string {
+  const trimmed = base64.trim();
+  if (trimmed.startsWith("/9j/")) return "image/jpeg";
+  if (trimmed.startsWith("iVBOR")) return "image/png";
+  if (trimmed.startsWith("UklGR")) return "image/webp";
+  return normalizeImageMime(fallback);
+}
 
 export function normalizeImageMime(mime?: string | null): string {
   const raw = (mime || "").toLowerCase().trim();
@@ -298,37 +290,54 @@ export function scaleMealScan(
   };
 }
 
-export function friendlyMealScanError(error: unknown): string {
+export function friendlyMealScanError(
+  error: unknown,
+  mode: "photo" | "describe" = "photo",
+): string {
+  const isDescribe = mode === "describe";
+  const noun = isDescribe ? "meal analyzer" : "photo scanner";
+  const action = isDescribe
+    ? "analyze a meal description"
+    : "scan a food photo";
   const message =
     error instanceof Error ? error.message : String(error ?? "");
   const lower = message.toLowerCase();
+  if (lower.includes("timed out") || lower.includes("timeout")) {
+    return isDescribe
+      ? "Meal calculation took too long. Check your connection and try again, or enter manually."
+      : "Photo upload timed out on your connection. Try again on Wi-Fi or enter the meal manually.";
+  }
   if (
     lower.includes("offline") ||
     lower.includes("network") ||
     lower.includes("failed to fetch")
   ) {
-    return "You appear to be offline. Reconnect to scan a food photo, or enter the meal manually.";
+    return `You appear to be offline. Reconnect to ${action}, or enter the meal manually.`;
   }
   if (
     lower.includes("quota") ||
     lower.includes("429") ||
     lower.includes("resource_exhausted")
   ) {
-    return "Photo scanner is busy right now. Wait a moment and try again, or enter the meal manually.";
+    return `The ${noun} is busy right now. Wait a moment and try again, or enter the meal manually.`;
   }
   if (
     lower.includes("api-not-enabled") ||
     lower.includes("permission_denied")
   ) {
-    return "Photo scanner isn't enabled on this Firebase project yet. Enter the meal manually for now.";
+    return "AI meal estimation isn't enabled on this Firebase project yet. Enter the meal manually for now.";
   }
   if (lower.includes("blocked") || lower.includes("safety")) {
-    return "That photo couldn't be analyzed. Try a clearer photo of just the meal.";
+    return isDescribe
+      ? "That description couldn't be analyzed. Reword your meal slightly or enter manually."
+      : "That photo couldn't be analyzed. Try a clearer photo of just the meal.";
   }
   if (message.includes("Could not read the nutrition estimate")) {
     return message;
   }
-  return "Couldn't analyze that photo right now. Try again or enter the meal manually.";
+  return isDescribe
+    ? "Couldn't calculate that meal right now. Try again or enter the meal manually."
+    : "Couldn't analyze that photo right now. Try again or enter the meal manually.";
 }
 
 const mealResponseSchema = Schema.object({
@@ -422,6 +431,11 @@ function getAiClient() {
   return cachedAi;
 }
 
+function isAbortError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  return (error as { name?: string }).name === "AbortError";
+}
+
 function shouldTryNextModel(error: unknown): boolean {
   const msg = (
     error instanceof Error ? error.message : String(error ?? "")
@@ -436,8 +450,45 @@ function shouldTryNextModel(error: unknown): boolean {
     msg.includes("timed out") ||
     msg.includes("timeout") ||
     msg.includes("unavailable") ||
-    msg.includes("overloaded")
+    msg.includes("overloaded") ||
+    msg.includes("could not read the nutrition estimate")
   );
+}
+
+async function generateWithAbort(
+  model: ReturnType<typeof getGenerativeModel>,
+  input: Parameters<ReturnType<typeof getGenerativeModel>["generateContent"]>[0],
+  outerSignal?: AbortSignal,
+) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, MODEL_TIMEOUT_MS);
+  const onOuterAbort = () => controller.abort();
+  if (outerSignal) {
+    if (outerSignal.aborted) {
+      clearTimeout(timer);
+      controller.abort();
+    } else {
+      outerSignal.addEventListener("abort", onOuterAbort, { once: true });
+    }
+  }
+  try {
+    return await model.generateContent(input, {
+      signal: controller.signal,
+      timeout: MODEL_TIMEOUT_MS,
+    });
+  } catch (err) {
+    if (timedOut) {
+      throw new Error("Request timed out.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    outerSignal?.removeEventListener("abort", onOuterAbort);
+  }
 }
 
 export async function analyzeMealPhoto({
@@ -445,11 +496,13 @@ export async function analyzeMealPhoto({
   mimeType,
   hint,
   userContext,
+  signal,
 }: {
   base64: string;
   mimeType: string;
   hint?: string;
   userContext?: MealScanUserContext;
+  signal?: AbortSignal;
 }): Promise<MealPhotoEstimate> {
   if (!base64.trim()) {
     throw new Error("No photo data received. Please select a photo again.");
@@ -462,12 +515,13 @@ export async function analyzeMealPhoto({
   const imagePart = {
     inlineData: {
       data: base64,
-      mimeType: normalizeImageMime(mimeType),
+      mimeType: sniffBase64Mime(base64, mimeType),
     },
   };
 
   let lastError: unknown = null;
   for (const modelName of MEAL_SCAN_MODELS) {
+    if (signal?.aborted) break;
     try {
       const model = getGenerativeModel(ai, {
         model: modelName,
@@ -479,31 +533,33 @@ export async function analyzeMealPhoto({
           responseSchema: mealResponseSchema,
         },
       });
-      const result = await withTimeout(
-        model.generateContent([prompt, imagePart]),
-        MODEL_TIMEOUT_MS,
-      );
+      const result = await generateWithAbort(model, [prompt, imagePart], signal);
       const text = result.response.text();
       return parseMealScanResponse(text);
     } catch (error) {
       lastError = error;
+      if (signal?.aborted || isAbortError(error)) {
+        break;
+      }
       if (!shouldTryNextModel(error)) {
         break;
       }
     }
   }
 
-  throw new Error(friendlyMealScanError(lastError));
+  throw new Error(friendlyMealScanError(lastError, "photo"));
 }
 
 export async function analyzeMealDescription({
   description,
   hint,
   userContext,
+  signal,
 }: {
   description: string;
   hint?: string;
   userContext?: MealScanUserContext;
+  signal?: AbortSignal;
 }): Promise<MealPhotoEstimate> {
   const cleaned = description.replace(/\s+/g, " ").trim();
   if (cleaned.length < 2) {
@@ -524,6 +580,7 @@ export async function analyzeMealDescription({
 
   let lastError: unknown = null;
   for (const modelName of MEAL_SCAN_MODELS) {
+    if (signal?.aborted) break;
     try {
       const model = getGenerativeModel(ai, {
         model: modelName,
@@ -535,19 +592,19 @@ export async function analyzeMealDescription({
           responseSchema: mealResponseSchema,
         },
       });
-      const result = await withTimeout(
-        model.generateContent(prompt),
-        MODEL_TIMEOUT_MS,
-      );
+      const result = await generateWithAbort(model, prompt, signal);
       const text = result.response.text();
       return parseMealScanResponse(text);
     } catch (error) {
       lastError = error;
+      if (signal?.aborted || isAbortError(error)) {
+        break;
+      }
       if (!shouldTryNextModel(error)) {
         break;
       }
     }
   }
 
-  throw new Error(friendlyMealScanError(lastError));
+  throw new Error(friendlyMealScanError(lastError, "describe"));
 }

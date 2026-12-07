@@ -107,32 +107,45 @@ export function DailyValueChart({
     }).start();
     return () => opacity.stopAnimation();
   }, [opacity, reduced]);
-  const values = points.flatMap((p) => (p.value === null ? [] : [p.value])),
-    tight = unit === "bpm" || unit === "kg";
+  const values = points.flatMap((p) =>
+    p.value !== null && Number.isFinite(p.value) ? [p.value] : [],
+  );
+  const tight =
+    unit === "bpm" || unit === "kg" || unit === "lb" || unit === "%" || unit === "mL/kg/min";
   const rangeValues =
     goal != null && goal > 0 ? [...values, goal] : values;
   const lo = rangeValues.length ? Math.min(...rangeValues) : 0,
     hi = rangeValues.length ? Math.max(...rangeValues) : 1;
   const pad = Math.max(
-    unit === "bpm" ? 2 : unit === "kg" ? 0.5 : 1,
+    unit === "bpm" ? 2 : unit === "kg" || unit === "lb" ? 0.5 : 1,
     (hi - lo) * 0.2,
   );
   const bottom = tight ? Math.max(0, Math.floor(lo - pad)) : 0,
     top = bars ? Math.max(2, Math.ceil(hi + 1)) : Math.ceil(hi + pad);
-  const chartWidth = Math.max(
-    width,
-    points.length > 7 ? points.length * 46 + 48 : 296,
-  );
-  const leftEdge = unit === "kcal" ? 38 : 32;
+  const measuredWidth = width > 0 ? width : 280;
+  const chartWidth =
+    points.length > 7
+      ? Math.max(measuredWidth, points.length * 46 + 56)
+      : measuredWidth;
+  const showScroller = points.length > 7 || chartWidth > measuredWidth + 2;
+  const leftEdge = unit === "kcal" || unit === "steps" ? 42 : 36;
   const x = (i: number) =>
-      leftEdge + 8 + (i / Math.max(1, points.length - 1)) * (chartWidth - leftEdge - 24),
+      leftEdge +
+      8 +
+      (i / Math.max(1, points.length - 1)) *
+        Math.max(40, chartWidth - leftEdge - 34),
     y = (v: number) => 120 - ((v - bottom) / Math.max(1, top - bottom)) * 85;
   const format = (v: number) =>
-    unit === "kg" || unit === "h" ? v.toFixed(1) : String(Math.round(v));
+    unit === "kg" ||
+    unit === "lb" ||
+    unit === "h" ||
+    unit === "km" ||
+    unit === "%" ||
+    unit === "mL/kg/min"
+      ? v.toFixed(1)
+      : String(Math.round(v));
   const formatCompact = (v: number) =>
-    unit === "kcal" && v >= 1000
-      ? `${(v / 1000).toFixed(1)}k`
-      : format(v);
+    v >= 1000 ? `${(v / 1000).toFixed(1)}k` : format(v);
   const formatReadableDate = (iso: string) =>
     new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, {
       weekday: "short",
@@ -141,8 +154,13 @@ export function DailyValueChart({
     });
   let path = "";
   points.forEach((p, i) => {
-    if (p.value !== null)
-      path += `${i && points[i - 1].value !== null ? "L" : "M"}${x(i)},${y(p.value)}`;
+    if (p.value !== null && Number.isFinite(p.value)) {
+      const prevValid =
+        i > 0 &&
+        points[i - 1].value !== null &&
+        Number.isFinite(points[i - 1].value as number);
+      path += `${prevValid ? "L" : "M"}${x(i)},${y(p.value)}`;
+    }
   });
   const selectedPoint = points.find((p) => p.date === selected),
     selectedIndex = points.findIndex((p) => p.date === selected);
@@ -186,7 +204,8 @@ export function DailyValueChart({
       <ScrollView
         ref={scroller}
         horizontal
-        showsHorizontalScrollIndicator={points.length > 7}
+        nestedScrollEnabled
+        showsHorizontalScrollIndicator={showScroller}
         contentContainerStyle={{ width: chartWidth }}
       >
         <Svg
@@ -228,7 +247,7 @@ export function DailyValueChart({
               strokeDasharray="4 4"
             />
           )}
-          {!bars && (
+          {!bars && path.length > 0 && (
             <Path d={path} fill="none" stroke={color} strokeWidth={2} />
           )}
           {selectedPoint && (
@@ -258,12 +277,13 @@ export function DailyValueChart({
                 fill="transparent"
               />
               {p.value !== null &&
+                Number.isFinite(p.value) &&
                 (bars ? (
                   <Rect
                     x={x(i) - 5}
                     y={y(p.value)}
                     width={10}
-                    height={120 - y(p.value)}
+                    height={Math.max(0, 120 - y(p.value))}
                     fill={color}
                     rx={2}
                   />
@@ -308,7 +328,7 @@ export function DailyValueChart({
             ? "Not recorded"
             : format(selectedPoint.value) + " " + unit}
         </T>
-      ) : points.length > 7 ? (
+      ) : showScroller ? (
         <T kind="small" style={{ color: C.muted }}>
           Swipe for dates · Tap for detail
         </T>

@@ -316,7 +316,18 @@ export function pickLocalMealSuggestions(
 function stripJsonFences(text: string): string {
   const trimmed = text.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  return fenced ? fenced[1].trim() : trimmed;
+  const base = fenced ? fenced[1].trim() : trimmed;
+  const objStart = base.indexOf("{");
+  const objEnd = base.lastIndexOf("}");
+  const arrStart = base.indexOf("[");
+  const arrEnd = base.lastIndexOf("]");
+  if (objStart >= 0 && objEnd > objStart && (arrStart < 0 || objStart < arrStart)) {
+    return base.slice(objStart, objEnd + 1);
+  }
+  if (arrStart >= 0 && arrEnd > arrStart) {
+    return base.slice(arrStart, arrEnd + 1);
+  }
+  return base;
 }
 
 export function parseMealSuggestionsResponse(
@@ -351,10 +362,10 @@ export function parseMealSuggestionsResponse(
     const name = typeof item.name === "string" ? item.name.trim() : "";
     if (!name) continue;
 
-    const calories = cleanMacro(item.calories, -1);
-    const protein = cleanMacro(item.protein, -1);
-    const carbs = cleanMacro(item.carbs, -1);
-    const fat = cleanMacro(item.fat, -1);
+    const calories = Math.min(10000, cleanMacro(item.calories, -1));
+    const protein = Math.min(1500, cleanMacro(item.protein, -1));
+    const carbs = Math.min(1500, cleanMacro(item.carbs, -1));
+    const fat = Math.min(1500, cleanMacro(item.fat, -1));
     if (calories <= 0 || protein < 0 || carbs < 0 || fat < 0) continue;
 
     const rawSource =
@@ -437,6 +448,8 @@ export async function suggestNextMealsWithAI(params: {
   try {
     const ai = getAI(firebaseApp, { backend: new GoogleAIBackend() });
     for (const modelName of MEAL_SCAN_MODELS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
       try {
         const model = getGenerativeModel(ai, {
           model: modelName,
@@ -447,7 +460,10 @@ export async function suggestNextMealsWithAI(params: {
             temperature: 0.7,
           },
         });
-        const response = await model.generateContent(prompt);
+        const response = await model.generateContent(prompt, {
+          signal: controller.signal,
+          timeout: 12000,
+        });
         const text = response.response.text();
         const parsed = parseMealSuggestionsResponse(text, params.source);
         if (parsed.length > 0) {
@@ -455,6 +471,8 @@ export async function suggestNextMealsWithAI(params: {
         }
       } catch {
         // Try next fallback model in MEAL_SCAN_MODELS
+      } finally {
+        clearTimeout(timer);
       }
     }
   } catch {

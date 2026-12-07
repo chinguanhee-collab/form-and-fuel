@@ -11,6 +11,7 @@ export type ScreenProps = {
   setDate: (d: string) => void;
   open: (e: Editor) => void;
   go: (t: Tab) => void;
+  today?: string;
   focusSection?: (target: React.ComponentRef<typeof View>) => void;
 };
 
@@ -45,7 +46,9 @@ export function Heading({
 export function CompactDatePill({
   date,
   setDate,
-}: Pick<ScreenProps, "date" | "setDate">) {
+  today,
+}: Pick<ScreenProps, "date" | "setDate" | "today">) {
+  const currentToday = today ?? localDate();
   const dateLabel = new Date(date + "T12:00:00").toLocaleDateString(undefined, {
     weekday: "short",
     day: "numeric",
@@ -114,8 +117,8 @@ export function CompactDatePill({
           <ChevronRight size={16} color={C.muted} />
         </Pressable>
       </View>
-      {date !== localDate() && (
-        <Button compact label="Today" onPress={() => setDate(localDate())} />
+      {date !== currentToday && (
+        <Button compact label="Today" onPress={() => setDate(currentToday)} />
       )}
     </View>
   );

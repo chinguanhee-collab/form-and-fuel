@@ -5,6 +5,7 @@ import {
   GOOGLE_HEALTH_SCOPES,
   GoogleHealthError,
 } from "./google-health";
+import { rememberHealthAccess } from "./google-health-session";
 export const directGoogleHealthSupported = true;
 
 export async function authorizeGoogleHealth(_force = false, restore = false) {
@@ -21,6 +22,7 @@ export async function authorizeGoogleHealth(_force = false, restore = false) {
   GoogleOneTapSignIn.configure({ webClientId: clientId });
   if (GoogleOneTapSignIn.getCurrentUser()?.user.id !== googleUserId) {
     if (restore) throw new GoogleHealthError("expired");
+    await GoogleOneTapSignIn.checkPlayServices();
     const result = await GoogleOneTapSignIn.presentExplicitSignIn();
     if (!isSuccessResponse(result)) throw new GoogleHealthError("cancelled");
     if (result.data.user.id !== googleUserId)
@@ -46,5 +48,6 @@ export async function authorizeGoogleHealth(_force = false, restore = false) {
   )
     throw new GoogleHealthError("account");
   // Token stays in memory for this request only; never in backups or Firestore.
+  rememberHealthAccess({ token: result.accessToken, googleUserId, accountId });
   return { token: result.accessToken, googleUserId, accountId };
 }

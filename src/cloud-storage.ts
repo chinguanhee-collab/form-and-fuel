@@ -19,7 +19,7 @@ export async function readMobileCloud(uid: string) {
   const snapshot = await Promise.race([
     getDocFromServer(reference(uid)),
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(Error("CLOUD_READ_TIMEOUT")), 12000);
+      timer = setTimeout(() => reject(Error("CLOUD_READ_TIMEOUT")), 6000);
     }),
   ]).finally(() => {
     if (timer) clearTimeout(timer);
@@ -54,10 +54,13 @@ export async function writeMobileCloud(
   if (new TextEncoder().encode(snapshot).length > CLOUD_SNAPSHOT_LIMIT_BYTES)
     throw Error("CLOUD_COPY_TOO_LARGE");
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
   return Promise.race([
     runTransaction(db, async (transaction) => {
+      if (timedOut) throw Error("CLOUD_WRITE_TIMEOUT");
       const ref = reference(uid);
       const current = await transaction.get(ref);
+      if (timedOut) throw Error("CLOUD_WRITE_TIMEOUT");
       const revision = current.exists() ? current.data().revision : 0;
       if (revision !== expectedRevision) throw new CloudRevisionConflictError();
       transaction.set(ref, {
@@ -69,7 +72,10 @@ export async function writeMobileCloud(
       return revision + 1;
     }),
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(Error("CLOUD_WRITE_TIMEOUT")), 20000);
+      timer = setTimeout(() => {
+        timedOut = true;
+        reject(Error("CLOUD_WRITE_TIMEOUT"));
+      }, 20000);
     }),
   ]).finally(() => {
     if (timer) clearTimeout(timer);

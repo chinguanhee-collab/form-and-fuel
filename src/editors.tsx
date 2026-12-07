@@ -64,11 +64,13 @@ import {
   commitRestore,
   initialSetAmount,
   moveExercise,
+  normalizeDecimalInput,
   parseEditorNumber as parseNumber,
   parseSetEntry,
   parseSleepDuration,
   SetPatch,
 } from "./editor-core";
+import { forgetHealthAccess } from "./google-health-session";
 import {
   Button,
   C,
@@ -135,6 +137,8 @@ export type Editor = {
 type ExitChecks = {
   register: (key: symbol, check: () => string | null) => () => void;
   message: () => string | null;
+  registerBackStep: (key: symbol, handler: () => boolean) => () => void;
+  handleBackStep: () => boolean;
 };
 const ExitContext = createContext<ExitChecks | null>(null);
 
@@ -143,6 +147,23 @@ function useDraftGuard(dirty: boolean, message = "You have unsaved changes.") {
   useEffect(() => {
     return exit?.register(Symbol(), () => (dirty ? message : null));
   }, [dirty, message, exit]);
+}
+
+function SuggestedPlanGuard({ active }: { active: boolean }) {
+  useDraftGuard(active, "You have a generated training week ready to save.");
+  return null;
+}
+
+export function useBackStepGuard(active: boolean, onBack: () => boolean) {
+  const exit = useContext(ExitContext);
+  const onBackRef = useRef(onBack);
+  useEffect(() => {
+    onBackRef.current = onBack;
+  }, [onBack]);
+  useEffect(() => {
+    if (!active || !exit) return;
+    return exit.registerBackStep(Symbol(), () => onBackRef.current());
+  }, [active, exit]);
 }
 
 export function EditorView({
@@ -204,6 +225,7 @@ function EditorContent({
   const { user } = useAccount();
   const health = useHealthConnect();
   const checks = useRef(new Map<symbol, () => string | null>());
+  const backSteps = useRef(new Map<symbol, () => boolean>());
   const exit = useMemo<ExitChecks>(
     () => ({
       register: (key, check) => {
@@ -219,7 +241,28 @@ function EditorContent({
         }
         return null;
       },
+      registerBackStep: (key, handler) => {
+        backSteps.current.set(key, handler);
+        return () => {
+          backSteps.current.delete(key);
+        };
+      },
+      handleBackStep: () => {
+        const list = [...backSteps.current.values()];
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i]()) return true;
+        }
+        return false;
+      },
     }),
+    [],
+  );
+  const [suggestedPlanDirty, setSuggestedPlanDirty] = useState(false);
+  const suggestedBackRef = useRef<(() => boolean) | null>(null);
+  const registerSuggestedBackStep = useCallback(
+    (handler: (() => boolean) | null) => {
+      suggestedBackRef.current = handler;
+    },
     [],
   );
   const [pending, setPending] = useState<{
@@ -227,9 +270,22 @@ function EditorContent({
     action: () => void;
   } | null>(null);
   function requestLeave(action: () => void) {
+    if (pending) {
+      setPending(null);
+      return;
+    }
     const message = exit.message();
     if (message) setPending({ message, action });
     else action();
+  }
+  function handleSheetBack() {
+    if (pending) {
+      setPending(null);
+      return;
+    }
+    if (exit.handleBackStep()) return;
+    if (suggestedBackRef.current?.()) return;
+    requestLeave(onClose);
   }
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -238,9 +294,12 @@ function EditorContent({
   useEffect(() => {
     if (!onRegisterBackClose) return;
     const handleBack = () => {
+      if (exit.handleBackStep() || suggestedBackRef.current?.()) return false;
       const message = exit.message();
       if (message) {
-        setPending({ message, action: () => onCloseRef.current() });
+        setPending((prev) =>
+          prev ? null : { message, action: () => onCloseRef.current() },
+        );
         return false;
       }
       onCloseRef.current();
@@ -271,6 +330,7 @@ function EditorContent({
     <Sheet
       title={title}
       onClose={() => requestLeave(onClose)}
+      onBack={handleSheetBack}
       wide={editor.kind === "session"}
       bottomSheet={[
         "meal",
@@ -284,7 +344,8 @@ function EditorContent({
       closing={closing}
       onExited={onExited}
     >
-      <ExitContext.Provider value={exit}>
+        <ExitContext.Provider value={exit}>
+        <SuggestedPlanGuard active={suggestedPlanDirty} />
         {pending && (
           <Panel>
             <T kind="heading">Keep editing?</T>
@@ -313,14 +374,18 @@ function EditorContent({
               id={editor.id}
               onClose={onClose}
               onScanPhoto={() =>
-                onOpen({ kind: "scanMeal", date: editor.date, scanMode: "photo" })
+                requestLeave(() =>
+                  onOpen({ kind: "scanMeal", date: editor.date, scanMode: "photo" }),
+                )
               }
               onDescribeMeal={() =>
-                onOpen({
-                  kind: "scanMeal",
-                  date: editor.date,
-                  scanMode: "describe",
-                })
+                requestLeave(() =>
+                  onOpen({
+                    kind: "scanMeal",
+                    date: editor.date,
+                    scanMode: "describe",
+                  }),
+                )
               }
             />
           )}
@@ -367,11 +432,16 @@ function EditorContent({
               addExerciseId={editor.addExerciseId}
               date={editor.date}
               onOpen={onOpen}
+              onRequestLeave={requestLeave}
               onClose={onClose}
             />
           )}
           {editor.kind === "suggestRoutine" && (
-            <SuggestedRoutineForm onClose={onClose} />
+            <SuggestedRoutineForm
+              onClose={onClose}
+              onPlanDirtyChange={setSuggestedPlanDirty}
+              onRegisterBackStep={registerSuggestedBackStep}
+            />
           )}
           {editor.kind === "session" && (
             <SessionForm
@@ -411,14 +481,21 @@ function EditorContent({
               </T>
               <Button
                 primary
-                disabled={editor.kind === "confirmSample" && !!user}
+                disabled={
+                  !health.loaded || (editor.kind === "confirmSample" && !!user)
+                }
                 label={
-                  editor.kind === "confirmReset"
-                    ? "Clear preview records"
-                    : "Load sample records"
+                  !health.loaded
+                    ? "Checking watch sync…"
+                    : editor.kind === "confirmReset"
+                      ? "Clear preview records"
+                      : "Load sample records"
                 }
                 onPress={async () => {
                   if (!(await health.stop())) return;
+                  if (editor.kind === "confirmReset") {
+                    forgetHealthAccess();
+                  }
                   dispatch({
                     type: "replace",
                     state:
@@ -623,15 +700,18 @@ function MealForm({
         ))}
       </View>
       {(() => {
-        const p = Math.max(0, Number(values.protein) || 0) * 4;
-        const c = Math.max(0, Number(values.carbs) || 0) * 4;
-        const f = Math.max(0, Number(values.fat) || 0) * 9;
+        const p =
+          Math.max(0, Number(normalizeDecimalInput(values.protein)) || 0) * 4;
+        const c =
+          Math.max(0, Number(normalizeDecimalInput(values.carbs)) || 0) * 4;
+        const f =
+          Math.max(0, Number(normalizeDecimalInput(values.fat)) || 0) * 9;
         const sum = Math.round(p + c + f);
         if (sum <= 0) return null;
         const pp = Math.round((p / sum) * 100);
         const cp = Math.round((c / sum) * 100);
         const fp = Math.max(0, 100 - pp - cp);
-        const curCal = Number(values.calories);
+        const curCal = Number(normalizeDecimalInput(values.calories));
         const showUseMacroCal =
           !values.calories.trim() ||
           (Number.isFinite(curCal) && Math.abs(curCal - sum) >= 25);
@@ -875,21 +955,31 @@ function TargetsForm({
     JSON.stringify({ day, values, hours, minutes, workoutBurn, totalBurn }) !==
       initial,
   );
+  useBackStepGuard(showCalculator, () => {
+    setShowCalculator(false);
+    return true;
+  });
   function submit() {
     try {
       if (!validDate(day)) throw Error("Enter a valid effective date.");
       const t = Object.fromEntries(
         Object.entries(values).map(([k, v]) => [
           k,
-          parseNumber(v, k, k === "calories" ? 10000 : 1500),
+          parseNumber(v, k[0].toUpperCase() + k.slice(1), k === "calories" ? 10000 : 1500),
         ]),
       );
       if (t.calories <= 0)
         throw Error("Calories target must be greater than zero.");
       const sleepMinutes = parseSleepDuration(hours, minutes, true)!;
+      const parsedWorkoutBurn = workoutBurn.trim()
+        ? parseNumber(workoutBurn, "Workout burn target", 30000)
+        : null;
+      const parsedTotalBurn = totalBurn.trim()
+        ? parseNumber(totalBurn, "Daily burn target", 30000)
+        : null;
       if (
-        (workoutBurn.trim() && Number(workoutBurn) <= 0) ||
-        (totalBurn.trim() && Number(totalBurn) <= 0)
+        (parsedWorkoutBurn !== null && parsedWorkoutBurn <= 0) ||
+        (parsedTotalBurn !== null && parsedTotalBurn <= 0)
       )
         throw Error("Burn targets must be greater than zero, or left blank.");
       dispatch({
@@ -898,12 +988,8 @@ function TargetsForm({
         targets: {
           ...t,
           sleepMinutes,
-          workoutBurnTarget: workoutBurn.trim()
-            ? parseNumber(workoutBurn, "Workout burn target", 30000)
-            : null,
-          totalBurnTarget: totalBurn.trim()
-            ? parseNumber(totalBurn, "Daily burn target", 30000)
-            : null,
+          workoutBurnTarget: parsedWorkoutBurn,
+          totalBurnTarget: parsedTotalBurn,
         } as Targets,
       });
       onClose();
@@ -943,11 +1029,12 @@ function TargetsForm({
               </T>
             </View>
           )}
-          <Field
-            label="Apply from (YYYY-MM-DD)"
-            value={day}
-            onChangeText={setDay}
-            maxLength={10}
+          <T kind="small" style={{ color: C.muted }}>
+            Apply from
+          </T>
+          <DateControl
+            date={validDate(day) ? day : date}
+            onChange={setDay}
           />
           <View style={styles.wrap}>
             {["calories", "protein", "carbs", "fat"].map((k) => (
@@ -1166,6 +1253,14 @@ function ProfileForm({
   const profileDirty = JSON.stringify({ profile, weight, height }) !== initial;
   const { user } = useAccount();
   useDraftGuard(profileDirty);
+  useBackStepGuard(section !== null, () => {
+    if (confirmBack) {
+      setConfirmBack(false);
+      return true;
+    }
+    back();
+    return true;
+  });
   function resetDraft() {
     const next = state.profile;
     const nextWeight = next.weightKg?.toString() ?? "",
@@ -1668,9 +1763,19 @@ function WeighInForm({
   const [initial, setInitial] = useState(() => JSON.stringify({ day, weight }));
   const [error, setError] = useState(""),
     [saved, setSaved] = useState(false),
+    [savedWeightKg, setSavedWeightKg] = useState<number | null>(null),
     [review, setReview] = useState(false);
   const saving = useRef(false);
   useDraftGuard(!saved && JSON.stringify({ day, weight }) !== initial);
+  function changeDay(next: string) {
+    setDay(next);
+    const nextWeight = String(
+      state.weightHistory?.[next] ?? state.profile.weightKg ?? "",
+    );
+    setWeight(nextWeight);
+    setInitial(JSON.stringify({ day: next, weight: nextWeight }));
+    setError("");
+  }
   function submit() {
     if (saving.current || !ready) return;
     saving.current = true;
@@ -1691,6 +1796,7 @@ function WeighInForm({
       );
       dispatch({ type: "weighIn", date: day, weightKg });
       setInitial(JSON.stringify({ day, weight }));
+      setSavedWeightKg(weightKg);
       setSaved(true);
       setError("");
     } catch (issue) {
@@ -1703,7 +1809,7 @@ function WeighInForm({
       <Panel>
         <T kind="heading">Weight saved</T>
         <T>
-          {weight} kg · {day}
+          {savedWeightKg ?? weight} kg · {day}
         </T>
         {review && (
           <>
@@ -1734,7 +1840,7 @@ function WeighInForm({
       <T kind="small" style={{ color: C.muted }}>
         Date
       </T>
-      <DateControl date={day} onChange={setDay} />
+      <DateControl date={day} onChange={changeDay} />
       <Field
         label="Weight (kg)"
         value={weight}
@@ -1929,12 +2035,14 @@ function RoutineForm({
   addExerciseId,
   date,
   onOpen,
+  onRequestLeave,
   onClose,
 }: {
   id?: string;
   addExerciseId?: string;
   date: string;
   onOpen: (e: Editor) => void;
+  onRequestLeave?: (action: () => void) => void;
   onClose: () => void;
 }) {
   const { state, dispatch } = useStore(),
@@ -2207,16 +2315,20 @@ function RoutineForm({
   function duplicateRoutine() {
     if (!old) return;
     const copyId = uid();
-    dispatch({
-      type: "routine",
-      routine: {
-        ...old,
-        id: copyId,
-        name: `${old.name.slice(0, 70)} (copy)`,
-        weekdays: [],
-      },
-    });
-    onOpen({ kind: "routine", id: copyId, date });
+    const run = () => {
+      dispatch({
+        type: "routine",
+        routine: {
+          ...old,
+          id: copyId,
+          name: `${old.name.slice(0, 70)} (copy)`,
+          weekdays: [],
+        },
+      });
+      onOpen({ kind: "routine", id: copyId, date });
+    };
+    if (onRequestLeave) onRequestLeave(run);
+    else run();
   }
 
   function stepExerciseSets(exerciseId: string, delta: number) {
@@ -2230,7 +2342,7 @@ function RoutineForm({
     setDurationByExercise((prev) => ({
       ...prev,
       [exerciseId]: Math.min(
-        300,
+        3600,
         Math.max(5, (prev[exerciseId] ?? defaultDurationSeconds) + delta),
       ),
     }));
@@ -2951,6 +3063,7 @@ function SessionForm({
         onFinished={onFinished}
         onInvalid={setActiveInvalid}
         guardMessage={() => exit?.message() ?? null}
+        onRegisterBackStep={exit?.registerBackStep}
       />
     );
   const groups = [...new Set(session.sets.map((s) => s.exerciseId))],
@@ -3160,7 +3273,9 @@ function SessionForm({
             )}
             {guide === key && exercise && (
               <Panel>
-                {motionIds.includes(key) && <MotionSketch id={key} />}
+                {motionIds.includes(canonicalExerciseId(key)) && (
+                  <MotionSketch id={canonicalExerciseId(key)} />
+                )}
                 {exercise.steps.map((step, i) => (
                   <T key={i} kind="small">
                     {i + 1}. {step}
@@ -3390,10 +3505,10 @@ function SetRow({
     [removing, setRemoving] = useState(false);
   function toKgText(displayWeight: string) {
     if (!isLb) return displayWeight;
-    const trimmed = displayWeight.trim();
+    const trimmed = normalizeDecimalInput(displayWeight);
     if (!trimmed) return "";
-    const n = Number(trimmed);
-    return Number.isFinite(n) ? String(lbToKg(n)) : displayWeight;
+    const n = parseNumber(trimmed, "Weight (lb)", Math.round(kgToLb(1000)));
+    return String(lbToKg(n));
   }
   let invalid: string | null = null;
   try {
@@ -3626,7 +3741,9 @@ function ExerciseDetail({
           />
         </IconButton>
       </Row>
-      {motionIds.includes(id) && <MotionSketch id={id} />}
+      {motionIds.includes(canonicalExerciseId(id)) && (
+        <MotionSketch id={canonicalExerciseId(id)} />
+      )}
       {history.length > 0 && (
         <Panel
           style={{

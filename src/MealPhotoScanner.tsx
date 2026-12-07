@@ -9,11 +9,15 @@ import {
   View,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import * as ImageManipulator from "expo-image-manipulator";
 import { File as ExpoFile } from "expo-file-system";
 import { Camera, ImageIcon, RotateCcw, Sparkles } from "./icons";
 import { useStore } from "./store";
 import { Meal, targetsFor, uid, validDate } from "./model";
-import { parseEditorNumber as parseNumber } from "./editor-core";
+import {
+  normalizeDecimalInput,
+  parseEditorNumber as parseNumber,
+} from "./editor-core";
 import {
   analyzeMealDescription,
   analyzeMealPhoto,
@@ -140,18 +144,93 @@ export function MealPhotoScanner({
   const [creationId] = useState(uid);
   const saving = useRef(false);
   const scanSeq = useRef(0);
+  const scanAbort = useRef<AbortController | null>(null);
+  const pickingRef = useRef(false);
+  const mountRunPhoto = useRef<typeof runPhotoScan | null>(null);
+  useEffect(() => {
+    mountRunPhoto.current = runPhotoScan;
+  });
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    onDirtyChange?.(!!baseEstimate?.isFood);
+    onDirtyChange?.(!!baseEstimate?.isFood || description.trim().length > 0);
     return () => onDirtyChange?.(false);
-  }, [baseEstimate, onDirtyChange]);
+  }, [baseEstimate, description, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      scanAbort.current?.abort();
+      scanAbort.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    let active = true;
+    void ImagePicker.getPendingResultAsync()
+      .then(async (pending) => {
+        if (!active || !Array.isArray(pending)) return;
+        const first = pending[0];
+        if (!first || !("canceled" in first) || first.canceled || !first.assets?.[0]) {
+          return;
+        }
+        const asset = first.assets[0];
+        const prepared = await prepareNativeImage(asset);
+        if (active) await mountRunPhoto.current?.(prepared);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function prepareNativeImage(
+    asset: ImagePicker.ImagePickerAsset,
+  ): Promise<CapturedPhoto> {
+    try {
+      const maxDim = 1024;
+      const w = asset.width ?? 0;
+      const h = asset.height ?? 0;
+      const actions: ImageManipulator.Action[] = [];
+      if (Math.max(w, h) > maxDim) {
+        actions.push({
+          resize: w >= h ? { width: maxDim } : { height: maxDim },
+        });
+      }
+      const result = await ImageManipulator.manipulateAsync(
+        asset.uri,
+        actions,
+        {
+          compress: 0.8,
+          format: ImageManipulator.SaveFormat.JPEG,
+          base64: true,
+        },
+      );
+      if (result.base64) {
+        return {
+          previewUri: result.uri || asset.uri,
+          base64: result.base64,
+          mimeType: "image/jpeg",
+        };
+      }
+    } catch {
+      /* Fallback to reading original picked file if manipulator fails. */
+    }
+    const base64 = asset.base64 || (await new ExpoFile(asset.uri).base64());
+    return {
+      previewUri: asset.uri,
+      base64,
+      mimeType: normalizeImageMime(asset.mimeType),
+    };
+  }
 
   function switchMode(next: MealScanMode) {
     if (next === mode) return;
     Keyboard.dismiss();
+    scanAbort.current?.abort();
+    scanAbort.current = null;
     scanSeq.current += 1;
     setMode(next);
     setScanning(false);
@@ -176,6 +255,9 @@ export function MealPhotoScanner({
   }
 
   async function runPhotoScan(captured: CapturedPhoto, extraHint?: string) {
+    scanAbort.current?.abort();
+    const controller = new AbortController();
+    scanAbort.current = controller;
     const seq = ++scanSeq.current;
     setPhoto(captured);
     setScanning(true);
@@ -186,6 +268,7 @@ export function MealPhotoScanner({
         base64: captured.base64,
         mimeType: captured.mimeType,
         hint: extraHint,
+        signal: controller.signal,
         userContext: {
           profile: state.profile,
           targets: targetsFor(state, validDate(day) ? day : date),
@@ -207,12 +290,16 @@ export function MealPhotoScanner({
           : "Couldn't analyze that photo right now.",
       );
     } finally {
+      if (scanAbort.current === controller) scanAbort.current = null;
       if (scanSeq.current === seq) setScanning(false);
     }
   }
 
   async function runDescribeScan(text: string, extraHint?: string) {
     Keyboard.dismiss();
+    scanAbort.current?.abort();
+    const controller = new AbortController();
+    scanAbort.current = controller;
     const seq = ++scanSeq.current;
     setScanning(true);
     setScanError("");
@@ -221,6 +308,7 @@ export function MealPhotoScanner({
       const estimate = await analyzeMealDescription({
         description: text,
         hint: extraHint,
+        signal: controller.signal,
         userContext: {
           profile: state.profile,
           targets: targetsFor(state, validDate(day) ? day : date),
@@ -242,6 +330,7 @@ export function MealPhotoScanner({
           : "Couldn't calculate that meal right now.",
       );
     } finally {
+      if (scanAbort.current === controller) scanAbort.current = null;
       if (scanSeq.current === seq) setScanning(false);
     }
   }
@@ -264,6 +353,8 @@ export function MealPhotoScanner({
   }
 
   async function handleNativeImage(source: "camera" | "gallery") {
+    if (pickingRef.current) return;
+    pickingRef.current = true;
     setScanError("");
     try {
       const perm =
@@ -280,8 +371,8 @@ export function MealPhotoScanner({
       }
       const options: ImagePicker.ImagePickerOptions = {
         mediaTypes: ["images"],
-        quality: 0.72,
-        base64: true,
+        quality: 1,
+        base64: false,
         allowsEditing: false,
       };
       const picked =
@@ -291,13 +382,8 @@ export function MealPhotoScanner({
       if (picked.canceled || !picked.assets?.[0]) return;
       const asset = picked.assets[0];
       setScanning(true);
-      const mimeType = normalizeImageMime(asset.mimeType);
-      const base64 = asset.base64 || (await new ExpoFile(asset.uri).base64());
-      await runPhotoScan({
-        previewUri: asset.uri,
-        base64,
-        mimeType,
-      });
+      const prepared = await prepareNativeImage(asset);
+      await runPhotoScan(prepared);
     } catch (err) {
       setScanning(false);
       setScanError(
@@ -305,6 +391,8 @@ export function MealPhotoScanner({
           ? err.message
           : "Could not open that photo. Please try another image.",
       );
+    } finally {
+      pickingRef.current = false;
     }
   }
 
@@ -528,6 +616,22 @@ export function MealPhotoScanner({
             label="Enter meal manually instead"
             onPress={onManual}
           />
+        </Panel>
+      )}
+
+      {mode === "photo" && !photo && scanning && (
+        <Panel style={{ gap: 10, paddingVertical: 20 }}>
+          <Row style={{ justifyContent: "flex-start", gap: 10 }}>
+            <ActivityIndicator size="small" color={C.ink} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <T style={{ fontFamily: font.semibold, fontSize: 14 }}>
+                Preparing photo…
+              </T>
+              <T kind="small" style={{ color: C.muted }}>
+                Optimizing image size for fast nutrition estimation
+              </T>
+            </View>
+          </Row>
         </Panel>
       )}
 
@@ -909,6 +1013,19 @@ export function MealPhotoScanner({
                   label="Use this"
                   onPress={() => {
                     const v = scaledPreview.variation!;
+                    if (baseEstimate) {
+                      setBaseEstimate({
+                        ...baseEstimate,
+                        calories: v.calories,
+                        protein: v.protein,
+                        carbs: v.carbs,
+                        fat: v.fat,
+                        sodiumMg: v.sodiumMg,
+                        servingDescription: v.label,
+                        variation: undefined,
+                      });
+                    }
+                    setPortion(1);
                     setValues({
                       calories: String(v.calories),
                       protein: String(v.protein),
@@ -921,40 +1038,49 @@ export function MealPhotoScanner({
             </Panel>
           )}
 
-          {scaledPreview.tweaks && scaledPreview.tweaks.length > 0 && (
-            <Panel style={{ gap: 6, paddingVertical: 12 }}>
-              <Row style={{ gap: 8, alignItems: "center" }}>
-                <T
-                  kind="small"
-                  style={{ color: C.muted, fontFamily: font.semibold, flex: 1 }}
-                >
-                  Macro coaching
-                </T>
-                <T
-                  kind="small"
-                  style={{
-                    color:
-                      scaledPreview.protein >= 30 ? C.success : C.warning,
-                    fontFamily: font.semibold,
-                    fontSize: 11.5,
-                  }}
-                >
-                  {scaledPreview.protein >= 30
-                    ? "✓ Hits 30–40g protein target"
-                    : `${Math.max(1, 30 - scaledPreview.protein)}g under 30g meal target`}
-                </T>
-              </Row>
-              {scaledPreview.tweaks.map((tweak, idx) => (
-                <T
-                  key={idx}
-                  kind="small"
-                  style={{ color: C.ink, fontSize: 12.5, lineHeight: 18 }}
-                >
-                  • {tweak}
-                </T>
-              ))}
-            </Panel>
-          )}
+          {scaledPreview.tweaks &&
+            scaledPreview.tweaks.length > 0 &&
+            (() => {
+              const liveProteinNum = Number(
+                normalizeDecimalInput(values.protein),
+              );
+              const liveProtein = Number.isFinite(liveProteinNum)
+                ? Math.max(0, Math.round(liveProteinNum))
+                : scaledPreview.protein;
+              return (
+                <Panel style={{ gap: 6, paddingVertical: 12 }}>
+                  <Row style={{ gap: 8, alignItems: "center" }}>
+                    <T
+                      kind="small"
+                      style={{ color: C.muted, fontFamily: font.semibold, flex: 1 }}
+                    >
+                      Macro coaching
+                    </T>
+                    <T
+                      kind="small"
+                      style={{
+                        color: liveProtein >= 30 ? C.success : C.warning,
+                        fontFamily: font.semibold,
+                        fontSize: 11.5,
+                      }}
+                    >
+                      {liveProtein >= 30
+                        ? "✓ Hits 30–40g protein target"
+                        : `${Math.max(1, 30 - liveProtein)}g under 30g meal target`}
+                    </T>
+                  </Row>
+                  {scaledPreview.tweaks.map((tweak, idx) => (
+                    <T
+                      key={idx}
+                      kind="small"
+                      style={{ color: C.ink, fontSize: 12.5, lineHeight: 18 }}
+                    >
+                      • {tweak}
+                    </T>
+                  ))}
+                </Panel>
+              );
+            })()}
 
           {mode === "photo" && (
             <Row style={{ alignItems: "flex-end", gap: 8 }}>

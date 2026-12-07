@@ -59,9 +59,8 @@ export function DailyOverview({
           targetMinutes: target?.sleepMinutes ?? 480,
         })
       : null;
-  const calRatio = target?.calories
-    ? Math.min(1, total.calories / target.calories)
-    : 0;
+  const rawCalRatio = target?.calories ? total.calories / target.calories : 0;
+  const calRatio = Math.min(1, rawCalRatio);
   const proRatio = target?.protein
     ? Math.min(1, total.protein / target.protein)
     : 0;
@@ -113,6 +112,10 @@ export function DailyOverview({
           kind="sleep"
           date={date}
           open={open}
+          onOpenWatch={() => {
+            setSleepOpen(false);
+            setHrOpen(true);
+          }}
           onClose={() => setSleepOpen(false)}
         />
       )}
@@ -215,7 +218,7 @@ export function DailyOverview({
         </View>
         <T kind="small" style={{ color: C.faint }}>
           {target
-            ? `${Math.round(calRatio * 100)}% of ${target.calories.toLocaleString()} kcal`
+            ? `${Math.round(rawCalRatio * 100)}% of ${target.calories.toLocaleString()} kcal`
             : "Set target"}
         </T>
       </Pressable>
@@ -759,7 +762,9 @@ export function QuickMeals({ date }: { date: string }) {
   const [showAll, setShowAll] = useState(false);
   const [query, setQuery] = useState("");
   const lastTap = useRef({ key: "", at: 0 });
-  const [pending, setPending] = useState<Meal[] | null>(null);
+  const [pending, setPending] = useState<{ date: string; meals: Meal[] } | null>(
+    null,
+  );
   const yesterday = useMemo(
     () => state.meals.filter((m) => m.date === shiftDate(date, -1)),
     [state.meals, date],
@@ -788,11 +793,11 @@ export function QuickMeals({ date }: { date: string }) {
   }, [activePool, query]);
   const visibleItems =
     showAll || query.trim() ? filteredPool : filteredPool.slice(0, 3);
-  function add(meals: Meal[], now: number) {
-    const key = meals.map((m) => m.id).join("|") + ":" + date;
+  function add(meals: Meal[], now: number, mult = portion) {
+    const key = `${meals.map((m) => m.id).join("|")}:${date}:${mult}`;
     if (lastTap.current.key === key && now - lastTap.current.at < 1000) return;
     lastTap.current = { key, at: now };
-    const copies = meals.map((m) => scaleMeal(m, portion, uid(), date));
+    const copies = meals.map((m) => scaleMeal(m, mult, uid(), date));
     copies.forEach((meal) => dispatch({ type: "meal", meal }));
     setAdded(copies.map((m) => m.id));
     setAddedDate(date);
@@ -944,12 +949,12 @@ export function QuickMeals({ date }: { date: string }) {
           compact
           variant="subtle"
           label="Copy yesterday’s meals"
-          onPress={() => setPending(yesterday)}
+          onPress={() => setPending({ date, meals: yesterday })}
         />
       )}
-      {pending && (
+      {pending && pending.date === date && (
         <View style={{ gap: 10 }}>
-          <T>Add {pending.length} meals to this day?</T>
+          <T>Add {pending.meals.length} meals to this day?</T>
           <Row>
             <Button
               compact
@@ -961,7 +966,7 @@ export function QuickMeals({ date }: { date: string }) {
               compact
               primary
               label="Add meals"
-              onPress={() => add(pending, Date.now())}
+              onPress={() => add(pending.meals, Date.now(), 1)}
             />
           </Row>
         </View>

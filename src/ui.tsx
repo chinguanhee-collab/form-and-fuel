@@ -22,7 +22,8 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { X, ChevronLeft, ChevronRight } from "./icons";
+import { X, ChevronLeft, ChevronRight, CalendarDays } from "./icons";
+import { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import {
   SafeAreaProvider,
   SafeAreaView,
@@ -317,8 +318,12 @@ export function Field({
         {...props}
         accessibilityLabel={label}
         keyboardAppearance="dark"
+        cursorColor={C.accent}
         selectionColor={C.accent}
         placeholderTextColor={C.faint}
+        textAlignVertical={
+          props.textAlignVertical ?? (props.multiline ? "top" : "center")
+        }
         onFocus={(e) => {
           setFocused(true);
           onFocus?.(e);
@@ -499,8 +504,12 @@ function AndroidSheetViewport({
   children: (androidKeyboardOpen: boolean) => React.ReactNode;
 }) {
   const insets = useSafeAreaInsets();
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const keyboardHeightRef = useRef(0);
+  const initialKb =
+    Platform.OS === "android" && Keyboard.isVisible()
+      ? Math.max(0, Math.round(Keyboard.metrics()?.height ?? 0))
+      : 0;
+  const [keyboardHeight, setKeyboardHeight] = useState(initialKb);
+  const keyboardHeightRef = useRef(initialKb);
   const [viewport, setViewport] = useState({
     width: 0,
     height: 0,
@@ -560,6 +569,8 @@ function AndroidSheetViewport({
         styles.backdrop,
         {
           paddingTop: insets.top,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
           paddingBottom,
         },
       ]}
@@ -587,6 +598,7 @@ function SheetViewport({
 export function Sheet({
   title,
   onClose,
+  onBack,
   children,
   wide = false,
   bottomSheet = false,
@@ -595,13 +607,15 @@ export function Sheet({
 }: {
   title: string;
   onClose: () => void;
+  onBack?: () => void;
   children: React.ReactNode;
   wide?: boolean;
   bottomSheet?: boolean;
   closing?: boolean;
   onExited?: () => void;
 }) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const compact = width < 600 || height < 600;
   const reduced = useReducedMotion();
   const surface = useSurfaceTransition(
     "sheet",
@@ -670,8 +684,10 @@ export function Sheet({
   return (
     <Modal
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType="none"
-      onRequestClose={requestClose}
+      onRequestClose={onBack ?? requestClose}
       visible
     >
       <SafeAreaProvider>
@@ -731,6 +747,11 @@ export function Sheet({
                           maxHeight: "100%",
                           borderRadius: 0,
                         }),
+                  width >= 600 &&
+                    compact &&
+                    androidKeyboardOpen && {
+                      maxHeight: "100%",
+                    },
                   Platform.OS === "web"
                     ? {}
                     : {
@@ -792,7 +813,9 @@ export function Sheet({
                       padding: 20,
                       gap: 20,
                       paddingBottom: footer
-                        ? 168
+                        ? Platform.OS === "android" && androidKeyboardOpen
+                          ? 16
+                          : 168
                         : androidKeyboardOpen
                           ? 24
                           : 40,
@@ -804,27 +827,42 @@ export function Sheet({
                 {footer && (
                   <View
                     pointerEvents="box-none"
-                    style={{
-                      position: "absolute",
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      zIndex: 12,
-                      paddingHorizontal: 16,
-                      paddingTop: 22,
-                      paddingBottom: 16,
-                      ...(Platform.OS === "web"
-                        ? ({
-                            backgroundImage: flashRed
-                              ? "linear-gradient(180deg, rgba(127,29,29,0) 0%, rgba(127,29,29,0.52) 44%, rgba(69,10,10,0.86) 100%)"
-                              : "linear-gradient(180deg, rgba(16,16,18,0) 0%, rgba(16,16,18,0.86) 38%, rgba(16,16,18,0.98) 100%)",
-                          } as any)
-                        : {
+                    style={
+                      Platform.OS === "android" && androidKeyboardOpen
+                        ? {
+                            zIndex: 12,
+                            paddingHorizontal: 16,
+                            paddingVertical: 10,
+                            borderTopWidth: 1,
+                            borderTopColor: flashRed
+                              ? "rgba(239,68,68,0.45)"
+                              : C.lineSubtle,
                             backgroundColor: flashRed
-                              ? "rgba(69, 10, 10, 0.85)"
-                              : "rgba(16, 16, 18, 0.94)",
-                          }),
-                    }}
+                              ? "rgba(69, 10, 10, 0.94)"
+                              : "rgba(16, 16, 18, 0.98)",
+                          }
+                        : {
+                            position: "absolute",
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            zIndex: 12,
+                            paddingHorizontal: 16,
+                            paddingTop: 22,
+                            paddingBottom: 16,
+                            ...(Platform.OS === "web"
+                              ? ({
+                                  backgroundImage: flashRed
+                                    ? "linear-gradient(180deg, rgba(127,29,29,0) 0%, rgba(127,29,29,0.52) 44%, rgba(69,10,10,0.86) 100%)"
+                                    : "linear-gradient(180deg, rgba(16,16,18,0) 0%, rgba(16,16,18,0.86) 38%, rgba(16,16,18,0.98) 100%)",
+                                } as any)
+                              : {
+                                  backgroundColor: flashRed
+                                    ? "rgba(69, 10, 10, 0.85)"
+                                    : "rgba(16, 16, 18, 0.94)",
+                                }),
+                          }
+                    }
                   >
                     {footer}
                   </View>
@@ -855,6 +893,22 @@ function DateInput({
 }) {
   const [editing, setEditing] = useState({ date, draft: date }),
     [issue, setIssue] = useState({ date, message: "" });
+  const lastCommitted = useRef(date);
+  const opening = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    lastCommitted.current = date;
+  }, [date]);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (Platform.OS === "android" && opening.current) {
+        opening.current = false;
+        void DateTimePickerAndroid.dismiss("date", "material");
+      }
+    };
+  }, []);
   const draft = editing.date === date ? editing.draft : date;
   const error = issue.date === date ? issue.message : "";
   function setError(message: string) {
@@ -862,48 +916,131 @@ function DateInput({
   }
   function commit() {
     if (validDate(draft)) {
-      onChange(draft);
+      if (lastCommitted.current !== draft) {
+        lastCommitted.current = draft;
+        onChange(draft);
+      }
       setError("");
     } else setError("Use YYYY-MM-DD.");
   }
   function move(offset: number) {
     try {
-      onChange(shiftDate(date, offset));
+      const next = shiftDate(date, offset);
+      lastCommitted.current = next;
+      onChange(next);
       setError("");
     } catch {
       setError("That date is outside the supported calendar.");
     }
   }
+  function openAndroidPicker() {
+    if (opening.current) return;
+    Keyboard.dismiss();
+    opening.current = true;
+    const base = validDate(date) ? new Date(`${date}T12:00:00`) : new Date();
+    const done = (picked?: Date) => {
+      opening.current = false;
+      if (!alive.current) return;
+      if (picked) {
+        const iso = `${picked.getFullYear()}-${String(picked.getMonth() + 1).padStart(2, "0")}-${String(picked.getDate()).padStart(2, "0")}`;
+        if (validDate(iso)) {
+          lastCommitted.current = iso;
+          onChange(iso);
+          setError("");
+        }
+      }
+    };
+    try {
+      DateTimePickerAndroid.open({
+        value: base,
+        mode: "date",
+        design: "material",
+        minimumDate: new Date(1900, 0, 1, 12),
+        maximumDate: new Date(2100, 11, 31, 12),
+        onValueChange: (_event, picked) => done(picked),
+        onDismiss: () => done(),
+        onError: () => {
+          opening.current = false;
+          if (alive.current) setError("Couldn't open the calendar.");
+        },
+      });
+    } catch {
+      opening.current = false;
+      setError("Couldn't open the calendar.");
+    }
+  }
+  const formattedLabel = validDate(date)
+    ? new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : date;
   return (
     <View style={{ gap: 6 }}>
       <Row style={{ justifyContent: "flex-start", gap: 8 }}>
         <IconButton label="Previous day" onPress={() => move(-1)}>
           <ChevronLeft size={18} color={C.ink} />
         </IconButton>
-        <TextInput
-          accessibilityLabel="Selected date"
-          accessibilityHint="Enter the year, month and day as YYYY-MM-DD."
-          value={draft}
-          maxLength={10}
-          onChangeText={(value) => setEditing({ date, draft: value })}
-          autoCorrect={false}
-          autoCapitalize="none"
-          keyboardAppearance="dark"
-          returnKeyType="done"
-          onEndEditing={commit}
-          onBlur={Platform.OS === "web" ? commit : undefined}
-          onSubmitEditing={commit}
-          style={[
-            styles.input,
-            {
-              minHeight: 44,
-              width: 132,
-              textAlign: "center",
-              paddingHorizontal: 8,
-            },
-          ]}
-          selectTextOnFocus
-        />
+        {Platform.OS === "android" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Selected date"
+            accessibilityHint="Opens calendar picker"
+            onPress={openAndroidPicker}
+            style={({ pressed }) => [
+              styles.input,
+              {
+                minHeight: 44,
+                minWidth: 164,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                paddingHorizontal: 12,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <T style={{ color: C.ink, fontSize: 14 }}>{formattedLabel}</T>
+            <CalendarDays size={16} color={C.muted} />
+          </Pressable>
+        ) : (
+          <TextInput
+            accessibilityLabel="Selected date"
+            accessibilityHint="Enter the year, month and day as YYYY-MM-DD."
+            value={draft}
+            maxLength={10}
+            onChangeText={(value) => {
+              setEditing({ date, draft: value });
+              if (validDate(value)) {
+                lastCommitted.current = value;
+                onChange(value);
+                setError("");
+              }
+            }}
+            autoCorrect={false}
+            autoCapitalize="none"
+            keyboardAppearance="dark"
+            cursorColor={C.accent}
+            selectionColor={C.accent}
+            returnKeyType="done"
+            onEndEditing={commit}
+            onBlur={Platform.OS === "web" ? commit : undefined}
+            onSubmitEditing={commit}
+            style={[
+              styles.input,
+              {
+                minHeight: 44,
+                width: 132,
+                textAlign: "center",
+                paddingHorizontal: 8,
+              },
+            ]}
+            selectTextOnFocus
+          />
+        )}
         <IconButton label="Next day" onPress={() => move(1)}>
           <ChevronRight size={18} color={C.ink} />
         </IconButton>

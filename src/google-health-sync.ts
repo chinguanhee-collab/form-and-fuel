@@ -11,6 +11,7 @@ import {
   extractSleepSpanDetails,
   mergeSleepDetails,
   readGoogleBodyFat,
+  readGoogleDailyActiveZoneMinutes,
   readGoogleDailyHrZones,
   readGoogleDailyHrv,
   readGoogleDailyRespiratoryRate,
@@ -163,7 +164,7 @@ export function parseGoogleSessions(
   const days: HealthHistory["days"] = Object.fromEntries(
     dates.map((d) => [
       d,
-      type === "sleep" ? { sleep: null } : { workouts: [] },
+      type === "sleep" ? { sleep: null, sleepDetails: null } : { workouts: [] },
     ]),
   );
   const seen = new Set<string>(),
@@ -326,9 +327,10 @@ export async function readGoogleHealth(
     } catch (error) {
       if (
         error instanceof GoogleHealthError &&
-        ["permission", "unlinked", "query", "response"].includes(error.code)
-      )
-        return;
+        (error.code === "expired" || error.code === "account")
+      ) {
+        throw error;
+      }
       if (error instanceof GoogleHealthError) return;
       throw error;
     }
@@ -436,20 +438,7 @@ export async function readGoogleHealth(
       ),
     ),
     optionalStream(() =>
-      readGoogleDailyRollupVital(
-        token,
-        dates,
-        {
-          dataType: "active-zone-minutes",
-          metric: "activeZoneMinutes",
-          fieldKey: "activeZoneMinutes",
-          sumKeys: ["minutesSum", "countSum", "totalMinutes"],
-          max: 1440,
-        },
-        signal,
-        request,
-        syncedAt,
-      ),
+      readGoogleDailyActiveZoneMinutes(token, dates, signal, request, syncedAt),
     ),
     optionalStream(() =>
       readGoogleDailySpO2(token, dates, signal, request, syncedAt),
@@ -480,6 +469,7 @@ export async function readGoogleHealth(
           sumKeys: ["millimetersSum", "metersSum"],
           max: 500000,
           divisor: 1000,
+          sumDivisors: { millimetersSum: 1000, metersSum: 1 },
         },
         signal,
         request,

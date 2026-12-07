@@ -272,23 +272,44 @@ export function transitionWorkout(
     const sets = session.sets.map((set) => {
       if (set.exerciseId !== event.fromExerciseId || set.complete) return set;
       const base = createLoggedSet(toId, set.id);
-      if (!event.prefill) return base;
+      const prefill = event.prefill;
+      if (!prefill) return base;
+      const nextWeight =
+        prefill.weightKg !== undefined ? prefill.weightKg : base.weightKg;
+      const nextReps =
+        prefill.reps !== undefined && (prefill.reps > 0 || base.reps === 0)
+          ? prefill.reps
+          : base.reps;
+      const nextDuration =
+        prefill.durationSeconds !== undefined &&
+        prefill.durationSeconds > 0 &&
+        (base.durationSeconds !== undefined || prefill.trackingMode === "duration")
+          ? prefill.durationSeconds
+          : base.durationSeconds;
+      const nextDistance =
+        prefill.distanceMetres !== undefined &&
+        prefill.distanceMetres > 0 &&
+        (base.distanceMetres !== undefined || prefill.trackingMode === "distance")
+          ? prefill.distanceMetres
+          : base.distanceMetres;
+      const nextTracking =
+        prefill.trackingMode === "duration" && (nextDuration ?? 0) > 0
+          ? "duration"
+          : prefill.trackingMode === "distance" && (nextDistance ?? 0) > 0
+            ? "distance"
+            : prefill.trackingMode === "reps" && nextReps > 0
+              ? "reps"
+              : base.trackingMode;
       return {
         ...base,
-        ...(event.prefill.weightKg !== undefined
-          ? { weightKg: event.prefill.weightKg }
+        weightKg: nextWeight,
+        reps: nextReps,
+        ...(prefill.loadMode !== undefined
+          ? { loadMode: prefill.loadMode }
           : {}),
-        ...(event.prefill.reps !== undefined
-          ? { reps: event.prefill.reps }
-          : {}),
-        ...(event.prefill.durationSeconds !== undefined &&
-        base.durationSeconds !== undefined
-          ? { durationSeconds: event.prefill.durationSeconds }
-          : {}),
-        ...(event.prefill.distanceMetres !== undefined &&
-        base.distanceMetres !== undefined
-          ? { distanceMetres: event.prefill.distanceMetres }
-          : {}),
+        ...(nextTracking !== undefined ? { trackingMode: nextTracking } : {}),
+        ...(nextDuration !== undefined ? { durationSeconds: nextDuration } : {}),
+        ...(nextDistance !== undefined ? { distanceMetres: nextDistance } : {}),
       };
     });
     const baseOrder = [...new Set(runner.exerciseOrder)];

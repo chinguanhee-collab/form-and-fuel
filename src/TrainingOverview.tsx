@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, View, useWindowDimensions } from "react-native";
 import { ArrowUpRight } from "./icons";
 import Svg, { Circle } from "react-native-svg";
 import { kgToLb, Routine, Session, weekDates, weekday } from "./model";
@@ -31,6 +31,7 @@ export function TrainingOverview({
   wide,
   showActivityOnWide = true,
 }: Props) {
+  const compact = useWindowDimensions().width < 380;
   const insight = useMemo(
     () => trainingInsights(sessions, date),
     [sessions, date],
@@ -83,22 +84,32 @@ export function TrainingOverview({
           justifyContent: "space-between",
         }}
       >
-        <View style={{ flexDirection: "row", gap: 10 }}>
+        <View style={{ flexDirection: "row", gap: compact ? 6 : 10 }}>
           <Panel
             style={{
               flex: 1,
-              padding: 14,
+              paddingVertical: 14,
+              paddingHorizontal: compact ? 9 : 12,
               borderRadius: 20,
               gap: 4,
               minHeight: 102,
               justifyContent: "space-between",
             }}
           >
-            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+            <T
+              kind="small"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={{ color: C.muted, fontSize: 12 }}
+            >
               Last 7 days
             </T>
             <T
               accessibilityLabel={`${insight.completed} completed sessions in the last 7 days`}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
               style={{
                 fontFamily: font.semibold,
                 fontSize: 26,
@@ -108,7 +119,13 @@ export function TrainingOverview({
             >
               {insight.completed}
             </T>
-            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+            <T
+              kind="small"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={{ color: C.muted, fontSize: 12 }}
+            >
               {insight.completed === 1 ? "Session" : "Sessions"}
             </T>
           </Panel>
@@ -116,14 +133,21 @@ export function TrainingOverview({
           <Panel
             style={{
               flex: 1,
-              padding: 14,
+              paddingVertical: 14,
+              paddingHorizontal: compact ? 9 : 12,
               borderRadius: 20,
               gap: 4,
               minHeight: 102,
               justifyContent: "space-between",
             }}
           >
-            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+            <T
+              kind="small"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={{ color: C.muted, fontSize: 12 }}
+            >
               7d volume
             </T>
             <T
@@ -136,10 +160,17 @@ export function TrainingOverview({
               }}
               numberOfLines={1}
               adjustsFontSizeToFit
+              minimumFontScale={0.78}
             >
               {compactVolume}
             </T>
-            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+            <T
+              kind="small"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={{ color: C.muted, fontSize: 12 }}
+            >
               {weightUnit} lifted
             </T>
           </Panel>
@@ -147,18 +178,28 @@ export function TrainingOverview({
           <Panel
             style={{
               flex: 1,
-              padding: 14,
+              paddingVertical: 14,
+              paddingHorizontal: compact ? 9 : 12,
               borderRadius: 20,
               gap: 4,
               minHeight: 102,
               justifyContent: "space-between",
             }}
           >
-            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+            <T
+              kind="small"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={{ color: C.muted, fontSize: 12 }}
+            >
               Streak
             </T>
             <T
               accessibilityLabel={`${streak} active week streak`}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
               style={{
                 fontFamily: font.semibold,
                 fontSize: 26,
@@ -169,7 +210,13 @@ export function TrainingOverview({
             >
               {streak}w
             </T>
-            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+            <T
+              kind="small"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              style={{ color: C.muted, fontSize: 12 }}
+            >
               {streak > 0 ? "Active wks" : "Start now"}
             </T>
           </Panel>

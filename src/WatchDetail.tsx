@@ -53,15 +53,16 @@ export function HeartTimeline({
   samples: HeartSample[];
   sleepWindow?: SleepWindow;
 }) {
+  const [marker, setMarker] = useState("");
+  const [middle, setMiddle] = useState("");
+  const [editing, setEditing] = useState(false);
+  if (!samples.length) return null;
   const low = samples.reduce((n, p) => Math.min(n, p.bpm), 300),
     high = samples.reduce((n, p) => Math.max(n, p.bpm), 1);
   const bottom = Math.floor((low - 5) / 10) * 10,
     top = Math.ceil((high + 5) / 10) * 10;
   const first = samples[0].time,
     last = samples[samples.length - 1].time;
-  const [marker, setMarker] = useState("");
-  const [middle, setMiddle] = useState("");
-  const [editing, setEditing] = useState(false);
   const suggested = Math.min(
     300,
     Math.max(2, Math.ceil(low + ((high - low) * 2) / 3)),
@@ -169,9 +170,9 @@ export function HeartTimeline({
             </React.Fragment>
           );
         })}
-        {[first, (first + last) / 2, last].map((time) => (
+        {[first, (first + last) / 2, last].map((time, idx) => (
           <Line
-            key={time}
+            key={`grid-${idx}`}
             x1={x(time)}
             x2={x(time)}
             y1={20}
@@ -203,65 +204,76 @@ export function HeartTimeline({
         })}
         <SvgText
           fontFamily={font.regular}
-          x={36}
+          x={first === last ? 252 : 36}
           y={194}
+          textAnchor={first === last ? "middle" : "start"}
           fill={C.muted}
           fontSize={17}
         >
           {shortClock(first)}
         </SvgText>
-        <SvgText
-          fontFamily={font.regular}
-          x={252}
-          y={194}
-          textAnchor="middle"
-          fill={C.muted}
-          fontSize={17}
-        >
-          {shortClock((first + last) / 2)}
-        </SvgText>
-        <SvgText
-          fontFamily={font.regular}
-          x={468}
-          y={194}
-          textAnchor="end"
-          fill={C.muted}
-          fontSize={17}
-        >
-          {shortClock(last)}
-        </SvgText>
+        {first !== last && (
+          <>
+            <SvgText
+              fontFamily={font.regular}
+              x={252}
+              y={194}
+              textAnchor="middle"
+              fill={C.muted}
+              fontSize={17}
+            >
+              {shortClock((first + last) / 2)}
+            </SvgText>
+            <SvgText
+              fontFamily={font.regular}
+              x={468}
+              y={194}
+              textAnchor="end"
+              fill={C.muted}
+              fontSize={17}
+            >
+              {shortClock(last)}
+            </SvgText>
+          </>
+        )}
       </Svg>
-      <Row>
-        <T kind="heading">Intensity over time</T>
-        <Button
-          compact
-          label={editing ? "Done" : "Edit ranges"}
-          onPress={() => setEditing(!editing)}
-        />
-      </Row>
-      <Svg
-        width="100%"
-        height={28}
-        viewBox="0 0 480 28"
-        preserveAspectRatio="none"
-        accessibilityLabel="Heart-rate ranges over time: blue low, amber medium, red high, grey missing"
-      >
-        <Rect x={0} y={0} width={480} height={28} fill={bandColors[3]} />
-        {timeline.map((span, i) => (
-          <Rect
-            key={i}
-            x={((span.start - first) / Math.max(1, last - first)) * 480}
-            y={0}
-            width={((span.end - span.start) / Math.max(1, last - first)) * 480}
+      {first !== last && (
+        <>
+          <Row>
+            <T kind="heading">Intensity over time</T>
+            <Button
+              compact
+              label={editing ? "Done" : "Edit ranges"}
+              onPress={() => setEditing(!editing)}
+            />
+          </Row>
+          <Svg
+            width="100%"
             height={28}
-            fill={bandColors[span.band]}
-          />
-        ))}
-      </Svg>
-      <Row>
-        <T kind="small">{shortClock(first)}</T>
-        <T kind="small">{shortClock(last)}</T>
-      </Row>
+            viewBox="0 0 480 28"
+            preserveAspectRatio="none"
+            accessibilityLabel="Heart-rate ranges over time: blue low, amber medium, red high, grey missing"
+          >
+            <Rect x={0} y={0} width={480} height={28} fill={bandColors[3]} />
+            {timeline.map((span, i) => (
+              <Rect
+                key={i}
+                x={((span.start - first) / Math.max(1, last - first)) * 480}
+                y={0}
+                width={
+                  ((span.end - span.start) / Math.max(1, last - first)) * 480
+                }
+                height={28}
+                fill={bandColors[span.band]}
+              />
+            ))}
+          </Svg>
+          <Row>
+            <T kind="small">{shortClock(first)}</T>
+            <T kind="small">{shortClock(last)}</T>
+          </Row>
+        </>
+      )}
       {bandNames.map((name, i) =>
         i === 3 && !durations[3] ? null : (
           <View key={name} style={{ gap: 6 }}>
@@ -402,26 +414,36 @@ export function WatchDetail({
 }) {
   const { user } = useAccount();
   const { state } = useStore();
+  const cacheAccountId = user?.uid ?? "guest";
   const chartKey = workout
     ? workoutChartKey(workout.startTime, workout.endTime)
     : date;
-  const [cached, setCached] = useState(() =>
-    user ? peekChart(user.uid, chartKey) : null,
-  );
-  const [loaded, setLoaded] = useState(false);
+  const cacheScopeKey = `${cacheAccountId}:${chartKey}`;
+  const [asyncCache, setAsyncCache] = useState<{
+    key: string;
+    data: ReturnType<typeof peekChart>;
+    loaded: boolean;
+  } | null>(null);
   useEffect(() => {
     let active = true;
-    if (!user) return;
-    void readChartCache(user.uid).then((charts) => {
+    void readChartCache(cacheAccountId).then((charts) => {
       if (active) {
-        setCached(charts[chartKey] ?? null);
-        setLoaded(true);
+        setAsyncCache({
+          key: cacheScopeKey,
+          data: charts[chartKey] ?? null,
+          loaded: true,
+        });
       }
     });
     return () => {
       active = false;
     };
-  }, [user, chartKey]);
+  }, [cacheAccountId, chartKey, cacheScopeKey]);
+  const cached =
+    asyncCache?.key === cacheScopeKey
+      ? asyncCache.data
+      : peekChart(cacheAccountId, chartKey);
+  const loaded = asyncCache?.key === cacheScopeKey ? asyncCache.loaded : false;
   const samples = cached?.samples;
   const routePoints = route ?? cached?.route;
   const dateLabel = new Date(date + "T12:00:00").toLocaleDateString(undefined, {
@@ -859,11 +881,11 @@ export function WatchDetail({
       {!cached && (
         <View style={{ gap: 10 }}>
           <T kind="small" style={{ color: C.muted }}>
-            {!user
-              ? "Sign in to view synced charts."
-              : !loaded
-                ? "Opening chart…"
-                : "Sync Google Health once to save this chart."}
+            {!loaded
+              ? "Opening chart…"
+              : user
+                ? "Sync Google Health or Health Connect once to view this chart."
+                : "Sync Health Connect on Android (or sign in) to view this chart."}
           </T>
           {loaded && onOpenServices && (
             <Button
