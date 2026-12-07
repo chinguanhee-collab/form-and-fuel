@@ -129,6 +129,7 @@ export type AppPreferences = {
   weightUnit?: WeightUnit;
   hapticsEnabled?: boolean;
   restAlerts?: RestAlertMode;
+  biometricLock?: boolean;
 };
 const KG_TO_LB = 2.20462262;
 export function kgToLb(kg: number): number {
@@ -1143,7 +1144,9 @@ function validPreferences(value: unknown): value is AppPreferences {
     (value.restAlerts === undefined ||
       value.restAlerts === "sound" ||
       value.restAlerts === "vibrate" ||
-      value.restAlerts === "silent")
+      value.restAlerts === "silent") &&
+    (value.biometricLock === undefined ||
+      typeof value.biometricLock === "boolean")
   );
 }
 function validTargetPreferences(value: unknown): value is TargetPreferences {

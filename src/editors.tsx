@@ -12,6 +12,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import * as DocumentPicker from "expo-document-picker";
+import * as LocalAuthentication from "expo-local-authentication";
 import {
   Activity,
   CalendarDays,
@@ -1234,7 +1235,9 @@ function ProfileForm({
     ),
     [error, setError] = useState(""),
     [exported, setExported] = useState(false),
-    [backingUp, setBackingUp] = useState(false);
+    [backingUp, setBackingUp] = useState(false),
+    [bioBusy, setBioBusy] = useState(false),
+    [bioMessage, setBioMessage] = useState("");
   type Section =
     "personal" | "goals" | "connections" | "backup" | "preferences";
   const [section, setSection] = useState<Section | null>(null),
@@ -1667,6 +1670,93 @@ function ProfileForm({
                 );
               })}
             </View>
+            <View style={styles.divider} />
+            <Row>
+              <T kind="small" style={{ color: C.muted }}>
+                App privacy lock
+              </T>
+              <T kind="small">
+                {Platform.OS === "web"
+                  ? "Mobile only"
+                  : state.preferences?.biometricLock === true
+                    ? "On"
+                    : "Off"}
+              </T>
+            </Row>
+            <Button
+              fullWidth
+              disabled={Platform.OS === "web" || bioBusy}
+              label={
+                Platform.OS === "web"
+                  ? "Available on Android and iOS"
+                  : bioBusy
+                    ? "Verifying…"
+                    : state.preferences?.biometricLock === true
+                      ? "Biometric lock: On"
+                      : "Require biometrics after 30s away"
+              }
+              selected={
+                Platform.OS !== "web" &&
+                state.preferences?.biometricLock === true
+              }
+              onPress={async () => {
+                if (Platform.OS === "web" || bioBusy) return;
+                setBioMessage("");
+                const currentlyOn = state.preferences?.biometricLock === true;
+                if (currentlyOn) {
+                  dispatch({
+                    type: "preferences",
+                    preferences: {
+                      ...state.preferences,
+                      autoplayDemos: state.preferences?.autoplayDemos !== false,
+                      biometricLock: false,
+                    },
+                  });
+                  return;
+                }
+                setBioBusy(true);
+                try {
+                  const hasHardware =
+                    await LocalAuthentication.hasHardwareAsync();
+                  const enrolled = hasHardware
+                    ? await LocalAuthentication.isEnrolledAsync()
+                    : false;
+                  if (!hasHardware || !enrolled) {
+                    setBioMessage(
+                      "Set up fingerprint, face unlock, or a screen lock on this device first.",
+                    );
+                    return;
+                  }
+                  const res = await LocalAuthentication.authenticateAsync({
+                    promptMessage: "Enable App Privacy Lock",
+                    fallbackLabel: "Use device passcode",
+                    cancelLabel: "Cancel",
+                  });
+                  if (res.success) {
+                    dispatch({
+                      type: "preferences",
+                      preferences: {
+                        ...state.preferences,
+                        autoplayDemos:
+                          state.preferences?.autoplayDemos !== false,
+                        biometricLock: true,
+                      },
+                    });
+                  } else {
+                    setBioMessage("Verification cancelled.");
+                  }
+                } catch {
+                  setBioMessage("Could not verify biometrics on this device.");
+                } finally {
+                  setBioBusy(false);
+                }
+              }}
+            />
+            {!!bioMessage && (
+              <T kind="small" style={{ color: C.warning }}>
+                {bioMessage}
+              </T>
+            )}
           </Panel>
         )}
         {profileChanged && (
