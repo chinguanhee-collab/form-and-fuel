@@ -2,7 +2,7 @@
   "expo": {
     "name": "Form & Fuel Preview",
     "slug": "formandfuel",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "scheme": "formfuelpreview",
     "orientation": "default",
     "icon": "./assets/branding/form-fuel-icon.png",
@@ -11,8 +11,9 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 22,
+      "versionCode": 23,
       "package": "com.formandfuel.preview",
+      "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#000000",
@@ -66,6 +67,18 @@
         {
           "cameraPermission": "Allow Form & Fuel to take a photo of your meal to estimate calories and macros.",
           "photosPermission": "Allow Form & Fuel to pick a meal photo from your gallery to estimate calories and macros."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Form & Fuel to scan food barcodes and photograph meals."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow Form & Fuel to protect your health and training records with biometric unlock."
         }
       ],
       "@react-native-community/datetimepicker",

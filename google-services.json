@@ -4,17 +4,44 @@
     "project_id": "form-and-fuel",
     "storage_bucket": "form-and-fuel.firebasestorage.app"
   },
-  "client": [{
-    "client_info": {
-      "mobilesdk_app_id": "1:341518746868:android:31961bd6279f404fda8aa1",
-      "android_client_info": { "package_name": "com.formandfuel.preview" }
-    },
-    "oauth_client": [{
-      "client_id": "341518746868-92h7urmdvvcqj9slg0d2iipjlg979r80.apps.googleusercontent.com",
-      "client_type": 3
-    }],
-    "api_key": [{ "current_key": "AIzaSyB_saR17ESa0Zr68UgE9AL0zXJGMQBZVDI" }],
-    "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
-  }],
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:341518746868:android:31961bd6279f404fda8aa1",
+        "android_client_info": {
+          "package_name": "com.formandfuel.preview"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "341518746868-fmr46fn2fasssmra539l4v0e7via3kis.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.formandfuel.preview",
+            "certificate_hash": "5443276ec9f893a44b9c581168679e08877f8d3f"
+          }
+        },
+        {
+          "client_id": "341518746868-92h7urmdvvcqj9slg0d2iipjlg979r80.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBvBTshOZx38DlcY2pqbxgz28hattUn30c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "341518746868-92h7urmdvvcqj9slg0d2iipjlg979r80.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
   "configuration_version": "1"
 }

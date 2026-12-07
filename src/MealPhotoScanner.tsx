@@ -11,10 +11,12 @@ import {
 import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import { File as ExpoFile } from "expo-file-system";
-import { Camera, ImageIcon, RotateCcw, Sparkles } from "./icons";
+import { CameraView, useCameraPermissions } from "expo-camera";
+import { Camera, ImageIcon, RotateCcw, ScanBarcode, Sparkles } from "./icons";
 import { useStore } from "./store";
 import { localDate, Meal, targetsFor, uid, validDate } from "./model";
 import { getAiScanCount, incrementAiScanCount } from "./ai-usage";
+import { lookupMealByBarcode } from "./barcode-lookup";
 import {
   normalizeDecimalInput,
   parseEditorNumber as parseNumber,
@@ -41,7 +43,7 @@ import {
 import { font } from "./typography";
 import { metricPalette } from "./metric-palette";
 
-export type MealScanMode = "photo" | "describe";
+export type MealScanMode = "photo" | "describe" | "barcode";
 
 type CapturedPhoto = {
   previewUri: string;
@@ -124,6 +126,10 @@ export function MealPhotoScanner({
   const [mode, setMode] = useState<MealScanMode>(initialMode);
   const [photo, setPhoto] = useState<CapturedPhoto | null>(null);
   const [description, setDescription] = useState("");
+  const [barcodeInput, setBarcodeInput] = useState("");
+  const [scannerOpen, setScannerOpen] = useState(true);
+  const lastBarcodeRef = useRef<string | null>(null);
+  const [camPermission, requestCamPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState("");
   const [baseEstimate, setBaseEstimate] = useState<MealPhotoEstimate | null>(
@@ -166,9 +172,13 @@ export function MealPhotoScanner({
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    onDirtyChange?.(!!baseEstimate?.isFood || description.trim().length > 0);
+    onDirtyChange?.(
+      !!baseEstimate?.isFood ||
+        description.trim().length > 0 ||
+        barcodeInput.trim().length > 0,
+    );
     return () => onDirtyChange?.(false);
-  }, [baseEstimate, description, onDirtyChange]);
+  }, [baseEstimate, description, barcodeInput, onDirtyChange]);
 
   useEffect(() => {
     return () => {
@@ -250,7 +260,9 @@ export function MealPhotoScanner({
     setBaseEstimate(null);
     setHint("");
     setPortion(1);
-    if (next === "describe") setPhoto(null);
+    lastBarcodeRef.current = null;
+    setScannerOpen(true);
+    if (next !== "photo") setPhoto(null);
   }
 
   function applyEstimate(est: MealPhotoEstimate, mult: number) {
@@ -341,6 +353,37 @@ export function MealPhotoScanner({
         err instanceof Error
           ? err.message
           : "Couldn't calculate that meal right now.",
+      );
+    } finally {
+      if (scanAbort.current === controller) scanAbort.current = null;
+      if (scanSeq.current === seq) setScanning(false);
+    }
+  }
+
+  async function runBarcodeScan(rawCode: string) {
+    Keyboard.dismiss();
+    scanAbort.current?.abort();
+    const controller = new AbortController();
+    scanAbort.current = controller;
+    const seq = ++scanSeq.current;
+    setBarcodeInput(rawCode.trim());
+    setScanning(true);
+    setScanError("");
+    setFormError("");
+    try {
+      const estimate = await lookupMealByBarcode(rawCode, controller.signal);
+      if (scanSeq.current !== seq) return;
+      setBaseEstimate(estimate);
+      applyEstimate(estimate, 1);
+      setScannerOpen(false);
+    } catch (err) {
+      if (scanSeq.current !== seq) return;
+      lastBarcodeRef.current = null;
+      setBaseEstimate(null);
+      setScanError(
+        err instanceof Error
+          ? err.message
+          : "Couldn't look up that barcode right now.",
       );
     } finally {
       if (scanAbort.current === controller) scanAbort.current = null;
@@ -527,7 +570,7 @@ export function MealPhotoScanner({
           </T>
         </Row>
       )}
-      {/* Photo | Describe segmented toggle */}
+      {/* Photo | Describe | Barcode segmented toggle */}
       <View
         accessibilityRole="tablist"
         style={{
@@ -544,6 +587,7 @@ export function MealPhotoScanner({
           [
             { id: "photo", label: "Photo", Icon: Camera },
             { id: "describe", label: "Describe", Icon: Sparkles },
+            { id: "barcode", label: "Barcode", Icon: ScanBarcode },
           ] as const
         ).map(({ id, label, Icon }) => {
           const active = mode === id;
@@ -834,6 +878,181 @@ export function MealPhotoScanner({
         </Row>
       )}
 
+      {/* ==================== BARCODE MODE ==================== */}
+      {mode === "barcode" && (
+        <Panel style={{ gap: 12 }}>
+          {Platform.OS !== "web" && !scaledPreview && scannerOpen && (
+            !camPermission?.granted ? (
+              <View style={{ gap: 10 }}>
+                <T kind="small" style={{ color: C.muted }}>
+                  Allow camera access to scan packaged food barcodes, or type the
+                  barcode digits below.
+                </T>
+                <Button
+                  primary
+                  fullWidth
+                  icon={<ScanBarcode size={15} color={C.bg} />}
+                  label="Enable camera for barcode scan"
+                  onPress={() => void requestCamPermission()}
+                />
+              </View>
+            ) : (
+              <View style={{ gap: 8 }}>
+                <View
+                  style={{
+                    height: 220,
+                    borderRadius: 14,
+                    overflow: "hidden",
+                    borderWidth: 1,
+                    borderColor: C.line,
+                    backgroundColor: "#000",
+                  }}
+                >
+                  <CameraView
+                    style={{ flex: 1 }}
+                    facing="back"
+                    barcodeScannerSettings={{
+                      barcodeTypes: [
+                        "ean13",
+                        "ean8",
+                        "upc_a",
+                        "upc_e",
+                        "code128",
+                      ],
+                    }}
+                    onBarcodeScanned={({ data }) => {
+                      if (
+                        !scanning &&
+                        data &&
+                        lastBarcodeRef.current !== data
+                      ) {
+                        lastBarcodeRef.current = data;
+                        void runBarcodeScan(data);
+                      }
+                    }}
+                  />
+                </View>
+                <Row style={{ justifyContent: "space-between", gap: 8 }}>
+                  <T kind="small" style={{ color: C.faint, flex: 1 }}>
+                    Point camera at an EAN or UPC food barcode
+                  </T>
+                  <Button
+                    compact
+                    variant="ghost"
+                    label="Hide camera"
+                    onPress={() => setScannerOpen(false)}
+                  />
+                </Row>
+              </View>
+            )
+          )}
+          {Platform.OS !== "web" && !scaledPreview && !scannerOpen && (
+            <Button
+              compact
+              icon={<ScanBarcode size={14} color={C.ink} />}
+              label="Open camera scanner"
+              onPress={() => {
+                lastBarcodeRef.current = null;
+                setScannerOpen(true);
+              }}
+            />
+          )}
+          <Field
+            label="Barcode number (EAN / UPC)"
+            value={barcodeInput}
+            onChangeText={setBarcodeInput}
+            keyboardType="number-pad"
+            placeholder="e.g. 5449000000996"
+            maxLength={20}
+          />
+          <Button
+            primary={!scaledPreview}
+            fullWidth
+            testID="barcode-lookup"
+            disabled={!barcodeInput.trim() || scanning}
+            icon={
+              scanning ? (
+                <ActivityIndicator
+                  size="small"
+                  color={!scaledPreview ? C.bg : C.ink}
+                />
+              ) : (
+                <ScanBarcode
+                  size={15}
+                  color={!scaledPreview ? C.bg : C.ink}
+                />
+              )
+            }
+            label={
+              scanning
+                ? "Looking up barcode…"
+                : scaledPreview
+                  ? "Look up another code"
+                  : "Look up barcode"
+            }
+            onPress={() => {
+              if (barcodeInput.trim()) void runBarcodeScan(barcodeInput.trim());
+            }}
+          />
+          {!scaledPreview && !scanning && (
+            <Button
+              compact
+              variant="ghost"
+              label="Enter meal manually instead"
+              onPress={() => {
+                Keyboard.dismiss();
+                onManual();
+              }}
+            />
+          )}
+        </Panel>
+      )}
+
+      {/* Status banner for Barcode mode */}
+      {mode === "barcode" && !scanning && scaledPreview && (
+        <Row
+          style={{
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderRadius: 14,
+            backgroundColor: C.surface,
+            borderWidth: 1,
+            borderColor: C.line,
+            gap: 10,
+          }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Row style={{ justifyContent: "flex-start", gap: 6 }}>
+              <ScanBarcode size={13} color={C.success} />
+              <T
+                kind="small"
+                style={{ color: C.success, fontFamily: font.semibold }}
+              >
+                Open Food Facts match
+              </T>
+            </Row>
+            {!!baseEstimate?.servingDescription && (
+              <T kind="small" style={{ color: C.muted }}>
+                {baseEstimate.servingDescription}
+              </T>
+            )}
+          </View>
+          {Platform.OS !== "web" && (
+            <Button
+              compact
+              icon={<ScanBarcode size={13} color={C.ink} />}
+              label="Scan another"
+              onPress={() => {
+                lastBarcodeRef.current = null;
+                setBaseEstimate(null);
+                setScanError("");
+                setScannerOpen(true);
+              }}
+            />
+          )}
+        </Row>
+      )}
+
       {/* Error / Non-food message */}
       {!!scanError && !scanning && (
         <Panel style={{ gap: 12 }}>
@@ -854,6 +1073,31 @@ export function MealPhotoScanner({
                   label="Gallery"
                   onPress={triggerGallery}
                 />
+              </>
+            ) : mode === "barcode" ? (
+              <>
+                <Button
+                  primary
+                  compact
+                  icon={<ScanBarcode size={14} color={C.bg} />}
+                  label="Retry barcode"
+                  disabled={!barcodeInput.trim()}
+                  onPress={() => {
+                    if (barcodeInput.trim())
+                      void runBarcodeScan(barcodeInput.trim());
+                  }}
+                />
+                {Platform.OS !== "web" && (
+                  <Button
+                    compact
+                    label="Scan again"
+                    onPress={() => {
+                      lastBarcodeRef.current = null;
+                      setScanError("");
+                      setScannerOpen(true);
+                    }}
+                  />
+                )}
               </>
             ) : (
               <Button
@@ -885,7 +1129,9 @@ export function MealPhotoScanner({
                 {portion === 1
                   ? mode === "photo"
                     ? "Full visible plate"
-                    : "As described"
+                    : mode === "barcode"
+                      ? "Single package serving"
+                      : "As described"
                   : `${portion}× serving`}
               </T>
             </Row>

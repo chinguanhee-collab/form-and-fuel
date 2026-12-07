@@ -42,6 +42,7 @@ import { useReducedMotion } from "./motion";
 import { AccountProvider, useAccount } from "./account";
 import { HealthConnectProvider } from "./HealthConnect";
 import { GoogleHealthAuto } from "./GoogleHealthAuto";
+import { BiometricGate } from "./BiometricGate";
 import { WebAppRuntime, WebUpdateNotice } from "./WebAppInstall";
 import { font } from "./typography";
 import { motionEase, motionTiming } from "./motion-tokens";
@@ -316,10 +317,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const showBanner =
     state.sample || saveStatus === "error" || cloudStatus === "conflict";
   return (
-    <SafeAreaView
-      style={{ flex: 1, backgroundColor: C.bg }}
-      edges={["top", "left", "right", "bottom"]}
-    >
+    <BiometricGate key={localAvailable ? "loaded" : "boot"}>
+      <SafeAreaView
+        style={{ flex: 1, backgroundColor: C.bg }}
+        edges={["top", "left", "right", "bottom"]}
+      >
       {Platform.OS === "web" &&
         React.createElement(
           "style",
@@ -628,6 +630,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         />
       )}
     </SafeAreaView>
+    </BiometricGate>
   );
 }
 function Brand() {
