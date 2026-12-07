@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  BackHandler,
   Platform,
   Pressable,
   View,
@@ -37,7 +38,7 @@ const STORAGE_KEY = "form-fuel-camera-bubble-pos-v1";
 const BUBBLE_SIZE = 58;
 const EDGE_MARGIN = 14;
 const HOLD_DELAY_MS = 240;
-const DRAG_THRESHOLD_PX = 8;
+const DRAG_THRESHOLD_PX = Platform.OS === "web" ? 8 : 14;
 const SWIPE_ACTIVATION_PX = 24;
 
 function clamp(value: number, min: number, max: number) {
@@ -53,7 +54,9 @@ function computeRadialOptions(
   const cx = bubbleX + BUBBLE_SIZE / 2;
   const cy = bubbleY + BUBBLE_SIZE / 2;
   const dirX = cx > boundsW / 2 ? -1 : 1;
-  const radius = Math.min(118, Math.max(94, boundsW * 0.28));
+  const radius = Math.min(118, Math.max(82, Math.min(boundsW, boundsH) * 0.28));
+  const minOy = boundsH < 460 ? 54 : 96;
+  const maxOy = Math.max(minOy, boundsH - (boundsH < 460 ? 64 : 122));
 
   let anglesDeg: [number, number, number];
   if (cy < 195) {
@@ -77,11 +80,7 @@ function computeRadialOptions(
       44,
       Math.max(44, boundsW - 44),
     );
-    const oy = clamp(
-      cy + Math.sin(rad) * radius,
-      96,
-      Math.max(96, boundsH - 122),
-    );
+    const oy = clamp(cy + Math.sin(rad) * radius, minOy, maxOy);
     return { ...spec, cx: ox, cy: oy };
   });
 }
@@ -166,7 +165,7 @@ export function CameraShutterBubble({
 
   const minX = EDGE_MARGIN;
   const maxX = Math.max(minX, bounds.width - BUBBLE_SIZE - EDGE_MARGIN);
-  const minY = 74;
+  const minY = desktop ? 74 : 108;
   const maxY = Math.max(
     minY + 1,
     bounds.height - (desktop ? 38 : 108) - BUBBLE_SIZE,
@@ -217,7 +216,7 @@ export function CameraShutterBubble({
     minY: number;
     maxY: number;
     holdTimer: ReturnType<typeof setTimeout> | null;
-    chargeTimer: ReturnType<typeof setInterval> | null;
+    chargeRaf: number | null;
     options: RadialOption[];
     pickedId: CameraBubbleAction | null;
   }>({
@@ -230,10 +229,10 @@ export function CameraShutterBubble({
     boundsH: 0,
     minX: EDGE_MARGIN,
     maxX: EDGE_MARGIN,
-    minY: 74,
+    minY: 108,
     maxY: 600,
     holdTimer: null,
-    chargeTimer: null,
+    chargeRaf: null,
     options: [],
     pickedId: null,
   });
@@ -244,14 +243,30 @@ export function CameraShutterBubble({
       clearTimeout(g.holdTimer);
       g.holdTimer = null;
     }
-    if (g.chargeTimer) {
-      clearInterval(g.chargeTimer);
-      g.chargeTimer = null;
+    if (g.chargeRaf !== null) {
+      cancelAnimationFrame(g.chargeRaf);
+      g.chargeRaf = null;
     }
     setChargePct(0);
   }
 
   useEffect(() => () => stopHoldTimers(), []);
+
+  useEffect(() => {
+    if (phase === "idle") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      stopHoldTimers();
+      gestureRef.current.mode = "idle";
+      gestureRef.current.pickedId = null;
+      setDragPos(null);
+      setPhase("idle");
+      setActiveOption(null);
+      setTetherPoint(null);
+      setRadialOpts([]);
+      return true;
+    });
+    return () => sub.remove();
+  }, [phase]);
 
   function handleResponderGrant(e: GestureResponderEvent) {
     stopHoldTimers();
@@ -276,10 +291,17 @@ export function CameraShutterBubble({
     setTetherPoint(null);
 
     const startedAt = Date.now();
-    g.chargeTimer = setInterval(() => {
-      const pct = clamp((Date.now() - startedAt) / HOLD_DELAY_MS, 0, 1);
-      setChargePct(pct);
-    }, 16);
+    let lastDraw = 0;
+    const tick = () => {
+      if (gestureRef.current.mode !== "pending") return;
+      const now = Date.now();
+      if (now - lastDraw >= 32) {
+        lastDraw = now;
+        setChargePct(clamp((now - startedAt) / HOLD_DELAY_MS, 0, 1));
+      }
+      gestureRef.current.chargeRaf = requestAnimationFrame(tick);
+    };
+    g.chargeRaf = requestAnimationFrame(tick);
 
     g.holdTimer = setTimeout(() => {
       if (g.mode !== "pending") return;
@@ -382,6 +404,15 @@ export function CameraShutterBubble({
       return;
     }
 
+    if (finishedMode === "radial" && !picked) {
+      if (Math.hypot(dx, dy) < SWIPE_ACTIVATION_PX) {
+        // Latch radial menu open so users can tap a button directly (or TalkBack).
+        setActiveOption(null);
+        setTetherPoint(null);
+        return;
+      }
+    }
+
     setPhase("idle");
     setActiveOption(null);
     setTetherPoint(null);
@@ -465,7 +496,7 @@ export function CameraShutterBubble({
                 : "rgba(255,255,255,0.45)"
             }
             strokeWidth={activeOption ? 3 : 2}
-            strokeDasharray={activeOption ? undefined : "4 5"}
+            strokeDasharray={activeOption ? "none" : "4 5"}
             strokeLinecap="round"
           />
           <Circle
@@ -605,6 +636,8 @@ export function CameraShutterBubble({
                       : "drop-shadow(0 12px 24px rgba(239,89,104,0.4))",
                 } as any)
               : {
+                  borderRadius: BUBBLE_SIZE / 2,
+                  backgroundColor: "#ef5968",
                   shadowColor: "#ef5968",
                   shadowOffset: { width: 0, height: 8 },
                   shadowOpacity: 0.42,

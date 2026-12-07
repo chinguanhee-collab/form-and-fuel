@@ -1,4 +1,4 @@
-import { localDate, shiftDate, type AppState, type Session } from "./model";
+import { shiftDate, type AppState, type Session } from "./model";
 import { watchExerciseTypeName, type WatchWorkout } from "./health-workouts";
 import type { HeartSample } from "./heart-rate-detail";
 
@@ -138,24 +138,34 @@ export function restingHeartDelta(
   return { average, delta, label };
 }
 
-/** Matches a watch strength session to a completed Form & Fuel session on the same day. */
+/** Matches a watch strength session to a completed Form & Fuel session within 90 minutes. */
 export function matchedStrengthSession(
   state: AppState,
   workout: WatchWorkout,
 ): Session | null {
   if (watchCategory(workout) !== "strength") return null;
-  const day = localDate(new Date(workout.startTime));
-  const candidates = state.sessions.filter(
-    (s) => s.completedAt !== null && s.date === day,
-  );
+  const watchStart = Date.parse(workout.startTime);
+  const watchEnd = Date.parse(workout.endTime);
+  if (!Number.isFinite(watchStart) || !Number.isFinite(watchEnd)) return null;
+  const watchMid = (watchStart + watchEnd) / 2;
+  const MAX_GAP_MS = 90 * 60 * 1000;
+  const candidates = state.sessions
+    .filter((s) => s.completedAt !== null)
+    .map((s) => {
+      const sStart = s.startedAt;
+      const sEnd = s.completedAt ?? s.startedAt;
+      const overlap = Math.min(watchEnd, sEnd) - Math.max(watchStart, sStart);
+      const midDiff = Math.abs((sStart + sEnd) / 2 - watchMid);
+      return { session: s, overlap, midDiff };
+    })
+    .filter((c) => c.overlap > 0 || c.midDiff <= MAX_GAP_MS);
   if (!candidates.length) return null;
-  const watchMid =
-    (Date.parse(workout.startTime) + Date.parse(workout.endTime)) / 2;
-  return candidates.sort((a, b) => {
-    const midA = (a.startedAt + (a.completedAt ?? a.startedAt)) / 2;
-    const midB = (b.startedAt + (b.completedAt ?? b.startedAt)) / 2;
-    return Math.abs(midA - watchMid) - Math.abs(midB - watchMid);
-  })[0];
+  candidates.sort((a, b) => {
+    if (a.overlap > 0 !== b.overlap > 0) return a.overlap > 0 ? -1 : 1;
+    if (a.overlap !== b.overlap) return b.overlap - a.overlap;
+    return a.midDiff - b.midDiff;
+  });
+  return candidates[0].session;
 }
 
 /** Drop from peak in the final 3 minutes to the last reading (useful for HIIT/cardio). */
@@ -178,12 +188,13 @@ export function sessionHeartChange(samples?: HeartSample[]): number | null {
   return Math.round(last - first);
 }
 
-/** Projects lat/lng route points into an SVG polyline with aspect-ratio correction. */
+/** Projects lat/lng route points into a simplified SVG polyline with aspect-ratio correction. */
 export function projectRoutePoints(
   points: RoutePoint[],
   width: number,
   height: number,
   pad = 16,
+  maxPoints = 300,
 ): { polyline: string; start: { x: number; y: number }; end: { x: number; y: number } } | null {
   const valid = points.filter(
     (p) =>
@@ -193,10 +204,20 @@ export function projectRoutePoints(
       Math.abs(p.lng) <= 180,
   );
   if (valid.length < 2) return null;
+  let sampled = valid;
+  if (valid.length > maxPoints && maxPoints >= 2) {
+    const out: RoutePoint[] = [];
+    const step = (valid.length - 1) / (maxPoints - 1);
+    for (let i = 0; i < maxPoints - 1; i++) {
+      out.push(valid[Math.round(i * step)]);
+    }
+    out.push(valid[valid.length - 1]);
+    sampled = out;
+  }
   const avgLat =
-    valid.reduce((sum, p) => sum + p.lat, 0) / valid.length;
+    sampled.reduce((sum, p) => sum + p.lat, 0) / sampled.length;
   const cosLat = Math.max(0.15, Math.cos((avgLat * Math.PI) / 180));
-  const projected = valid.map((p) => ({ x: p.lng * cosLat, y: -p.lat }));
+  const projected = sampled.map((p) => ({ x: p.lng * cosLat, y: -p.lat }));
   let minX = Infinity,
     maxX = -Infinity,
     minY = Infinity,

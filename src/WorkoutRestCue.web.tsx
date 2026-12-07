@@ -60,6 +60,7 @@ export function WorkoutRestCue({
   alertKey,
   restUntil,
   nextExerciseName,
+  silent = false,
   children,
 }: {
   ready: boolean;
@@ -67,6 +68,7 @@ export function WorkoutRestCue({
   alertKey: string;
   restUntil?: number | null;
   nextExerciseName?: string;
+  silent?: boolean;
   children: React.ReactNode;
 }) {
   const reduced = useReducedMotion();
@@ -74,12 +76,12 @@ export function WorkoutRestCue({
   const started = useRef<string | null>(null);
   const cued = useRef<string | null>(null);
   useEffect(() => {
-    if (!ready || !visible || cued.current === alertKey) return;
+    if (silent || !ready || !visible || cued.current === alertKey) return;
     cued.current = alertKey;
     fireRestAudioAndHaptics();
-  }, [ready, visible, alertKey]);
+  }, [silent, ready, visible, alertKey]);
   useEffect(() => {
-    if (restUntil == null || cued.current === alertKey) return;
+    if (silent || restUntil == null || cued.current === alertKey) return;
     const trigger = () => {
       if (cued.current === alertKey || Date.now() < restUntil) return;
       cued.current = alertKey;
@@ -98,12 +100,13 @@ export function WorkoutRestCue({
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [restUntil, alertKey, nextExerciseName]);
+  }, [silent, restUntil, alertKey, nextExerciseName]);
   useEffect(() => {
     const element = overlay.current as unknown as HTMLElement | null;
     if (!element) return;
-    element.style.opacity = ready ? "1" : "0";
-    if (!ready || !visible || reduced || started.current === alertKey) return;
+    element.style.opacity = ready && !silent ? "1" : "0";
+    if (silent || !ready || !visible || reduced || started.current === alertKey)
+      return;
     if (typeof element.animate !== "function") return;
     element.style.opacity = "0";
     let animation: Animation | undefined;
@@ -129,13 +132,13 @@ export function WorkoutRestCue({
       cancelAnimationFrame(frame);
       animation?.cancel();
     };
-  }, [ready, visible, reduced, alertKey]);
+  }, [silent, ready, visible, reduced, alertKey]);
   return (
     <View
       testID="workout-rest-surface"
       style={[
         styles.surface,
-        ready
+        ready && !silent
           ? {
               backgroundColor: "rgba(32, 10, 14, 0.24)",
               paddingHorizontal: 14,
@@ -150,7 +153,10 @@ export function WorkoutRestCue({
         pointerEvents="none"
         style={[
           StyleSheet.absoluteFill,
-          { backgroundColor: "rgba(239, 68, 68, 0.28)", opacity: ready ? 1 : 0 },
+          {
+            backgroundColor: "rgba(239, 68, 68, 0.28)",
+            opacity: ready && !silent ? 1 : 0,
+          },
         ]}
       />
       {children}

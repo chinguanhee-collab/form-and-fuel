@@ -72,6 +72,7 @@ export function createCloudSync(options: CloudSyncOptions) {
   let initialization: Promise<CloudResult> | null = null;
   let flushing: Promise<CloudResult> | null = null;
   let resolving: Promise<CloudResult> | null = null;
+  let lastAttemptedSent: { revision: number; state: AppState } | null = null;
 
   function result(): CloudResult {
     return {
@@ -129,6 +130,7 @@ export function createCloudSync(options: CloudSyncOptions) {
   function accept(remote: CloudCopy) {
     current = remote.state ?? emptyState();
     conflict = undefined;
+    lastAttemptedSent = null;
     initialized = true;
     meta({ revision: remote.revision, dirty: false });
     report("saved");
@@ -147,6 +149,16 @@ export function createCloudSync(options: CloudSyncOptions) {
     } else if (metadata.dirty && remote.revision === metadata.revision) {
       // The local changes still have the remote revision they were based on.
       conflict = undefined;
+    } else if (
+      metadata.dirty &&
+      lastAttemptedSent &&
+      remote.revision === lastAttemptedSent.revision + 1 &&
+      equal(remote.state, lastAttemptedSent.state)
+    ) {
+      // A prior write succeeded after timeout; advance cleanly and upload newer local edits.
+      lastAttemptedSent = null;
+      conflict = undefined;
+      meta({ revision: remote.revision, dirty: true });
     } else if (!metadata.dirty && remote.revision > metadata.revision) {
       accept(remote);
     } else {
@@ -167,17 +179,20 @@ export function createCloudSync(options: CloudSyncOptions) {
   async function flush(): Promise<CloudResult> {
     if (flushing) return flushing;
     let endedAtMutation = mutations;
+    let endedAtRequested = requestedMutation;
     flushing = Promise.resolve()
       .then(async () => {
         while (canUpload()) {
           const sent = clone(current);
           const revision = metadata.revision;
+          lastAttemptedSent = { revision, state: sent };
           report("saving");
           try {
             const nextRevision = await options.write(revision, clone(sent));
             if (disposed) break;
             if (nextRevision !== revision + 1 || !validRevision(nextRevision))
               throw Error("Invalid cloud write revision.");
+            lastAttemptedSent = null;
             meta({ revision: nextRevision, dirty: !equal(current, sent) });
             if (!metadata.dirty) report("saved");
           } catch (writeError) {
@@ -205,10 +220,13 @@ export function createCloudSync(options: CloudSyncOptions) {
               if (sameAsRemote(remote)) {
                 accept(remote);
               } else if (
-                equal(remote.state, sent) &&
-                remote.revision === revision + 1
+                (equal(remote.state, sent) && remote.revision === revision + 1) ||
+                (lastAttemptedSent &&
+                  remote.revision === lastAttemptedSent.revision + 1 &&
+                  equal(remote.state, lastAttemptedSent.state))
               ) {
                 // Our earlier snapshot arrived; newer local edits are still pending.
+                lastAttemptedSent = null;
                 meta({ revision: remote.revision, dirty: true });
                 continue;
               } else if (remote.revision !== revision) {
@@ -229,13 +247,19 @@ export function createCloudSync(options: CloudSyncOptions) {
           }
         }
         endedAtMutation = mutations;
+        endedAtRequested = requestedMutation;
         return result();
       })
       .then(
         () => {
           flushing = null;
           // A save can arrive between the loop finishing and this promise settling.
-          if (canUpload() && mutations !== endedAtMutation) return flush();
+          if (
+            canUpload() &&
+            (mutations !== endedAtMutation ||
+              requestedMutation !== endedAtRequested)
+          )
+            return flush();
           return result();
         },
         (error) => {

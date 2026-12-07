@@ -12,6 +12,7 @@ export function createSaveQueue(
   let persisted = 0;
   let running: Promise<void> | null = null;
   let revision = 0;
+  let failed = false;
   async function drain() {
     while (pending) {
       const snapshot = pending;
@@ -19,41 +20,52 @@ export function createSaveQueue(
       try {
         await write(snapshot.value);
         persisted = snapshot.revision;
+        failed = false;
         if (latest?.revision === persisted) status("saved");
       } catch {
         if (!pending) {
+          failed = true;
           status("error");
           break;
         }
       }
     }
   }
-  function run() {
+  function run(): Promise<void> {
     if (!running) {
       // Schedule a microtask so several changes in the same event coalesce.
-      running = Promise.resolve()
-        .then(drain)
-        .finally(() => {
+      running = (async () => {
+        await Promise.resolve();
+        try {
+          await drain();
+        } finally {
           running = null;
-          if (pending) void run();
-        });
+        }
+        if (pending && !failed) {
+          await run();
+        }
+      })();
     }
     return running;
   }
   return {
     save(value: string) {
-      if (latest?.value === value && persisted === latest.revision) return;
+      if (latest?.value === value && !failed) return;
       latest = { revision: ++revision, value };
       pending = latest;
+      failed = false;
       status("saving");
       void run();
     },
     async flush() {
-      if (latest && latest.revision !== persisted) {
+      if (failed && latest && latest.revision !== persisted) {
         pending = latest;
+        failed = false;
         status("saving");
       }
-      await run();
+      while (running || (pending && !failed)) {
+        await run();
+      }
       return !latest || persisted === latest.revision;
     },
   };

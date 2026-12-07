@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Keyboard, View } from "react-native";
 import { parseEditorNumber } from "./editor-core";
 import { exerciseById } from "./library";
@@ -179,7 +179,15 @@ export function TargetCalculator({
 const durations = [20, 30, 45, 60] as const;
 type RoutineOptions = Parameters<typeof suggestRoutines>[0];
 
-export function SuggestedRoutineForm({ onClose }: { onClose: () => void }) {
+export function SuggestedRoutineForm({
+  onClose,
+  onPlanDirtyChange,
+  onRegisterBackStep,
+}: {
+  onClose: () => void;
+  onPlanDirtyChange?: (dirty: boolean) => void;
+  onRegisterBackStep?: (handler: (() => boolean) | null) => void;
+}) {
   const { state, dispatch } = useStore();
   const [goal, setGoal] = useState(profileGoal(state.profile.goal));
   const [experience, setExperience] =
@@ -194,6 +202,24 @@ export function SuggestedRoutineForm({ onClose }: { onClose: () => void }) {
   );
   const [error, setError] = useState("");
   const saving = useRef(false);
+
+  useEffect(() => {
+    onPlanDirtyChange?.(!!plan);
+    return () => onPlanDirtyChange?.(false);
+  }, [plan, onPlanDirtyChange]);
+
+  useEffect(() => {
+    if (!onRegisterBackStep) return;
+    if (!plan) {
+      onRegisterBackStep(null);
+      return;
+    }
+    onRegisterBackStep(() => {
+      setPlan(null);
+      return true;
+    });
+    return () => onRegisterBackStep(null);
+  }, [plan, onRegisterBackStep]);
 
   function generate() {
     try {

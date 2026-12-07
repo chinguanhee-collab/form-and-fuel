@@ -134,11 +134,24 @@ function Region({
       },
     })
   ) : (
-    <Path
-      {...props}
-      onPress={activate}
-      accessible={primary}
-      accessibilityLabel={`${label}${selected ? ", selected" : ""}`}
-    />
+    <>
+      <Path
+        {...props}
+        onPress={activate}
+        accessible={primary}
+        accessibilityLabel={`${label}${selected ? ", selected" : ""}`}
+      />
+      <Path
+        d={props.d}
+        transform={props.transform}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={18}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        accessible={false}
+        onPress={activate}
+      />
+    </>
   );
 }

@@ -11,6 +11,7 @@ import {
 export type WorkspaceSnapshot = {
   state: AppState;
   ready: boolean;
+  localReady?: boolean;
   error: string;
   saveStatus: SaveStatus;
   cloudStatus: CloudStatus | "local";
@@ -34,6 +35,7 @@ export function createWorkspace(options: Options) {
   let snapshot: WorkspaceSnapshot = {
     state: emptyState(),
     ready: false,
+    localReady: false,
     error: "",
     saveStatus: "saved",
     cloudStatus: options.remote ? "loading" : "local",
@@ -85,7 +87,9 @@ export function createWorkspace(options: Options) {
           update({
             cloudStatus: status,
             cloudMessage: message ?? "",
-            hasConflict: status === "conflict",
+            hasConflict:
+              status === "conflict" ||
+              (status === "loading" && !!cloudMeta?.requiresResolution),
           }),
         meta: (value) => {
           cloudMeta = value;
@@ -122,7 +126,7 @@ export function createWorkspace(options: Options) {
             cloudMeta = parsed.cloud;
           } else state = decodeState(raw);
         }
-        update({ state });
+        update({ state, localReady: true, error: "" });
         loaded = true;
         if (sync) {
           // Sample workspaces are never imported into a Google account.
@@ -256,8 +260,16 @@ export function createWorkspace(options: Options) {
     }
     return true;
   }
-  async function retryCloud() {
+  async function retryCloud(onlyIfNeeded = false) {
     if (!sync || !loaded) return;
+    if (
+      onlyIfNeeded &&
+      snapshot.cloudStatus === "saved" &&
+      !cloudMeta?.dirty &&
+      !snapshot.hasConflict
+    ) {
+      return;
+    }
     if (cloudTimer) {
       clearTimeout(cloudTimer);
       cloudTimer = null;

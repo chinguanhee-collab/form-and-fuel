@@ -18,7 +18,7 @@ type StoreActions = {
   storageKey: string;
   flush: () => Promise<boolean>;
   flushCloud: () => Promise<boolean>;
-  retryCloud: () => Promise<void>;
+  retryCloud: (onlyIfNeeded?: boolean) => Promise<void>;
   resolveCloud: (choice: "local" | "remote") => Promise<void>;
   importGuest: () => Promise<void>;
 };
@@ -66,15 +66,14 @@ export function StoreProvider({
   useEffect(() => {
     void workspace.start();
     return () => {
-      void workspace.flush();
-      workspace.dispose();
+      void workspace.flush().finally(() => workspace.dispose());
     };
   }, [workspace]);
   useEffect(() => {
     const sub = NativeAppState.addEventListener("change", (next) => {
       if (next === "active") {
         workspace.retry();
-        if (accountId) void workspace.retryCloud();
+        if (accountId) void workspace.retryCloud(true);
       } else void workspace.flush();
     });
     if (Platform.OS !== "web" || typeof window === "undefined") {
@@ -82,7 +81,7 @@ export function StoreProvider({
     }
     const onOnline = () => {
       workspace.retry();
-      if (accountId) void workspace.retryCloud();
+      if (accountId) void workspace.retryCloud(true);
     };
     const onPageHide = () => {
       void workspace.flush();

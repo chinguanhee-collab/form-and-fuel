@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, useWindowDimensions, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { Check, Plus, RotateCcw, Sparkles } from "./icons";
 import {
@@ -30,7 +30,7 @@ const RING_COLORS = {
 };
 
 function ringRatio(value: number, goal: number): number {
-  if (!Number.isFinite(goal) || goal <= 0) return 0;
+  if (!Number.isFinite(value) || !Number.isFinite(goal) || goal <= 0) return 0;
   return Math.min(1, Math.max(0, value / goal));
 }
 
@@ -70,6 +70,7 @@ export function NutritionMacroRingsCard({
   onOpenTargets: () => void;
   onCalculateTargets: () => void;
 }) {
+  const narrow = useWindowDimensions().width < 380;
   const ringGoal = target ?? FALLBACK_RING_REF;
   const calOver = target ? total.calories > target.calories : false;
   const calStroke = calOver ? RING_COLORS.caloriesOver : RING_COLORS.calories;
@@ -77,27 +78,27 @@ export function NutritionMacroRingsCard({
     ? Math.round((total.calories / Math.max(1, target.calories)) * 100)
     : null;
 
-  const size = wide ? 124 : 114;
+  const size = wide ? 124 : narrow ? 98 : 114;
   const center = size / 2;
   const rings = [
     {
       key: "calories" as const,
-      r: wide ? 54 : 50,
-      strokeWidth: wide ? 8 : 7.5,
+      r: wide ? 54 : narrow ? 43 : 50,
+      strokeWidth: wide ? 8 : narrow ? 6.5 : 7.5,
       color: calStroke,
       ratio: ringRatio(total.calories, ringGoal.calories),
     },
     {
       key: "protein" as const,
-      r: wide ? 43 : 40,
-      strokeWidth: wide ? 7.5 : 7,
+      r: wide ? 43 : narrow ? 34 : 40,
+      strokeWidth: wide ? 7.5 : narrow ? 6.5 : 7,
       color: RING_COLORS.protein,
       ratio: ringRatio(total.protein, ringGoal.protein),
     },
     {
       key: "carbs" as const,
-      r: wide ? 32 : 30,
-      strokeWidth: wide ? 7.5 : 7,
+      r: wide ? 32 : narrow ? 25 : 30,
+      strokeWidth: wide ? 7.5 : narrow ? 6.5 : 7,
       color: RING_COLORS.carbs,
       ratio: ringRatio(total.carbs, ringGoal.carbs),
     },
@@ -144,7 +145,7 @@ export function NutritionMacroRingsCard({
 
   return (
     <Panel style={{ padding: 18, borderRadius: 22, gap: 14 }}>
-      <Row>
+      <Row style={{ flexWrap: "wrap", gap: 8 }}>
         <T
           kind="small"
           style={{
@@ -153,6 +154,7 @@ export function NutritionMacroRingsCard({
             letterSpacing: 0.7,
             fontSize: 11,
             fontFamily: font.semibold,
+            flexShrink: 1,
           }}
         >
           {target
@@ -293,6 +295,7 @@ export function NutritionMacroRingsCard({
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 7,
+                    flexShrink: 1,
                   }}
                 >
                   <View
@@ -301,21 +304,24 @@ export function NutritionMacroRingsCard({
                       height: 8,
                       borderRadius: 4,
                       backgroundColor: row.dotColor,
+                      flexShrink: 0,
                     }}
                   />
                   <T
                     kind="small"
+                    numberOfLines={1}
                     style={{
                       color: C.ink,
                       fontSize: 12.5,
                       fontFamily: font.medium,
+                      flexShrink: 1,
                     }}
                   >
                     {row.label}
                   </T>
                 </View>
 
-                <View style={{ alignItems: "flex-end" }}>
+                <View style={{ alignItems: "flex-end", flexShrink: 0 }}>
                   <T
                     kind="small"
                     style={{
@@ -413,6 +419,15 @@ export function WhatToEatNextCard({
   >({});
   const [aiLoading, setAiLoading] = useState(false);
   const [aiStatusNote, setAiStatusNote] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const reqIdRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const remaining = useMemo(
     () => remainingMacros(total, target),
@@ -438,30 +453,42 @@ export function WhatToEatNextCard({
   const suggestions = aiBySource[source] ?? localSuggestions;
 
   const handleRefreshIdeas = async () => {
-    const nextOffset = (offsetBySource[source] ?? 0) + 1;
-    setOffsetBySource((prev) => ({ ...prev, [source]: nextOffset }));
+    if (aiLoading) return;
+    const reqSource = source;
+    const nextOffset = (offsetBySource[reqSource] ?? 0) + 1;
+    const reqId = ++reqIdRef.current;
+    setOffsetBySource((prev) => ({ ...prev, [reqSource]: nextOffset }));
     setAiLoading(true);
     setAiStatusNote(null);
-    const result = await suggestNextMealsWithAI({
-      total,
-      target,
-      source,
-      userContext: { profile, targets: target },
-      existingMealNames: mealsToday.map((m) => m.name),
-      offset: nextOffset,
-    });
-    if (result.fromAI) {
-      setAiBySource((prev) => ({ ...prev, [source]: result.suggestions }));
-      setAiStatusNote("Fresh AI picks calibrated to your remaining macros");
-    } else {
-      setAiBySource((prev) => {
-        const next = { ...prev };
-        delete next[source];
-        return next;
+    try {
+      const result = await suggestNextMealsWithAI({
+        total,
+        target,
+        source: reqSource,
+        userContext: { profile, targets: target },
+        existingMealNames: mealsToday.map((m) => m.name),
+        offset: nextOffset,
       });
+      if (!mountedRef.current || reqIdRef.current !== reqId) return;
+      if (result.fromAI) {
+        setAiBySource((prev) => ({ ...prev, [reqSource]: result.suggestions }));
+        setAiStatusNote("Fresh AI picks calibrated to your remaining macros");
+      } else {
+        setAiBySource((prev) => {
+          const next = { ...prev };
+          delete next[reqSource];
+          return next;
+        });
+        setAiStatusNote("Showing curated Singapore picks for your gap");
+      }
+    } catch {
+      if (!mountedRef.current || reqIdRef.current !== reqId) return;
       setAiStatusNote("Showing curated Singapore picks for your gap");
+    } finally {
+      if (mountedRef.current && reqIdRef.current === reqId) {
+        setAiLoading(false);
+      }
     }
-    setAiLoading(false);
   };
 
   const gapSummary =

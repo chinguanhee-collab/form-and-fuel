@@ -175,8 +175,11 @@ export function workoutsForDay(
         continue;
       if (e <= start || s >= end) continue;
       const val = extract(item);
-      if (typeof val === "number" && Number.isFinite(val) && val > 0)
-        total += val;
+      if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+        const overlap = Math.max(0, Math.min(e, end) - Math.max(s, start));
+        const ratio = overlap / (e - s);
+        total += val * ratio;
+      }
     }
     return total;
   }

@@ -148,6 +148,7 @@ export function AccountPanel({
       );
     const uid = user?.uid;
     forgetHealthAccess();
+    await signOut();
     if (uid) {
       try {
         await clearChartCache(uid);
@@ -155,7 +156,6 @@ export function AccountPanel({
         /* Best-effort local chart cleanup on sign-out. */
       }
     }
-    await signOut();
   }
   const isEmpty = useMemo(
     () => JSON.stringify(state) === EMPTY_STATE_JSON,

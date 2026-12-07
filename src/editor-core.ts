@@ -1,5 +1,14 @@
 import type { AppState, LoggedSet } from "./model";
 
+/** Normalizes a decimal separator (converting a single comma to a dot for European/Android decimal-pad locales). */
+export function normalizeDecimalInput(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed.includes(".") && /^\d*,\d{1,2}$/.test(trimmed)) {
+    return trimmed.replace(",", ".");
+  }
+  return trimmed;
+}
+
 // Form fields accept ordinary decimal notation, not Number()'s hex or exponent syntax.
 export function parseEditorNumber(
   value: string,
@@ -7,7 +16,7 @@ export function parseEditorNumber(
   max: number,
   integer = false,
 ): number {
-  const text = value.trim();
+  const text = normalizeDecimalInput(value);
   const n = Number(text);
   if (
     !/^(?:\d+\.?\d*|\.\d+)$/.test(text) ||

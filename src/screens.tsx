@@ -82,8 +82,11 @@ import {
   lastPerformedLabel,
   sessionPrCount,
   sessionSummary,
+  watchWorkoutsHistory,
   weeklyStreak,
 } from "./training-insights";
+import { matchedStrengthSession } from "./watch-insights";
+import { useToday } from "./AppShell";
 import {
   CompactDatePill,
   countLabel,
@@ -187,6 +190,7 @@ function quickWorkoutSession(date: string): Session {
 }
 export function Today({ date, setDate, open, go }: ScreenProps) {
   const { state, dispatch } = useStore();
+  const currentToday = useToday();
   const wide = useWide();
   const { active, pending, completed, status } = dailyTraining(state, date);
   const { start, chooser } = useWorkoutStart(date, open);
@@ -221,8 +225,10 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
   return (
     <>
       <Heading
-        title={date === localDate() ? "Today" : "Your day"}
-        action={<CompactDatePill date={date} setDate={setDate} />}
+        title={date === currentToday ? "Today" : "Your day"}
+        action={
+          <CompactDatePill date={date} setDate={setDate} today={currentToday} />
+        }
       />
       {chooser}
       <DailyOverview date={date} open={open} go={go} />
@@ -482,7 +488,7 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
           <View style={{ flexDirection: "row", gap: 4 }}>
             {week.map((d) => {
               const selected = d === date,
-                isToday = d === localDate(),
+                isToday = d === currentToday,
                 hasWorkout = state.routines.some((r) =>
                   r.weekdays.includes(weekday(d)),
                 ),
@@ -588,7 +594,8 @@ function useWorkoutStart(date: string, open: ScreenProps["open"]) {
       open({ kind: "session", date: active.date, id: active.id });
       return;
     }
-    const r = state.routines.find((r) => r.id === id)!;
+    const r = state.routines.find((item) => item.id === id);
+    if (!r) return;
     const usedChoices = cleanRoutineChoices(
       r,
       confirmed ? choices : r.lastChoices,
@@ -667,6 +674,7 @@ function useWorkoutStart(date: string, open: ScreenProps["open"]) {
 }
 export function Training({ date, setDate, open, go }: ScreenProps) {
   const { state, dispatch } = useStore();
+  const currentToday = useToday();
   const wide = useWide();
   const active = activeSession(state);
   const { start, chooser, changeExercises } = useWorkoutStart(date, open);
@@ -684,9 +692,16 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
     "overview",
   );
   const [reordering, setReordering] = useState(false);
-  const completedCount = state.sessions.filter(
-    (session) => session.completedAt != null,
-  ).length;
+  const standaloneWatchCount = useMemo(
+    () =>
+      watchWorkoutsHistory(state).filter(
+        (item) => !matchedStrengthSession(state, item.workout),
+      ).length,
+    [state],
+  );
+  const completedCount =
+    state.sessions.filter((session) => session.completedAt != null).length +
+    standaloneWatchCount;
   const hasHistory = completedCount > 0;
   const week = weekDates(date);
   const selectedWeekday = weekday(date);
@@ -820,7 +835,7 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
         <View style={{ flexDirection: "row", gap: 4 }}>
           {week.map((d) => {
             const selected = d === date;
-            const isToday = d === localDate();
+            const isToday = d === currentToday;
             const planned = state.routines.some((r) =>
               r.weekdays.includes(weekday(d)),
             );
@@ -915,12 +930,12 @@ export function Training({ date, setDate, open, go }: ScreenProps) {
               accessibilityLabel={`Start ${scheduledToday[0].name}`}
               onPress={() => start(scheduledToday[0].id)}
             />
-          ) : date !== localDate() ? (
+          ) : date !== currentToday ? (
             <Button
               compact
               variant="subtle"
               label="Today"
-              onPress={() => setDate(localDate())}
+              onPress={() => setDate(currentToday)}
             />
           ) : null}
         </Row>
@@ -2035,10 +2050,11 @@ function ExerciseRow({
   onPress: () => void;
 }) {
   const { state } = useStore();
+  const currentToday = useToday();
   const e = exerciseById[id];
   const weightUnit = state.preferences?.weightUnit ?? "kg";
   const personalMeta = useMemo(() => {
-    const history = strengthHistory(state.sessions, id, localDate());
+    const history = strengthHistory(state.sessions, id, currentToday);
     const kind = trackingKind(id);
     let bestStr = "";
     if (history.length) {
@@ -2069,7 +2085,7 @@ function ExerciseRow({
     return [bestStr, routineName ? `In ${routineName}` : ""]
       .filter(Boolean)
       .join(" · ");
-  }, [state.sessions, state.routines, id, weightUnit]);
+  }, [state.sessions, state.routines, id, weightUnit, currentToday]);
   if (!e) return null;
   const picture = exercisePictureFor(id);
   return (
@@ -2134,6 +2150,7 @@ function ExerciseRow({
 }
 export function Nutrition({ date, setDate, open }: ScreenProps) {
   const { state, dispatch } = useStore(),
+    currentToday = useToday(),
     wide = useWide(),
     target = targetsFor(state, date),
     total = totalsFor(state, date),
@@ -2161,7 +2178,9 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
     <>
       <Heading
         title="Nutrition"
-        sub={<CompactDatePill date={date} setDate={setDate} />}
+        sub={
+          <CompactDatePill date={date} setDate={setDate} today={currentToday} />
+        }
         action={
           <Button
             primary
@@ -2182,6 +2201,7 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
         onCalculateTargets={() => open({ kind: "calculateTargets", date })}
       />
       <WhatToEatNextCard
+        key={date}
         total={total}
         target={target}
         mealsToday={meals}
@@ -2349,6 +2369,7 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
 }
 export function Progress({ date, setDate, open, go }: ScreenProps) {
   const { state } = useStore(),
+    currentToday = useToday(),
     total = totalsFor(state, date),
     target = targetsFor(state, date),
     recovery = recoveryFor(state, date),
@@ -2394,7 +2415,12 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
         set.add(key);
     }
     for (const [key, day] of Object.entries(state.healthConnect?.days ?? {})) {
-      if (Object.values(day).some((value) => value != null)) set.add(key);
+      if (
+        Object.values(day).some((value) =>
+          Array.isArray(value) ? value.length > 0 : value != null,
+        )
+      )
+        set.add(key);
     }
     return set;
   }, [
@@ -2419,14 +2445,16 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
       <Heading
         title="Progress"
         action={
-          date !== localDate() ? (
+          date !== currentToday ? (
             <Button
               compact
               label="Today"
               onPress={() => {
-                const today = localDate();
-                setDate(today);
-                setCalendar({ date: today, month: today.slice(0, 7) });
+                setDate(currentToday);
+                setCalendar({
+                  date: currentToday,
+                  month: currentToday.slice(0, 7),
+                });
               }}
             />
           ) : undefined
@@ -2489,7 +2517,7 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
                 key={i}
                 kind="small"
                 style={{
-                  width: "14.2857%",
+                  flex: 1,
                   textAlign: "center",
                   color: C.faint,
                   fontSize: 11,
@@ -2499,75 +2527,89 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
               </T>
             ))}
           </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-            {Array.from({ length: offset + days }, (_, i) => {
-              if (i < offset)
-                return (
-                  <View key={i} style={{ width: "14.2857%", height: 50 }} />
-                );
-              const day = String(i - offset + 1).padStart(2, "0"),
-                key = `${month}-${day}`,
-                hasWorkout = workoutDates.has(key),
-                hasRecords = recordDates.has(key),
-                planned = plannedWeekdays.has(weekday(key)),
-                selected = date === key,
-                isToday = key === localDate();
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${key}${hasWorkout ? ", workout logged" : hasRecords ? ", records logged" : ""}${planned ? ", training scheduled" : ""}`}
-                  accessibilityState={{ selected }}
-                  {...(Platform.OS === "web"
-                    ? { "aria-pressed": selected }
-                    : {})}
-                  onPress={() => setDate(key)}
-                  style={({ pressed }) => ({
-                    width: "14.2857%",
-                    minHeight: 50,
-                    padding: 2,
-                    opacity: pressed ? 0.7 : 1,
+          <View style={{ gap: 2 }}>
+            {(() => {
+              const totalCells = offset + days;
+              const weekCount = Math.ceil(totalCells / 7);
+              return Array.from({ length: weekCount }, (_, weekIdx) => (
+                <View key={weekIdx} style={{ flexDirection: "row" }}>
+                  {Array.from({ length: 7 }, (_, colIdx) => {
+                    const cellIndex = weekIdx * 7 + colIdx;
+                    if (cellIndex < offset || cellIndex >= totalCells) {
+                      return (
+                        <View key={colIdx} style={{ flex: 1, height: 50 }} />
+                      );
+                    }
+                    const day = String(cellIndex - offset + 1).padStart(2, "0"),
+                      key = `${month}-${day}`,
+                      hasWorkout = workoutDates.has(key),
+                      hasRecords = recordDates.has(key),
+                      planned = plannedWeekdays.has(weekday(key)),
+                      selected = date === key,
+                      isToday = key === currentToday;
+                    return (
+                      <Pressable
+                        key={key}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${key}${hasWorkout ? ", workout logged" : hasRecords ? ", records logged" : ""}${planned ? ", training scheduled" : ""}`}
+                        accessibilityState={{ selected }}
+                        {...(Platform.OS === "web"
+                          ? { "aria-pressed": selected }
+                          : {})}
+                        onPress={() => setDate(key)}
+                        style={({ pressed }) => ({
+                          flex: 1,
+                          minHeight: 50,
+                          padding: 2,
+                          opacity: pressed ? 0.7 : 1,
+                        })}
+                      >
+                        <View
+                          style={{
+                            flex: 1,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 4,
+                            borderRadius: 12,
+                            backgroundColor: selected
+                              ? "#292929"
+                              : "transparent",
+                            borderWidth: 1,
+                            borderColor:
+                              isToday && !selected ? "#444444" : "transparent",
+                          }}
+                        >
+                          <T
+                            style={{
+                              fontSize: 14,
+                              fontFamily: selected
+                                ? font.semibold
+                                : font.regular,
+                            }}
+                          >
+                            {Number(day)}
+                          </T>
+                          <View
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: 3,
+                              backgroundColor: hasWorkout
+                                ? C.accent
+                                : hasRecords
+                                  ? "#7ca5c8"
+                                  : "transparent",
+                              borderWidth: !hasRecords && planned ? 1.5 : 0,
+                              borderColor: "#8c8c8c",
+                            }}
+                          />
+                        </View>
+                      </Pressable>
+                    );
                   })}
-                >
-                  <View
-                    style={{
-                      flex: 1,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 4,
-                      borderRadius: 12,
-                      backgroundColor: selected ? "#292929" : "transparent",
-                      borderWidth: 1,
-                      borderColor:
-                        isToday && !selected ? "#444444" : "transparent",
-                    }}
-                  >
-                    <T
-                      style={{
-                        fontSize: 14,
-                        fontFamily: selected ? font.semibold : font.regular,
-                      }}
-                    >
-                      {Number(day)}
-                    </T>
-                    <View
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: 3,
-                        backgroundColor: hasWorkout
-                          ? C.accent
-                          : hasRecords
-                            ? "#7ca5c8"
-                            : "transparent",
-                        borderWidth: !hasRecords && planned ? 1.5 : 0,
-                        borderColor: "#8c8c8c",
-                      }}
-                    />
-                  </View>
-                </Pressable>
-              );
-            })}
+                </View>
+              ));
+            })()}
           </View>
           <Row
             style={{

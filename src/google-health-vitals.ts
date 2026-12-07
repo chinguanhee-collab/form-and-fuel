@@ -386,7 +386,7 @@ export function parseDailyVo2Max(
       parseDateValue(
         object(raw.civilStartTime) ? raw.civilStartTime.date : undefined,
       ) ??
-      parseDateValue(entry.sampleTime);
+      sampleCivilDate(entry);
     const value = parseNum(entry.vo2Max, 5, 120);
     if (!date || value === null || !dates.includes(date)) continue;
     const level =
@@ -589,6 +589,15 @@ export function computeDailyReadiness(input: {
   };
 }
 
+function sampleTimestampMs(entry: Json): number {
+  const sampleTime = object(entry.sampleTime) ? entry.sampleTime : null;
+  if (sampleTime && typeof sampleTime.physicalTime === "string") {
+    const ms = Date.parse(sampleTime.physicalTime);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return 0;
+}
+
 function sampleCivilDate(entry: Json): string | null {
   const sampleTime = object(entry.sampleTime) ? entry.sampleTime : null;
   if (sampleTime) {
@@ -597,8 +606,23 @@ function sampleCivilDate(entry: Json): string | null {
       const fromCivil = parseDateValue(civilObj.date ?? civilObj);
       if (fromCivil) return fromCivil;
     }
-    const iso = parseDateValue(sampleTime.civilTime) ?? parseDateValue(sampleTime.physicalTime);
-    if (iso) return iso;
+    const directCivil = parseDateValue(sampleTime.civilTime);
+    if (directCivil) return directCivil;
+    if (typeof sampleTime.physicalTime === "string") {
+      const ts = Date.parse(sampleTime.physicalTime);
+      const offset = sampleTime.utcOffset;
+      if (
+        Number.isFinite(ts) &&
+        typeof offset === "string" &&
+        /^-?\d+(\.\d+)?s$/.test(offset)
+      ) {
+        return new Date(ts + Number(offset.slice(0, -1)) * 1000)
+          .toISOString()
+          .slice(0, 10);
+      }
+      const fallback = parseDateValue(sampleTime.physicalTime);
+      if (fallback) return fallback;
+    }
   }
   return parseDateValue(entry.date);
 }
@@ -609,6 +633,7 @@ export function parseDailyWeight(
   syncedAt: number,
 ): HealthHistory {
   const days: HealthHistory["days"] = {};
+  const latestMs: Record<string, number> = {};
   for (const raw of points) {
     if (!object(raw) || !object(raw.weight)) continue;
     const entry = raw.weight;
@@ -617,6 +642,9 @@ export function parseDailyWeight(
     const grams = parseNum(entry.weightGrams, 20000, 350000);
     const kg = grams !== null ? grams / 1000 : parseNum(entry.weightKg, 20, 350);
     if (kg === null) continue;
+    const ts = sampleTimestampMs(entry);
+    if (days[date] && ts < (latestMs[date] ?? 0)) continue;
+    latestMs[date] = ts;
     days[date] = {
       weightKg: {
         value: Math.round(kg * 10) / 10,
@@ -634,12 +662,16 @@ export function parseDailyBodyFat(
   syncedAt: number,
 ): HealthHistory {
   const days: HealthHistory["days"] = {};
+  const latestMs: Record<string, number> = {};
   for (const raw of points) {
     if (!object(raw) || !object(raw.bodyFat)) continue;
     const entry = raw.bodyFat;
     const date = sampleCivilDate(entry);
     const pct = parseNum(entry.percentage, 2, 70);
     if (!date || pct === null || !dates.includes(date)) continue;
+    const ts = sampleTimestampMs(entry);
+    if (days[date] && ts < (latestMs[date] ?? 0)) continue;
+    latestMs[date] = ts;
     days[date] = {
       bodyFatPct: {
         value: Math.round(pct * 10) / 10,
@@ -668,10 +700,17 @@ export function parseDailySkinTemp(
       parseDateValue(
         object(raw.civilStartTime) ? raw.civilStartTime.date : undefined,
       );
+    const nightly = parseNum(entry.nightlyTemperatureCelsius, 25, 45);
+    const baseline = parseNum(entry.baselineTemperatureCelsius, 25, 45);
+    const computedDelta =
+      nightly !== null && baseline !== null && Math.abs(nightly - baseline) <= 5
+        ? nightly - baseline
+        : null;
     const temp =
       parseNum(entry.relativeTemperatureCelsius, -5, 5) ??
       parseNum(entry.temperatureDeviationCelsius, -5, 5) ??
-      parseNum(entry.baselineTemperatureDeviationCelsius, -5, 5);
+      parseNum(entry.baselineTemperatureDeviationCelsius, -5, 5) ??
+      computedDelta;
     if (!date || temp === null || !dates.includes(date)) continue;
     days[date] = {
       skinTempDeltaC: {
@@ -696,20 +735,78 @@ export function parseDailyHrZones(
     if (!date || !dates.includes(date)) continue;
     const bucket = object(raw.timeInHeartRateZone) ? raw.timeInHeartRateZone : null;
     if (!bucket) continue;
-    const fatBurn =
+    let fatBurn =
       parseOptionalInt(bucket.fatBurnMinutes ?? bucket.moderateMinutes, 1440) ?? 0;
-    const cardio =
+    let cardio =
       parseOptionalInt(bucket.cardioMinutes ?? bucket.vigorousMinutes, 1440) ?? 0;
-    const peak = parseOptionalInt(bucket.peakMinutes, 1440) ?? 0;
+    let peak = parseOptionalInt(bucket.peakMinutes, 1440) ?? 0;
+    if (
+      fatBurn + cardio + peak === 0 &&
+      Array.isArray(bucket.timeInHeartRateZones)
+    ) {
+      for (const item of bucket.timeInHeartRateZones) {
+        if (!object(item)) continue;
+        const zone =
+          typeof item.heartRateZone === "string"
+            ? item.heartRateZone.toUpperCase()
+            : "";
+        const dur = item.duration;
+        const secs =
+          typeof dur === "string" && /^\d+(\.\d+)?s$/.test(dur.trim())
+            ? parseNum(dur.trim().slice(0, -1), 0, 86400)
+            : parseNum(dur, 0, 86400);
+        if (secs === null) continue;
+        const mins = Math.round(secs / 60);
+        if (zone === "FAT_BURN" || zone === "MODERATE") fatBurn += mins;
+        else if (zone === "CARDIO" || zone === "VIGOROUS") cardio += mins;
+        else if (zone === "PEAK") peak += mins;
+      }
+    }
     if (fatBurn + cardio + peak === 0) continue;
     const zones: HrZoneMinutes = {
-      fatBurn,
-      cardio,
-      peak,
+      fatBurn: Math.min(1440, fatBurn),
+      cardio: Math.min(1440, cardio),
+      peak: Math.min(1440, peak),
       source: GOOGLE_HEALTH_SOURCE,
       syncedAt,
     };
     days[date] = { hrZoneMinutes: zones };
+  }
+  return { days, syncedAt };
+}
+
+export function parseDailyActiveZoneMinutes(
+  rollupPoints: unknown[],
+  dates: string[],
+  syncedAt: number,
+): HealthHistory {
+  const days: HealthHistory["days"] = {};
+  for (const raw of rollupPoints) {
+    if (!object(raw) || !object(raw.civilStartTime)) continue;
+    const date = parseDateValue(raw.civilStartTime.date);
+    if (!date || !dates.includes(date)) continue;
+    const bucket = object(raw.activeZoneMinutes) ? raw.activeZoneMinutes : null;
+    if (!bucket) continue;
+    const fatBurn = parseNum(bucket.sumInFatBurnHeartZone, 0, 1440);
+    const cardio = parseNum(bucket.sumInCardioHeartZone, 0, 1440);
+    const peak = parseNum(bucket.sumInPeakHeartZone, 0, 1440);
+    const totalZones =
+      fatBurn !== null || cardio !== null || peak !== null
+        ? (fatBurn ?? 0) + (cardio ?? 0) + (peak ?? 0)
+        : null;
+    const legacy =
+      parseNum(bucket.minutesSum, 0, 1440) ??
+      parseNum(bucket.countSum, 0, 1440) ??
+      parseNum(bucket.totalMinutes, 0, 1440);
+    const val = totalZones ?? legacy;
+    if (val === null) continue;
+    days[date] = {
+      activeZoneMinutes: {
+        value: Math.min(1440, Math.round(val)),
+        source: GOOGLE_HEALTH_SOURCE,
+        syncedAt,
+      },
+    };
   }
   return { days, syncedAt };
 }
@@ -728,6 +825,7 @@ export function parseDailyRollupVital(
   dates: string[],
   syncedAt: number,
   divisor = 1,
+  sumDivisors?: Record<string, number>,
 ): HealthHistory {
   const days: HealthHistory["days"] = {};
   for (const raw of rollupPoints) {
@@ -737,17 +835,22 @@ export function parseDailyRollupVital(
     const bucket = raw[fieldKey];
     if (!object(bucket)) continue;
     let parsed: number | null = null;
+    let keyDivisor = divisor;
     for (const key of sumKeys) {
       const candidate = bucket[key];
+      const d = sumDivisors?.[key] ?? divisor;
       if (typeof candidate === "string" && /^\d+(\.\d+)?s$/.test(candidate.trim())) {
-        parsed = parseNum(candidate.trim().slice(0, -1), 0, max * divisor);
+        parsed = parseNum(candidate.trim().slice(0, -1), 0, max * d);
       } else {
-        parsed = parseNum(candidate, 0, max * divisor);
+        parsed = parseNum(candidate, 0, max * d);
       }
-      if (parsed !== null) break;
+      if (parsed !== null) {
+        keyDivisor = d;
+        break;
+      }
     }
     if (parsed === null) continue;
-    const scaled = Math.min(max, Math.round(parsed / divisor));
+    const scaled = Math.min(max, Math.round(parsed / keyDivisor));
     const sample: VitalSample = {
       value: scaled,
       source: GOOGLE_HEALTH_SOURCE,
@@ -810,20 +913,36 @@ async function listSampleDataPoints(
 ): Promise<unknown[]> {
   const sorted = [...dates].sort();
   const filter = `${filterPrefix}.sample_time.civil_time >= "${sorted[0]}" AND ${filterPrefix}.sample_time.civil_time < "${shiftDate(sorted[sorted.length - 1], 1)}"`;
-  const query = new URLSearchParams({
-    filter,
-    pageSize: "100",
-    dataSourceFamily: FAMILY,
-  });
-  const body = await googleHealthJson(
-    `${ROOT}${dataType}/dataPoints?${query}`,
-    token,
-    signal,
-    request,
-  );
-  if (body.dataPoints !== undefined && !Array.isArray(body.dataPoints))
-    throw new GoogleHealthError("response", dataType);
-  return (body.dataPoints ?? []) as unknown[];
+  const points: unknown[] = [];
+  let pageToken = "";
+  const seen = new Set<string>();
+  do {
+    const query = new URLSearchParams({
+      filter,
+      pageSize: "100",
+      dataSourceFamily: FAMILY,
+      ...(pageToken ? { pageToken } : {}),
+    });
+    const body = await googleHealthJson(
+      `${ROOT}${dataType}/dataPoints?${query}`,
+      token,
+      signal,
+      request,
+    );
+    if (body.dataPoints !== undefined && !Array.isArray(body.dataPoints))
+      throw new GoogleHealthError("response", dataType);
+    points.push(...((body.dataPoints ?? []) as unknown[]));
+    if (
+      body.nextPageToken !== undefined &&
+      typeof body.nextPageToken !== "string"
+    )
+      throw new GoogleHealthError("response", dataType);
+    pageToken = (body.nextPageToken as string) || "";
+    if (pageToken && (seen.has(pageToken) || seen.size >= 20))
+      throw new GoogleHealthError("response", dataType);
+    seen.add(pageToken);
+  } while (pageToken);
+  return points;
 }
 
 export async function readGoogleDailyVo2Max(
@@ -1000,6 +1119,40 @@ export async function readGoogleDailyRespiratoryRate(
   return parseDailyRespiratoryRate(points, dates, syncedAt);
 }
 
+export async function readGoogleDailyActiveZoneMinutes(
+  token: string,
+  dates: string[],
+  signal?: AbortSignal,
+  request = fetch,
+  syncedAt = Date.now(),
+): Promise<HealthHistory> {
+  const sorted = [...dates].sort();
+  const start = sorted[0];
+  const end = shiftDate(sorted[sorted.length - 1], 1);
+  const body = await googleHealthJson(
+    `${ROOT}active-zone-minutes/dataPoints:dailyRollUp`,
+    token,
+    signal,
+    request,
+    {
+      range: { start: civil(start), end: civil(end) },
+      windowSizeDays: 1,
+      pageSize: 14,
+      dataSourceFamily: FAMILY,
+    },
+  );
+  if (
+    body.rollupDataPoints !== undefined &&
+    !Array.isArray(body.rollupDataPoints)
+  )
+    throw new GoogleHealthError("response", "active-zone-minutes");
+  return parseDailyActiveZoneMinutes(
+    (body.rollupDataPoints ?? []) as unknown[],
+    dates,
+    syncedAt,
+  );
+}
+
 export async function readGoogleDailyRollupVital(
   token: string,
   dates: string[],
@@ -1015,6 +1168,7 @@ export async function readGoogleDailyRollupVital(
     sumKeys: string[];
     max: number;
     divisor?: number;
+    sumDivisors?: Record<string, number>;
   },
   signal?: AbortSignal,
   request = fetch,
@@ -1049,5 +1203,6 @@ export async function readGoogleDailyRollupVital(
     dates,
     syncedAt,
     config.divisor ?? 1,
+    config.sumDivisors,
   );
 }

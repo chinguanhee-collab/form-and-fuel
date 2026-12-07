@@ -307,7 +307,12 @@ function SleepHypnogramChart({
           borderColor: C.lineSubtle,
         }}
       >
-        <Svg width="100%" height={h} viewBox={`0 0 ${w} ${h}`}>
+        <Svg
+          width="100%"
+          height={h}
+          viewBox={`0 0 ${w} ${h}`}
+          preserveAspectRatio="none"
+        >
           {[14, 32, 50, 66].map((yLine) => (
             <Line
               key={yLine}
@@ -323,6 +328,7 @@ function SleepHypnogramChart({
             const x = (seg.s / maxEnd) * w;
             const segW = Math.max(2, ((seg.e - seg.s) / maxEnd) * w);
             const meta = yMap[seg.t];
+            if (!meta) return null;
             return (
               <Rect
                 key={idx}
@@ -487,17 +493,18 @@ export function HealthVitalDetailSheet({
   kind,
   date,
   open,
+  onOpenWatch,
   onClose,
 }: {
   kind: VitalSheetKind;
   date: string;
   open: (editor: Editor) => void;
+  onOpenWatch?: () => void;
   onClose: () => void;
 }) {
   const { state } = useStore();
   const [period, setPeriod] = useState<7 | 30>(7);
   const [chartTab, setChartTab] = useState<string>("primary");
-  const [watchOpen, setWatchOpen] = useState(false);
 
   const rec = recoveryFor(state, date);
   const target = targetsFor(state, date);
@@ -772,19 +779,6 @@ export function HealthVitalDetailSheet({
 
   return (
     <Sheet title={title} onClose={onClose} wide>
-      {watchOpen && (
-        <WatchDetail
-          date={date}
-          resting={rhrToday ?? undefined}
-          onOpenServices={() => {
-            setWatchOpen(false);
-            onClose();
-            open({ kind: "services", date });
-          }}
-          onClose={() => setWatchOpen(false)}
-        />
-      )}
-
       <Row style={{ flexWrap: "wrap", gap: 8 }}>
         <T kind="small" style={{ color: C.muted }}>
           {formatShortDay(date)}
@@ -1159,13 +1153,13 @@ export function HealthVitalDetailSheet({
                     style={{
                       fontFamily: font.semibold,
                       color:
-                        intake.calories - totalBurn >= 0
+                        Math.round(intake.calories - totalBurn) >= 0
                           ? metricPalette.protein
                           : metricPalette.workoutBurn,
                     }}
                   >
-                    {intake.calories - totalBurn > 0 ? "+" : ""}
-                    {(intake.calories - totalBurn).toLocaleString()} kcal
+                    {Math.round(intake.calories - totalBurn) > 0 ? "+" : ""}
+                    {Math.round(intake.calories - totalBurn).toLocaleString()} kcal
                   </T>
                 </View>
               )}
@@ -1482,7 +1476,10 @@ export function HealthVitalDetailSheet({
               )}
             </Row>
 
-            {comp.leanMassKg !== null && comp.fatMassKg !== null && latestWeight && (
+            {comp.leanMassKg !== null &&
+              comp.fatMassKg !== null &&
+              latestWeight &&
+              latestWeight.value > 0 && (
               <View style={{ gap: 6 }}>
                 <View
                   style={{
@@ -1692,12 +1689,15 @@ export function HealthVitalDetailSheet({
             }}
           />
         )}
-        {kind === "heart" && (
+        {kind === "heart" && onOpenWatch && (
           <Button
             compact
             variant="subtle"
             label="24h HR timeline"
-            onPress={() => setWatchOpen(true)}
+            onPress={() => {
+              onClose();
+              onOpenWatch();
+            }}
           />
         )}
         {kind === "body" && (
@@ -1736,6 +1736,7 @@ export function HealthVitalsSection({
   const { state } = useStore();
   const wide = useWindowDimensions().width >= 800;
   const [activeSheet, setActiveSheet] = useState<VitalSheetKind | null>(null);
+  const [watchOpen, setWatchOpen] = useState(false);
 
   const rec = recoveryFor(state, date);
   const target = targetsFor(state, date);
@@ -1889,7 +1890,22 @@ export function HealthVitalsSection({
           kind={activeSheet}
           date={date}
           open={open}
+          onOpenWatch={() => {
+            setActiveSheet(null);
+            setWatchOpen(true);
+          }}
           onClose={() => setActiveSheet(null)}
+        />
+      )}
+      {!activeSheet && watchOpen && (
+        <WatchDetail
+          date={date}
+          resting={rhrToday ?? undefined}
+          onOpenServices={() => {
+            setWatchOpen(false);
+            open({ kind: "services", date });
+          }}
+          onClose={() => setWatchOpen(false)}
         />
       )}
 
@@ -1960,9 +1976,9 @@ export function HealthVitalsSection({
           style={({ pressed }) => [cardStyle, pressed && { opacity: 0.84 }]}
         >
           <Row>
-            <Row style={{ gap: 6 }}>
+            <Row style={{ gap: 6, flexShrink: 1 }}>
               <Sparkles size={13} color={metricPalette.sleep} />
-              <T kind="small" style={{ color: C.muted }}>
+              <T kind="small" numberOfLines={1} style={{ color: C.muted, flexShrink: 1 }}>
                 Sleep score
               </T>
             </Row>
@@ -2017,9 +2033,9 @@ export function HealthVitalsSection({
           style={({ pressed }) => [cardStyle, pressed && { opacity: 0.84 }]}
         >
           <Row>
-            <Row style={{ gap: 6 }}>
+            <Row style={{ gap: 6, flexShrink: 1 }}>
               <Flame size={13} color={metricPalette.workoutBurn} />
-              <T kind="small" style={{ color: C.muted }}>
+              <T kind="small" numberOfLines={1} style={{ color: C.muted, flexShrink: 1 }}>
                 Energy burn
               </T>
             </Row>
@@ -2049,7 +2065,7 @@ export function HealthVitalsSection({
             {rec.activeCalories != null
               ? `${rec.activeCalories.toLocaleString()} active${stepsToday ? ` · ${(stepsToday / 1000).toFixed(1)}k steps` : ""}`
               : rec.totalCalories != null && intake.calories > 0
-                ? `Net ${intake.calories - rec.totalCalories > 0 ? "+" : ""}${intake.calories - rec.totalCalories} kcal`
+                ? `Net ${Math.round(intake.calories - rec.totalCalories) > 0 ? "+" : ""}${Math.round(intake.calories - rec.totalCalories)} kcal`
                 : "Total daily & active burn"}
           </T>
         </Pressable>
@@ -2063,9 +2079,9 @@ export function HealthVitalsSection({
           style={({ pressed }) => [cardStyle, pressed && { opacity: 0.84 }]}
         >
           <Row>
-            <Row style={{ gap: 6 }}>
+            <Row style={{ gap: 6, flexShrink: 1 }}>
               <Zap size={13} color={metricPalette.protein} />
-              <T kind="small" style={{ color: C.muted }}>
+              <T kind="small" numberOfLines={1} style={{ color: C.muted, flexShrink: 1 }}>
                 VO2 max
               </T>
             </Row>
@@ -2120,13 +2136,13 @@ export function HealthVitalsSection({
           style={({ pressed }) => [cardStyle, pressed && { opacity: 0.84 }]}
         >
           <Row>
-            <Row style={{ gap: 6 }}>
+            <Row style={{ gap: 6, flexShrink: 1 }}>
               {hrvToday !== null ? (
                 <Activity size={13} color={metricPalette.heartRate} />
               ) : (
                 <HeartPulse size={13} color={metricPalette.heartRate} />
               )}
-              <T kind="small" style={{ color: C.muted }}>
+              <T kind="small" numberOfLines={1} style={{ color: C.muted, flexShrink: 1 }}>
                 {hrvToday !== null ? "HRV · Heart" : "Heart recovery"}
               </T>
             </Row>

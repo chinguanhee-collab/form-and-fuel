@@ -18,8 +18,13 @@ export function birthDateRange(now = new Date()) {
   };
 }
 
-export function birthDateSelection(value: string, maximumDate: Date) {
-  return validDate(value) && value <= localDate(maximumDate)
-    ? new Date(`${value}T12:00:00`)
-    : maximumDate;
+export function birthDateSelection(
+  value: string,
+  maximumDate: Date,
+  minimumDate?: Date,
+) {
+  if (!validDate(value)) return maximumDate;
+  if (value > localDate(maximumDate)) return maximumDate;
+  if (minimumDate && value < localDate(minimumDate)) return minimumDate;
+  return new Date(`${value}T12:00:00`);
 }

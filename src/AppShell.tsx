@@ -12,6 +12,7 @@ import {
   BackHandler,
   Animated,
   AppState as NativeAppState,
+  Keyboard,
   Platform,
   Image,
   Pressable,
@@ -85,6 +86,8 @@ const routes: Record<
 const PreviewContext = createContext<null | {
   date: string;
   setDate: React.Dispatch<React.SetStateAction<string>>;
+  today: string;
+  setToday: React.Dispatch<React.SetStateAction<string>>;
   editor: Editor | null;
   setEditor: React.Dispatch<React.SetStateAction<Editor | null>>;
 }>(null);
@@ -97,12 +100,17 @@ export function useAppNavigation() {
   return {
     date: ui.date,
     setDate: ui.setDate,
+    today: ui.today,
     open: ui.setEditor,
     go: navigateTab,
   };
 }
+export function useToday(): string {
+  return useContext(PreviewContext)?.today ?? localDate();
+}
 export function AppRoot({ children }: { children: React.ReactNode }) {
-  const [date, setDate] = useState(localDate()),
+  const [date, setDate] = useState(localDate),
+    [today, setToday] = useState(localDate),
     [editor, setEditor] = useState<Editor | null>(null);
   const [fonts, fontError] = useFonts({
     Inter_400Regular,
@@ -110,28 +118,31 @@ export function AppRoot({ children }: { children: React.ReactNode }) {
     Inter_600SemiBold,
   });
   const previewValue = useMemo(
-    () => ({ date, setDate, editor, setEditor }),
-    [date, editor],
+    () => ({ date, setDate, today, setToday, editor, setEditor }),
+    [date, today, editor],
   );
   if (!fonts && !fontError)
     return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: C.bg,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <T>Opening Form & Fuel…</T>
-      </View>
+      <SafeAreaProvider>
+        <StatusBar style="light" />
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: C.bg,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <T>Opening Form & Fuel…</T>
+        </View>
+      </SafeAreaProvider>
     );
   return (
     <SafeAreaProvider>
+      <StatusBar style="light" />
       <WebAppRuntime />
       <AccountProvider>
         <AccountWorkspace>
-          <StatusBar style="light" />
           <PreviewContext.Provider value={previewValue}>
             {children}
           </PreviewContext.Provider>
@@ -166,13 +177,16 @@ function AccountWorkspace({ children }: { children: React.ReactNode }) {
 }
 export default function Shell({ children }: { children: React.ReactNode }) {
   const ui = useContext(PreviewContext)!;
-  const { date, setDate, editor, setEditor } = ui;
+  const { date, setDate, setToday, editor, setEditor } = ui;
   const pathname = usePathname();
   const tab = tabs.find((t) => routes[t] === pathname) ?? "Today",
     setTab = navigateTab;
-  const { state, ready, error, saveStatus, cloudStatus, retry } = useStore(),
+  const { state, ready, localReady, error, saveStatus, cloudStatus, retry } =
+      useStore(),
     { width } = useWindowDimensions();
   const desktop = width >= 1100;
+  const localAvailable = ready || !!localReady;
+  const [androidKeyboardOpen, setAndroidKeyboardOpen] = useState(false);
   const { user } = useAccount();
   const editorRef = useRef(editor);
   const backCloseRef = useRef<(() => boolean) | null>(null);
@@ -240,24 +254,53 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [editor, tab, setEditor, setTab]);
   useEffect(() => {
-    let previous = localDate();
-    const checkDay = () => {
-      const today = localDate();
-      if (today !== previous) {
-        const old = previous;
-        setDate((d) => (d === old ? today : d));
-        previous = today;
-      }
+    if (Platform.OS !== "android") return;
+    const showSub = Keyboard.addListener("keyboardDidShow", () => {
+      setAndroidKeyboardOpen(true);
+    });
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      setAndroidKeyboardOpen(false);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
     };
-    const id = setInterval(checkDay, 30000);
+  }, []);
+  useEffect(() => {
+    let previous = localDate();
+    let midnightTimer: ReturnType<typeof setTimeout> | null = null;
+    const checkDay = () => {
+      const currentDay = localDate();
+      if (currentDay !== previous) {
+        const old = previous;
+        setDate((d) => (d === old ? currentDay : d));
+        setToday(currentDay);
+        previous = currentDay;
+      }
+      if (midnightTimer) clearTimeout(midnightTimer);
+      const now = new Date();
+      const nextMidnight = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+        0,
+        0,
+        1,
+      );
+      midnightTimer = setTimeout(
+        checkDay,
+        Math.max(1000, nextMidnight.getTime() - now.getTime()),
+      );
+    };
+    checkDay();
     const sub = NativeAppState.addEventListener("change", (next) => {
       if (next === "active") checkDay();
     });
     return () => {
-      clearInterval(id);
+      if (midnightTimer) clearTimeout(midnightTimer);
       sub.remove();
     };
-  }, [setDate]);
+  }, [setDate, setToday]);
   const avatar = state.profile.name
     .trim()
     .split(/\s+/)
@@ -515,7 +558,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               <Button label="Retry save" compact onPress={retry} />
             </Row>
           )}
-          {!ready ? (
+          {!localAvailable ? (
             <View style={{ padding: 24 }}>
               <T>
                 {error
@@ -528,8 +571,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               <ScreenErrorBoundary>{children}</ScreenErrorBoundary>
             </View>
           )}
-          {ready &&
+          {localAvailable &&
             !editor &&
+            !androidKeyboardOpen &&
             (tab === "Today" || tab === "Nutrition") && (
               <CameraShutterBubble
                 date={date}
@@ -540,7 +584,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 }}
               />
             )}
-          {!desktop && (
+          {!desktop && !androidKeyboardOpen && (
             <View
               accessibilityRole="tablist"
               testID="bottom-navigation-pill"

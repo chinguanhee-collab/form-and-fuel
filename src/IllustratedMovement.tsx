@@ -82,7 +82,6 @@ function IllustratedFrameSequence({ spec }: { spec: FrameSequenceSpec }) {
   const [playback, setPlayback] = useState<"auto" | "play" | "pause">("auto");
   const [rate, setRate] = useState(1);
   const [activeFrame, setActiveFrame] = useState(0);
-  const elapsed = useRef(0);
   const activeFrameRef = useRef(0);
   const playing =
     playback === "play" || (playback === "auto" && !reduce && autoplay);
@@ -106,31 +105,56 @@ function IllustratedFrameSequence({ spec }: { spec: FrameSequenceSpec }) {
 
   useEffect(() => {
     if (!playing) return;
-    let frame = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = Math.min(50, Math.max(0, now - last));
-      last = now;
-      elapsed.current = (elapsed.current + dt * rate) % spec.durationMs;
+    const segs: { frame: number; dwellMs: number }[] = [];
+    const stepMs = 20;
+    const frameAt = (ms: number) => {
       const phase =
-        (1 - Math.cos((elapsed.current / spec.durationMs) * Math.PI * 2)) / 2;
-      let nextFrame = 0;
+        (1 -
+          Math.cos(((ms % spec.durationMs) / spec.durationMs) * Math.PI * 2)) /
+        2;
+      let best = 0;
       let bestDist = 99;
       for (let i = 0; i < spec.positions.length; i++) {
         const d = Math.abs(phase - spec.positions[i]);
         if (d < bestDist) {
           bestDist = d;
-          nextFrame = i;
+          best = i;
         }
       }
-      if (nextFrame !== activeFrameRef.current) {
-        activeFrameRef.current = nextFrame;
-        setActiveFrame(nextFrame);
-      }
-      frame = requestAnimationFrame(tick);
+      return best;
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    for (let t = 0; t < spec.durationMs; t += stepMs) {
+      const f = frameAt(t);
+      const last = segs[segs.length - 1];
+      if (last && last.frame === f) last.dwellMs += stepMs;
+      else segs.push({ frame: f, dwellMs: stepMs });
+    }
+    if (segs.length > 1 && segs[0].frame === segs[segs.length - 1].frame) {
+      segs[0].dwellMs += segs.pop()!.dwellMs;
+    }
+    let idx = Math.max(
+      0,
+      segs.findIndex((s) => s.frame === activeFrameRef.current),
+    );
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleNext = () => {
+      const seg = segs[idx] ?? { frame: 0, dwellMs: 300 };
+      if (seg.frame !== activeFrameRef.current) {
+        activeFrameRef.current = seg.frame;
+        setActiveFrame(seg.frame);
+      }
+      timer = setTimeout(
+        () => {
+          idx = (idx + 1) % segs.length;
+          scheduleNext();
+        },
+        Math.max(40, Math.round(seg.dwellMs / rate)),
+      );
+    };
+    scheduleNext();
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
   }, [playing, rate, spec]);
 
   const layerStyle = {
@@ -281,6 +305,7 @@ function IllustratedPushUpMovement({
   return (
     <View style={{ gap: 14 }} testID="illustrated-pushup">
       <View
+        pointerEvents="none"
         style={{
           width: "100%",
           aspectRatio: 854 / 480,
@@ -292,6 +317,7 @@ function IllustratedPushUpMovement({
           onFirstFrameRender={() => setFirstFrame(true)}
           nativeControls={false}
           contentFit="contain"
+          surfaceType={Platform.OS === "android" ? "textureView" : undefined}
           accessibilityLabel="Push-up illustrated demonstration"
           style={{
             width: "100%",

@@ -1244,5 +1244,11 @@ export function decodeBackup(raw: string): AppState {
     ...(value.preferences === undefined
       ? {}
       : { preferences: value.preferences }),
+    ...(value.healthConnect === undefined
+      ? {}
+      : { healthConnect: value.healthConnect }),
+    ...(value.googleHealth === undefined
+      ? {}
+      : { googleHealth: value.googleHealth }),
   };
 }

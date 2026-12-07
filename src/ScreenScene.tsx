@@ -34,10 +34,14 @@ export function ScreenScene({ tab }: { tab: Tab }) {
         element.focus({ preventScroll: true });
         element.scrollIntoView({ block: "start", behavior: "instant" });
       } else if (content.current) {
-        target.measureLayout(content.current, (_x, y) => {
-          scroller.current?.scrollTo({ y, animated: false });
-          AccessibilityInfo.sendAccessibilityEvent(target, "focus");
-        });
+        target.measureLayout(
+          content.current,
+          (_x, y) => {
+            scroller.current?.scrollTo({ y, animated: false });
+            AccessibilityInfo.sendAccessibilityEvent(target, "focus");
+          },
+          () => {},
+        );
       }
     },
     [],
@@ -62,7 +66,12 @@ export function ScreenScene({ tab }: { tab: Tab }) {
         keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
         contentContainerStyle={{
           padding: width >= 1100 ? 36 : 20,
-          paddingBottom: width >= 1100 ? 40 : 110,
+          paddingBottom:
+            width >= 1100
+              ? 40
+              : tab === "Today" || tab === "Nutrition"
+                ? 176
+                : 116,
           alignItems: "center",
         }}
       >

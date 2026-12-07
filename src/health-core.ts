@@ -1,5 +1,38 @@
 import { localDate, shiftDate, validDate } from "./model";
-import type { HealthValue } from "./health-types";
+import type { HealthDay, HealthValue } from "./health-types";
+import type { WatchWorkout } from "./health-workouts";
+
+/** Merge Health Connect and Google Health snapshots for a single date without
+ * allowing Google Health `null` or empty-array placeholders to clobber
+ * valid Health Connect records. */
+export function mergeHealthDay(
+  hc?: HealthDay,
+  gh?: HealthDay,
+): HealthDay | undefined {
+  if (!hc && !gh) return undefined;
+  const mergedWorkouts: WatchWorkout[] = [];
+  const seenWorkouts = new Set<string>();
+  for (const w of [...(gh?.workouts ?? []), ...(hc?.workouts ?? [])]) {
+    if (seenWorkouts.has(w.id)) continue;
+    seenWorkouts.add(w.id);
+    mergedWorkouts.push(w);
+  }
+  const merged: HealthDay = {
+    ...(hc ?? {}),
+  };
+  if (gh) {
+    for (const [key, val] of Object.entries(gh) as [keyof HealthDay, unknown][]) {
+      if (key === "workouts") continue;
+      if (val != null) {
+        (merged as Record<string, unknown>)[key] = val;
+      }
+    }
+  }
+  if (mergedWorkouts.length > 0 || hc?.workouts || gh?.workouts) {
+    merged.workouts = mergedWorkouts;
+  }
+  return merged;
+}
 
 export const healthSourceName = (source: string) =>
   ({
@@ -25,7 +58,9 @@ export function healthDayRange(day: string, now = new Date(), lookback = 28) {
   return {
     operator: "between" as const,
     startTime: start.toISOString(),
-    endTime: new Date(Math.min(end.getTime(), now.getTime())).toISOString(),
+    endTime: new Date(
+      Math.max(start.getTime() + 1, Math.min(end.getTime(), now.getTime())),
+    ).toISOString(),
   };
 }
 

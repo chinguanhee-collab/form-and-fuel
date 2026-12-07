@@ -7,6 +7,7 @@ export function WorkoutRestCue({
   visible,
   alertKey,
   restUntil,
+  silent = false,
   children,
 }: {
   ready: boolean;
@@ -14,6 +15,7 @@ export function WorkoutRestCue({
   alertKey: string;
   restUntil?: number | null;
   nextExerciseName?: string;
+  silent?: boolean;
   children: React.ReactNode;
 }) {
   const reduced = useReducedMotion(),
@@ -21,16 +23,16 @@ export function WorkoutRestCue({
   const started = useRef<string | null>(null);
   const cued = useRef<string | null>(null);
   useEffect(() => {
-    if (!ready || !visible || cued.current === alertKey) return;
+    if (silent || !ready || !visible || cued.current === alertKey) return;
     cued.current = alertKey;
     try {
       Vibration.vibrate([0, 120, 80, 180]);
     } catch {
       /* Ignore vibration errors on unsupported devices. */
     }
-  }, [ready, visible, alertKey]);
+  }, [silent, ready, visible, alertKey]);
   useEffect(() => {
-    if (restUntil == null || cued.current === alertKey) return;
+    if (silent || restUntil == null || cued.current === alertKey) return;
     const delay = Math.max(0, restUntil - Date.now());
     const timer = setTimeout(() => {
       if (cued.current === alertKey) return;
@@ -42,11 +44,12 @@ export function WorkoutRestCue({
       }
     }, delay);
     return () => clearTimeout(timer);
-  }, [restUntil, alertKey]);
+  }, [silent, restUntil, alertKey]);
   useEffect(() => {
     opacity.stopAnimation();
-    opacity.setValue(ready ? 1 : 0);
-    if (!ready || !visible || reduced || started.current === alertKey) return;
+    opacity.setValue(ready && !silent ? 1 : 0);
+    if (silent || !ready || !visible || reduced || started.current === alertKey)
+      return;
     opacity.setValue(0);
     let animation: Animated.CompositeAnimation | undefined;
     const frame = requestAnimationFrame(() => {
@@ -82,13 +85,13 @@ export function WorkoutRestCue({
       cancelAnimationFrame(frame);
       animation?.stop();
     };
-  }, [ready, visible, reduced, alertKey, opacity]);
+  }, [silent, ready, visible, reduced, alertKey, opacity]);
   return (
     <View
       testID="workout-rest-surface"
       style={[
         styles.surface,
-        ready
+        ready && !silent
           ? {
               backgroundColor: "rgba(32, 10, 14, 0.24)",
               paddingHorizontal: 14,

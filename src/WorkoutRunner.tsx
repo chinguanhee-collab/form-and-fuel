@@ -5,7 +5,14 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Platform, Pressable, ScrollView, View, type Text } from "react-native";
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  Vibration,
+  View,
+  type Text,
+} from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { ChevronLeft } from "./icons";
 import { useStore } from "./store";
@@ -22,6 +29,7 @@ import {
   uid,
 } from "./model";
 import {
+  canonicalExerciseId,
   createLoggedSet,
   exerciseById,
   findExercises,
@@ -29,7 +37,12 @@ import {
   motionIds,
   trackingKind,
 } from "./library";
-import { initialSetAmount, parseSetEntry, type SetPatch } from "./editor-core";
+import {
+  initialSetAmount,
+  normalizeDecimalInput,
+  parseSetEntry,
+  type SetPatch,
+} from "./editor-core";
 import { previousExercise, previousSetPatches } from "./progress-core";
 import { orderedSets, runnerFor, type WorkoutEvent } from "./workout-flow";
 import { recommendSwapExercises, type SwapOption } from "./workout-swap";
@@ -489,6 +502,8 @@ function RestStage({
   setCount,
   onSwapNext,
   onReadyChange,
+  silent = false,
+  restTotalMs,
 }: {
   session: Session;
   runner: ReturnType<typeof runnerFor>;
@@ -498,6 +513,8 @@ function RestStage({
   setCount: number;
   onSwapNext: () => void;
   onReadyChange: (ready: boolean) => void;
+  silent?: boolean;
+  restTotalMs?: number;
 }) {
   const { now, visible } = useWorkoutClock(
     session.restUntil != null,
@@ -510,12 +527,16 @@ function RestStage({
   );
   const remaining = Math.max(0, (session.restUntil ?? now) - now),
     ready = remaining === 0;
-  useSheetRedFlash(ready);
+  useSheetRedFlash(ready && !silent);
   useEffect(() => {
     onReadyChange(ready);
     return () => onReadyChange(false);
   }, [ready, onReadyChange]);
-  const totalMs = Math.max(1000, runner.restSeconds * 1000);
+  const totalMs = Math.max(
+    1000,
+    restTotalMs ?? runner.restSeconds * 1000,
+    remaining,
+  );
   const progress = Math.min(1, Math.max(0, (totalMs - remaining) / totalMs));
   const ringSize = 224;
   const ringRadius = 98;
@@ -542,6 +563,7 @@ function RestStage({
         alertKey={`${session.id}:${session.restUntil}`}
         restUntil={session.restUntil ?? null}
         nextExerciseName={exerciseName}
+        silent={silent}
       >
         <Row style={{ alignItems: "center" }}>
           <View
@@ -649,7 +671,7 @@ function RestStage({
             <T kind="small" style={{ color: ready ? "#ffffff" : C.muted, fontSize: 12.5 }}>
               {ready
                 ? "Ready when you are"
-                : `of ${clock(runner.restSeconds * 1000)} rest`}
+                : `of ${clock(totalMs)} rest`}
             </T>
           </View>
         </View>
@@ -731,7 +753,13 @@ function StepChip({
         opacity: pressed ? 0.72 : 1,
       })}
     >
-      <T kind="small" style={{ color: C.ink, fontFamily: font.semibold }}>
+      <T
+        kind="small"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
+        style={{ color: C.ink, fontFamily: font.semibold }}
+      >
         {label}
       </T>
     </Pressable>
@@ -740,6 +768,10 @@ function StepChip({
 
 function fireWorkTimerCue() {
   try {
+    if (Platform.OS !== "web") {
+      Vibration.vibrate([0, 140, 80, 220]);
+      return;
+    }
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
       navigator.vibrate([120, 80, 180]);
     }
@@ -838,6 +870,26 @@ function ActiveSet({
   useSheetRedFlash(workTimerDone && !paused);
 
   const cuedWorkTimer = useRef(false);
+  const lastCountdownSecRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!timerActive || liveRemainingMs <= 0) {
+      lastCountdownSecRef.current = null;
+      return;
+    }
+    const sec = Math.ceil(liveRemainingMs / 1000);
+    if (sec <= 3 && sec >= 1 && lastCountdownSecRef.current !== sec) {
+      lastCountdownSecRef.current = sec;
+      if (Platform.OS !== "web") {
+        try {
+          Vibration.vibrate(25);
+        } catch {
+          /* Ignore vibration errors on unsupported devices. */
+        }
+      }
+    } else if (sec > 3) {
+      lastCountdownSecRef.current = null;
+    }
+  }, [timerActive, liveRemainingMs]);
   useEffect(() => {
     if (workTimerDone && !cuedWorkTimer.current) {
       cuedWorkTimer.current = true;
@@ -846,6 +898,19 @@ function ActiveSet({
       cuedWorkTimer.current = false;
     }
   }, [workTimerDone]);
+
+  const prevWeightUnitRef = useRef(weightUnit);
+  useEffect(() => {
+    if (prevWeightUnitRef.current === weightUnit) return;
+    prevWeightUnitRef.current = weightUnit;
+    setWeight((prev) => {
+      const normalized = normalizeDecimalInput(prev).trim();
+      if (!normalized) return prev;
+      const n = Number(normalized);
+      if (!Number.isFinite(n)) return prev;
+      return String(weightUnit === "lb" ? kgToLb(n) : lbToKg(n));
+    });
+  }, [weightUnit]);
 
   const wasPausedRef = useRef(paused);
   useEffect(() => {
@@ -859,11 +924,12 @@ function ActiveSet({
   const usingBodyweight = isBwExercise && loadMode === "bodyweight";
   function toKgText(displayWeight: string) {
     if (usingBodyweight) return "0";
-    if (!isLb) return displayWeight;
-    const trimmed = displayWeight.trim();
+    const normalized = normalizeDecimalInput(displayWeight);
+    if (!isLb) return normalized;
+    const trimmed = normalized.trim();
     if (!trimmed) return "";
     const n = Number(trimmed);
-    return Number.isFinite(n) ? String(lbToKg(n)) : displayWeight;
+    return Number.isFinite(n) ? String(lbToKg(n)) : normalized;
   }
   let invalid: string | null = null;
   try {
@@ -1251,7 +1317,7 @@ function ActiveSet({
               label="+5s"
               accessibilityLabel="Increase work timer by 5 seconds"
               onPress={() => {
-                const nextSec = Math.min(300, parsedTargetSeconds + 5);
+                const nextSec = Math.min(3600, parsedTargetSeconds + 5);
                 resetWorkTimer(nextSec);
                 edit(weight, String(nextSec), loadMode, "duration");
               }}
@@ -1690,12 +1756,14 @@ function LastSetEditor({
   );
   const [amount, setAmount] = useState(initialSetAmount(set, tracking));
   const [error, setError] = useState("");
+  const isBwExercise = isBodyweightExercise(set.exerciseId);
   function toKgText(displayWeight: string) {
-    if (!isLb) return displayWeight;
-    const trimmed = displayWeight.trim();
+    const normalized = normalizeDecimalInput(displayWeight);
+    if (!isLb) return normalized;
+    const trimmed = normalized.trim();
     if (!trimmed) return "";
     const n = Number(trimmed);
-    return Number.isFinite(n) ? String(lbToKg(n)) : displayWeight;
+    return Number.isFinite(n) ? String(lbToKg(n)) : normalized;
   }
   useEffect(() => {
     onInvalid("Save or cancel the last-set edit before continuing.");
@@ -1737,7 +1805,16 @@ function LastSetEditor({
           disabled={paused}
           onPress={() => {
             try {
-              onSave(parseSetEntry(toKgText(weight), amount, tracking));
+              const parsed = parseSetEntry(toKgText(weight), amount, tracking);
+              onSave({
+                ...parsed,
+                ...(isBwExercise
+                  ? {
+                      loadMode:
+                        (parsed.weightKg ?? 0) > 0 ? "weighted" : "bodyweight",
+                    }
+                  : {}),
+              });
             } catch (e) {
               setError((e as Error).message);
             }
@@ -1799,12 +1876,14 @@ export function WorkoutRunner({
   onFinished,
   onInvalid,
   guardMessage,
+  onRegisterBackStep,
 }: {
   session: Session;
   onClose: () => void;
   onFinished: () => void;
   onInvalid: (message: string | null) => void;
   guardMessage: () => string | null;
+  onRegisterBackStep?: (key: symbol, handler: () => boolean) => () => void;
 }) {
   const { state, dispatch } = useStore();
   const weightUnit: WeightUnit = state.preferences?.weightUnit ?? "kg";
@@ -1815,6 +1894,11 @@ export function WorkoutRunner({
     [previousFor, setPreviousFor] = useState<string | null>(null),
     [editingLastSetId, setEditingLastSetId] = useState<string | null>(null),
     [restReady, setRestReady] = useState(false);
+  const [skippedRestKey, setSkippedRestKey] = useState<string | null>(null);
+  const [restExtra, setRestExtra] = useState<{
+    key: string;
+    seconds: number;
+  } | null>(null);
   const completeRef = useRef<(() => void) | null>(null);
   const [version, setVersion] = useState(0),
     [query, setQuery] = useState(""),
@@ -1868,28 +1952,91 @@ export function WorkoutRunner({
       current ? previousExercise(state, current.exerciseId, session.id) : null,
     [state, current, session.id],
   );
+  const backStepStateRef = useRef({
+    swappingFor,
+    editingLastSetId,
+    options,
+    confirmFinishFor,
+    discard,
+    remove,
+  });
+  useEffect(() => {
+    backStepStateRef.current = {
+      swappingFor,
+      editingLastSetId,
+      options,
+      confirmFinishFor,
+      discard,
+      remove,
+    };
+  }, [
+    swappingFor,
+    editingLastSetId,
+    options,
+    confirmFinishFor,
+    discard,
+    remove,
+  ]);
+  useEffect(() => {
+    if (!onRegisterBackStep) return;
+    return onRegisterBackStep(Symbol(), () => {
+      const s = backStepStateRef.current;
+      if (s.discard) {
+        setDiscard(false);
+        return true;
+      }
+      if (s.confirmFinishFor !== null) {
+        setConfirmFinishFor(null);
+        return true;
+      }
+      if (s.remove !== null) {
+        setRemove(null);
+        return true;
+      }
+      if (s.swappingFor !== null) {
+        setSwappingFor(null);
+        return true;
+      }
+      if (s.editingLastSetId !== null) {
+        setEditingLastSetId(null);
+        return true;
+      }
+      if (s.options) {
+        setOptions(false);
+        return true;
+      }
+      return false;
+    });
+  }, [onRegisterBackStep]);
   const event = useCallback(
-    (event: WorkoutEvent) => {
-      if (event.kind === "startNext" || event.kind === "undoLast") {
+    (ev: WorkoutEvent) => {
+      if (ev.kind === "startNext" || ev.kind === "undoLast") {
         const invalid = guardMessage();
         if (invalid) {
           setError(invalid);
           return;
         }
       }
-      dispatch({ type: "workoutFlow", id: session.id, event });
+      dispatch({
+        type: "workoutFlow",
+        id: session.id,
+        event: { ...ev, now: Math.max(ev.now, session.startedAt) },
+      });
       setError("");
     },
-    [dispatch, session.id, guardMessage],
+    [dispatch, session.id, session.startedAt, guardMessage],
   );
   useEffect(() => {
     if (!session.runner)
       dispatch({
         type: "workoutFlow",
         id: session.id,
-        event: { kind: "init", now: Date.now() },
+        event: {
+          kind: "init",
+          now: Math.max(Date.now(), session.startedAt),
+        },
       });
-  }, [session.id, session.runner, dispatch]);
+  }, [session.id, session.runner, session.startedAt, dispatch]);
   function finish() {
     const invalid = guardMessage();
     if (invalid) {
@@ -1903,7 +2050,7 @@ export function WorkoutRunner({
     dispatch({
       type: "finishSession",
       id: session.id,
-      completedAt: Date.now(),
+      completedAt: Math.max(Date.now(), session.startedAt),
     });
     onFinished();
   }
@@ -1915,6 +2062,10 @@ export function WorkoutRunner({
     }
     return true;
   }
+  const restTargetKey = `${session.id}:${current?.id ?? "__rest__"}`;
+  const extraRestSeconds =
+    restExtra?.key === restTargetKey ? restExtra.seconds : 0;
+  const restSilent = skippedRestKey === restTargetKey;
   function performSwap(fromExerciseId: string, toExerciseId: string) {
     const prev = previousExercise(state, toExerciseId, session.id);
     const sample = prev?.sets[0];
@@ -1922,6 +2073,12 @@ export function WorkoutRunner({
       ? {
           weightKg: sample.weightKg,
           reps: sample.reps,
+          ...(sample.loadMode !== undefined
+            ? { loadMode: sample.loadMode }
+            : {}),
+          ...(sample.trackingMode !== undefined
+            ? { trackingMode: sample.trackingMode }
+            : {}),
           ...(sample.durationSeconds !== undefined
             ? { durationSeconds: sample.durationSeconds }
             : {}),
@@ -1935,7 +2092,7 @@ export function WorkoutRunner({
       id: session.id,
       event: {
         kind: "swapExercise",
-        now: Date.now(),
+        now: Math.max(Date.now(), session.startedAt),
         fromExerciseId,
         toExerciseId,
         prefill,
@@ -2062,9 +2219,14 @@ export function WorkoutRunner({
                 compact
                 label="+30s more rest"
                 accessibilityLabel="Add 30 seconds of rest"
-                onPress={() =>
-                  event({ kind: "extendRest", now: Date.now(), seconds: 30 })
-                }
+                onPress={() => {
+                  setSkippedRestKey(null);
+                  setRestExtra((prev) => ({
+                    key: restTargetKey,
+                    seconds: (prev?.key === restTargetKey ? prev.seconds : 0) + 30,
+                  }));
+                  event({ kind: "extendRest", now: Date.now(), seconds: 30 });
+                }}
               />
             ) : (
               <View
@@ -2139,6 +2301,8 @@ export function WorkoutRunner({
                 accessibilityLabel="Undo last set"
                 onPress={() => {
                   setEditingLastSetId(null);
+                  setSkippedRestKey(null);
+                  setRestExtra(null);
                   event({
                     kind: "undoLast",
                     now: Date.now(),
@@ -2165,14 +2329,16 @@ export function WorkoutRunner({
                 testID="floating-start-next"
                 label="▶ Start next"
                 accessibilityLabel="Start next"
-                onPress={() =>
-                  current &&
+                onPress={() => {
+                  if (!current) return;
+                  setSkippedRestKey(null);
+                  setRestExtra(null);
                   event({
                     kind: "startNext",
                     now: Date.now(),
                     setId: current.id,
-                  })
-                }
+                  });
+                }}
               />
             </Row>
           ) : (
@@ -2180,15 +2346,23 @@ export function WorkoutRunner({
               <FloatingPill
                 grow
                 label="Skip rest"
-                onPress={() => event({ kind: "skipRest", now: Date.now() })}
+                onPress={() => {
+                  setSkippedRestKey(restTargetKey);
+                  event({ kind: "skipRest", now: Date.now() });
+                }}
               />
               <FloatingPill
                 circle
                 label="+30s"
                 accessibilityLabel="Add 30 seconds of rest"
-                onPress={() =>
-                  event({ kind: "extendRest", now: Date.now(), seconds: 30 })
-                }
+                onPress={() => {
+                  setSkippedRestKey(null);
+                  setRestExtra((prev) => ({
+                    key: restTargetKey,
+                    seconds: (prev?.key === restTargetKey ? prev.seconds : 0) + 30,
+                  }));
+                  event({ kind: "extendRest", now: Date.now(), seconds: 30 });
+                }}
               />
             </Row>
           )}
@@ -2225,6 +2399,8 @@ export function WorkoutRunner({
                   accessibilityLabel="Undo last set"
                   onPress={() => {
                     setEditingLastSetId(null);
+                    setSkippedRestKey(null);
+                    setRestExtra(null);
                     event({
                       kind: "undoLast",
                       now: Date.now(),
@@ -2283,6 +2459,7 @@ export function WorkoutRunner({
     editingLast,
     done,
     event,
+    restTargetKey,
   ]);
   useSheetFooter(floatingDock);
 
@@ -2516,7 +2693,7 @@ export function WorkoutRunner({
               </Row>
 
               <ActiveSet
-                key={`${current.id}:${current.exerciseId}:${version}:${weightUnit}`}
+                key={`${current.id}:${current.exerciseId}:${version}`}
                 set={current}
                 paused={paused}
                 weightUnit={weightUnit}
@@ -2532,6 +2709,8 @@ export function WorkoutRunner({
                 }
                 onComplete={(entry) => {
                   setSwapNotice("");
+                  setSkippedRestKey(null);
+                  setRestExtra(null);
                   event({
                     kind: "complete",
                     now: Date.now(),
@@ -2583,8 +2762,8 @@ export function WorkoutRunner({
           )}
           {!paused && technique && exercise && (
             <Panel style={{ padding: 16, borderRadius: 20, gap: 12 }}>
-              {motionIds.includes(exercise.id) && (
-                <MotionSketch id={exercise.id} />
+              {motionIds.includes(canonicalExerciseId(exercise.id)) && (
+                <MotionSketch id={canonicalExerciseId(exercise.id)} />
               )}
               {exercise.steps.map((step, i) => (
                 <T key={i} kind="small">
@@ -2607,6 +2786,8 @@ export function WorkoutRunner({
           exerciseName={exercise?.name ?? current?.exerciseId ?? ""}
           setIndex={setIndex}
           setCount={exerciseSets.length}
+          silent={restSilent}
+          restTotalMs={(runner.restSeconds + extraRestSeconds) * 1000}
           onReadyChange={setRestReady}
           onSwapNext={() => {
             if (!current) return;

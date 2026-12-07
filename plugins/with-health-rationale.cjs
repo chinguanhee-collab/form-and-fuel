@@ -66,8 +66,10 @@ module.exports = function withHealthRationale(config) {
         `package ${packageName}
 
 import android.app.Activity
-import android.os.Bundle
 import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -91,7 +93,7 @@ class HealthPermissionsActivity : Activity() {
       })
     }
     paragraph("Health Connect & your privacy", 25f)
-    paragraph("Form & Fuel reads sleep, calories, resting heart rate, workout sessions, distance, steps, elevation, workout heart-rate samples and optional outdoor workout routes with your permission.")
+    paragraph("Form & Fuel reads sleep, calories, resting heart rate, workout sessions, distance, steps, elevation gained, and workout heart-rate samples with your permission.")
     paragraph("You choose a source app. Daily summaries and source details are stored in your current Form & Fuel workspace. If you sign in, these summaries also save to your app account in Firebase.")
     paragraph("Sync runs when the app is open. Manual recovery entries take priority. Sleep is recorded on the day you wake up.")
     paragraph("To stop syncing, open Profile > Connected services > Stop sync. To revoke access, use Health Connect permissions in Android settings.")
@@ -100,7 +102,33 @@ class HealthPermissionsActivity : Activity() {
       text = "Back"
       setOnClickListener { finish() }
     })
-    setContentView(ScrollView(this).apply { addView(layout) })
+    val scroll = ScrollView(this).apply {
+      isFillViewport = true
+      setBackgroundColor(Color.rgb(20, 20, 20))
+      addView(layout)
+    }
+    scroll.setOnApplyWindowInsetsListener { view, insets ->
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        layout.setPadding(
+          padding + bars.left,
+          padding + bars.top,
+          padding + bars.right,
+          padding + bars.bottom,
+        )
+      } else {
+        @Suppress("DEPRECATION")
+        layout.setPadding(
+          padding + insets.systemWindowInsetLeft,
+          padding + insets.systemWindowInsetTop,
+          padding + insets.systemWindowInsetRight,
+          padding + insets.systemWindowInsetBottom,
+        )
+      }
+      view.onApplyWindowInsets(insets)
+    }
+    setContentView(scroll)
+    scroll.requestApplyInsets()
   }
 }
 `,
