@@ -29,6 +29,10 @@
         "headers": [{ "key": "Cache-Control", "value": "no-store" }]
       },
       {
+        "source": "/apk.html",
+        "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+      },
+      {
         "source": "/pwa-build.json",
         "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
       },

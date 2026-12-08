@@ -18,6 +18,7 @@ const entries = files(root)
   .filter(
     (file) =>
       path.basename(file) !== "sw.js" &&
+      path.basename(file) !== "apk.html" &&
       /\.(?:html|js|css|ttf|png|jpe?g|ico|svg|mp4|webmanifest)$/.test(file),
   )
   .map((file) => ({
@@ -73,7 +74,7 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key
 self.addEventListener('fetch',event=>{
  const request=event.request,url=new URL(request.url);
  // Never intercept auth handlers, health requests, Firestore, or arbitrary user data.
- if(request.method!=='GET'||url.origin!==self.location.origin||url.pathname.startsWith('/__/')||url.pathname==='/update.html'||url.pathname==='/repair.html')return;
+ if(request.method!=='GET'||url.origin!==self.location.origin||url.pathname.startsWith('/__/')||url.pathname==='/apk.html'||url.pathname==='/update.html'||url.pathname==='/repair.html')return;
  if(request.headers.has('range')){
   if(!ALLOWED.has(url.pathname)||!url.pathname.endsWith('.mp4'))return;
   event.respondWith((async()=>{
