@@ -12,7 +12,7 @@ import { Tab } from "./model";
 import { Today, Training, Muscle, Nutrition, Progress } from "./screens";
 import { C } from "./ui";
 import { MotionSurface } from "./MotionSurface";
-import { motionTiming } from "./motion-tokens";
+import { getTabDirection, motionTiming } from "./motion-tokens";
 
 const scenes = {
   Today: memo(Today),
@@ -55,7 +55,8 @@ export function ScreenScene({ tab }: { tab: Tab }) {
       motionKey={tab}
       active={focused}
       duration={motionTiming.page}
-      distance={10}
+      distance={12}
+      direction={getTabDirection(tab)}
       style={{ flex: 1, minHeight: 0 }}
     >
       <ScrollView

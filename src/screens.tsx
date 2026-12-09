@@ -20,6 +20,7 @@ import {
   Zap,
 } from "./icons";
 import { useStore } from "./store";
+import { SparkleBurst } from "./SparkleBurst";
 import {
   activeSession,
   AppState,
@@ -2174,6 +2175,7 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
   const [showDishes, setShowDishes] = useState(false);
   const [confirmDishId, setConfirmDishId] = useState<string | null>(null);
   const [copiedNotice, setCopiedNotice] = useState<string | null>(null);
+  const [copyBurst, setCopyBurst] = useState(0);
   const yesterdayDate = shiftDate(date, -1);
   const yesterdayMeals = useMemo(
     () => state.meals.filter((meal) => meal.date === yesterdayDate),
@@ -2202,6 +2204,7 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
     setCopiedNotice(
       `Copied ${yesterdayMeals.length} ${yesterdayMeals.length === 1 ? "meal" : "meals"} from yesterday.`,
     );
+    setCopyBurst((n) => n + 1);
   }
   const proteinHitDays = useMemo(() => {
     let hits = 0,
@@ -2278,12 +2281,15 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
             }
             action={
               yesterdayMeals.length > 0 ? (
-                <Button
-                  compact
-                  variant="subtle"
-                  label="Copy yesterday"
-                  onPress={copyYesterdayMeals}
-                />
+                <View style={{ position: "relative" }}>
+                  <Button
+                    compact
+                    variant="subtle"
+                    label="Copy yesterday"
+                    onPress={copyYesterdayMeals}
+                  />
+                  <SparkleBurst trigger={copyBurst} count={8} />
+                </View>
               ) : undefined
             }
           >

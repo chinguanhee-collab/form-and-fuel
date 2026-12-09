@@ -6,6 +6,7 @@ import React, {
   useState,
 } from "react";
 import {
+  Animated,
   Platform,
   Pressable,
   ScrollView,
@@ -15,6 +16,8 @@ import {
 } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { ChevronLeft } from "./icons";
+import { useReducedMotion } from "./motion";
+import { SparkleBurst } from "./SparkleBurst";
 import { useStore } from "./store";
 import {
   effectiveSetTracking,
@@ -90,62 +93,96 @@ function FloatingPill({
   circle?: boolean;
   testID?: string;
 }) {
+  const reduced = useReducedMotion();
+  const [scale] = useState(() => new Animated.Value(1));
+  useEffect(() => () => scale.stopAnimation(), [scale]);
+  function press(toValue: number) {
+    if (Platform.OS === "web" || reduced || disabled) return;
+    scale.stopAnimation();
+    if (toValue < 1) {
+      Animated.timing(scale, {
+        toValue,
+        duration: 85,
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
+    } else {
+      Animated.spring(scale, {
+        toValue: 1,
+        tension: 250,
+        friction: 14,
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
+    }
+  }
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ selected, disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
+    <Animated.View
+      style={{
         flex: grow ? 1 : undefined,
-        minHeight: primary ? 50 : circle ? 46 : compact ? 36 : 42,
-        minWidth: circle ? 46 : undefined,
-        paddingHorizontal: circle ? 10 : primary ? 20 : compact ? 13 : 16,
-        borderRadius: 999,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: primary
-          ? C.ink
-          : selected
-            ? "#30303a"
-            : "rgba(24, 24, 29, 0.92)",
-        borderWidth: 1,
-        borderColor: primary
-          ? "rgba(255,255,255,0.9)"
-          : selected
-            ? "rgba(255,255,255,0.34)"
-            : "rgba(255,255,255,0.14)",
-        opacity: disabled ? 0.42 : pressed ? 0.78 : 1,
-        ...(Platform.OS === "web"
-          ? ({
-              backdropFilter: "blur(14px)",
-              boxShadow: primary
-                ? "0 12px 28px rgba(0, 0, 0, 0.6)"
-                : "0 8px 18px rgba(0, 0, 0, 0.42)",
-            } as any)
-          : {
-              shadowColor: "#000000",
-              shadowOffset: { width: 0, height: 6 },
-              shadowOpacity: 0.4,
-              shadowRadius: 12,
-              elevation: 6,
-            }),
-      })}
+        transform: reduced ? undefined : [{ scale }],
+      }}
     >
-      <T
-        kind="small"
-        numberOfLines={1}
-        style={{
-          color: primary ? C.bg : C.ink,
-          fontFamily: primary ? font.semibold : font.medium,
-          fontSize: primary ? 15 : compact ? 12.5 : 13.5,
-        }}
+      <Pressable
+        {...(Platform.OS === "web"
+          ? { dataSet: { motionControl: "button" } }
+          : {})}
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityState={{ selected, disabled }}
+        disabled={disabled}
+        onPress={onPress}
+        onPressIn={() => press(0.94)}
+        onPressOut={() => press(1)}
+        style={({ pressed }) => ({
+          minHeight: primary ? 50 : circle ? 46 : compact ? 36 : 42,
+          minWidth: circle ? 46 : undefined,
+          paddingHorizontal: circle ? 10 : primary ? 20 : compact ? 13 : 16,
+          borderRadius: 999,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: primary
+            ? C.ink
+            : selected
+              ? "#30303a"
+              : "rgba(24, 24, 29, 0.92)",
+          borderWidth: 1,
+          borderColor: primary
+            ? "rgba(255,255,255,0.9)"
+            : selected
+              ? "rgba(255,255,255,0.34)"
+              : "rgba(255,255,255,0.14)",
+          opacity: disabled ? 0.42 : pressed ? 0.78 : 1,
+          ...(Platform.OS === "web"
+            ? ({
+                backdropFilter: "blur(14px)",
+                boxShadow: primary
+                  ? "0 12px 28px rgba(0, 0, 0, 0.6)"
+                  : "0 8px 18px rgba(0, 0, 0, 0.42)",
+              } as any)
+            : {
+                shadowColor: "#000000",
+                shadowOffset: { width: 0, height: 6 },
+                shadowOpacity: 0.4,
+                shadowRadius: 12,
+                elevation: 6,
+              }),
+        })}
       >
-        {label}
-      </T>
-    </Pressable>
+        <T
+          kind="small"
+          numberOfLines={1}
+          style={{
+            color: primary ? C.bg : C.ink,
+            fontFamily: primary ? font.semibold : font.medium,
+            fontSize: primary ? 15 : compact ? 12.5 : 13.5,
+          }}
+        >
+          {label}
+        </T>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -1916,6 +1953,7 @@ export function WorkoutRunner({
   } | null>(null);
   const completeRef = useRef<(() => void) | null>(null);
   const [version, setVersion] = useState(0),
+    [burstTick, setBurstTick] = useState(0),
     [query, setQuery] = useState(""),
     [quickSetCount, setQuickSetCount] = useState<1 | 3 | 4>(3);
   const [error, setError] = useState(""),
@@ -2589,25 +2627,28 @@ export function WorkoutRunner({
           </ScrollView>
         )}
 
-      <View
-        accessibilityRole="progressbar"
-        accessibilityLabel="Workout sets"
-        accessibilityValue={{ min: 0, max: sets.length || 1, now: done }}
-        style={{
-          height: 5,
-          backgroundColor: "rgba(255,255,255,0.09)",
-          borderRadius: 999,
-          overflow: "hidden",
-        }}
-      >
+      <View style={{ position: "relative" }}>
         <View
+          accessibilityRole="progressbar"
+          accessibilityLabel="Workout sets"
+          accessibilityValue={{ min: 0, max: sets.length || 1, now: done }}
           style={{
-            width: `${sets.length ? (done / sets.length) * 100 : 0}%`,
             height: 5,
-            backgroundColor: C.accent,
+            backgroundColor: "rgba(255,255,255,0.09)",
             borderRadius: 999,
+            overflow: "hidden",
           }}
-        />
+        >
+          <View
+            style={{
+              width: `${sets.length ? (done / sets.length) * 100 : 0}%`,
+              height: 5,
+              backgroundColor: C.accent,
+              borderRadius: 999,
+            }}
+          />
+        </View>
+        <SparkleBurst trigger={burstTick} count={12} />
       </View>
 
       {!!swapNotice && !swappingFor && (
@@ -2767,6 +2808,7 @@ export function WorkoutRunner({
                 }
                 onComplete={(entry) => {
                   void hapticSuccess(hapticsEnabled);
+                  setBurstTick((t) => t + 1);
                   setSwapNotice("");
                   setSkippedRestKey(null);
                   setRestExtra(null);
