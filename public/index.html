@@ -51,10 +51,10 @@
       }
       [data-motion-control="button"] {
         transition:
-          transform var(--motion-hover, 140ms)
-            var(--motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+          transform var(--motion-hover, 150ms)
+            cubic-bezier(0.34, 1.56, 0.64, 1),
           opacity var(--motion-press, 100ms) ease-out,
-          background-color var(--motion-hover, 140ms) ease-out;
+          background-color var(--motion-hover, 150ms) ease-out;
         transform: scale(1);
       }
       @media (hover: hover) {
@@ -84,8 +84,8 @@
       }
       [data-motion-fill] {
         transform-origin: left center;
-        transition: transform var(--motion-data, 180ms)
-          var(--motion-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+        transition: transform var(--motion-data, 240ms)
+          cubic-bezier(0.22, 1.25, 0.36, 1);
       }
       @media (prefers-reduced-motion: reduce) {
         [role="button"],

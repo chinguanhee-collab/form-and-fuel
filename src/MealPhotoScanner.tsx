@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   Image,
   Keyboard,
   Platform,
@@ -13,6 +14,8 @@ import * as ImageManipulator from "expo-image-manipulator";
 import { File as ExpoFile } from "expo-file-system";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { Camera, ImageIcon, RotateCcw, ScanBarcode, Sparkles } from "./icons";
+import { useReducedMotion } from "./motion";
+import { motionSpringEase } from "./motion-tokens";
 import { useStore } from "./store";
 import { localDate, Meal, targetsFor, uid, validDate } from "./model";
 import { getAiScanCount, incrementAiScanCount } from "./ai-usage";
@@ -123,7 +126,48 @@ export function MealPhotoScanner({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { state, dispatch } = useStore();
+  const reduced = useReducedMotion();
   const [mode, setMode] = useState<MealScanMode>(initialMode);
+  const [tabBarWidth, setTabBarWidth] = useState(0);
+  const [modePillX] = useState(() => new Animated.Value(0));
+  const [modePillStretch] = useState(() => new Animated.Value(1));
+  const modeIndex = mode === "photo" ? 0 : mode === "describe" ? 1 : 2;
+  const modeSlotW = Math.max(0, (tabBarWidth - 8) / 3);
+  useEffect(() => {
+    if (Platform.OS === "web" || modeSlotW <= 0) return;
+    const target = modeIndex * modeSlotW;
+    modePillX.stopAnimation();
+    modePillStretch.stopAnimation();
+    if (reduced) {
+      modePillX.setValue(target);
+      modePillStretch.setValue(1);
+      return;
+    }
+    Animated.parallel([
+      Animated.spring(modePillX, {
+        toValue: target,
+        tension: 195,
+        friction: 15,
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+      Animated.sequence([
+        Animated.timing(modePillStretch, {
+          toValue: 1.14,
+          duration: 85,
+          useNativeDriver: true,
+          isInteraction: false,
+        }),
+        Animated.spring(modePillStretch, {
+          toValue: 1,
+          tension: 220,
+          friction: 13,
+          useNativeDriver: true,
+          isInteraction: false,
+        }),
+      ]),
+    ]).start();
+  }, [modeIndex, modeSlotW, reduced, modePillX, modePillStretch]);
   const [photo, setPhoto] = useState<CapturedPhoto | null>(null);
   const [description, setDescription] = useState("");
   const [barcodeInput, setBarcodeInput] = useState("");
@@ -573,8 +617,13 @@ export function MealPhotoScanner({
       {/* Photo | Describe | Barcode segmented toggle */}
       <View
         accessibilityRole="tablist"
+        onLayout={(e) => {
+          const w = Math.round(e.nativeEvent.layout.width);
+          if (w > 0 && w !== tabBarWidth) setTabBarWidth(w);
+        }}
         style={{
           flexDirection: "row",
+          position: "relative",
           backgroundColor: C.surface,
           borderWidth: 1,
           borderColor: C.line,
@@ -583,6 +632,47 @@ export function MealPhotoScanner({
           gap: 4,
         }}
       >
+        {Platform.OS === "web" ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: 4,
+              bottom: 4,
+              left: 4,
+              width: "32.5%" as any,
+              borderRadius: 999,
+              backgroundColor: C.raised,
+              borderWidth: 1,
+              borderColor: C.line,
+              ...(reduced
+                ? {}
+                : ({
+                    transition: `transform 260ms ${motionSpringEase}`,
+                  } as any)),
+              transform: [{ translateX: `${modeIndex * 100}%` as any }],
+            }}
+          />
+        ) : modeSlotW > 0 ? (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: 4,
+              bottom: 4,
+              left: 4,
+              width: modeSlotW,
+              borderRadius: 999,
+              backgroundColor: C.raised,
+              borderWidth: 1,
+              borderColor: C.line,
+              transform: [
+                { translateX: modePillX },
+                { scaleX: modePillStretch },
+              ],
+            }}
+          />
+        ) : null}
         {(
           [
             { id: "photo", label: "Photo", Icon: Camera },
@@ -600,15 +690,17 @@ export function MealPhotoScanner({
               onPress={() => switchMode(id)}
               style={({ pressed }) => ({
                 flex: 1,
+                zIndex: 1,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
                 gap: 7,
                 minHeight: 40,
                 borderRadius: 999,
-                backgroundColor: active ? C.raised : "transparent",
-                borderWidth: active ? 1 : 0,
-                borderColor: active ? C.line : "transparent",
+                backgroundColor:
+                  Platform.OS !== "web" && modeSlotW === 0 && active
+                    ? C.raised
+                    : "transparent",
                 opacity: pressed ? 0.8 : 1,
               })}
             >

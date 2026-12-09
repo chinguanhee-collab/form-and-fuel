@@ -40,26 +40,82 @@ import { motionTiming } from "./motion-tokens";
 function usePressFeedback(disabled = false) {
   const reduced = useReducedMotion();
   const [scale] = useState(() => new Animated.Value(1));
-  useEffect(() => () => scale.stopAnimation(), [scale]);
+  const [rippleScale] = useState(() => new Animated.Value(0.2));
+  const [rippleOpacity] = useState(() => new Animated.Value(0));
+  useEffect(
+    () => () => {
+      scale.stopAnimation();
+      rippleScale.stopAnimation();
+      rippleOpacity.stopAnimation();
+    },
+    [scale, rippleScale, rippleOpacity],
+  );
   useEffect(() => {
     if (reduced || disabled) {
       scale.stopAnimation();
       scale.setValue(1);
+      rippleScale.stopAnimation();
+      rippleOpacity.stopAnimation();
+      rippleOpacity.setValue(0);
     }
-  }, [disabled, reduced, scale]);
+  }, [disabled, reduced, scale, rippleScale, rippleOpacity]);
   const animate = (value: number) => {
     if (Platform.OS === "web" || reduced || disabled) return;
     scale.stopAnimation();
-    Animated.timing(scale, {
-      toValue: value,
-      duration: value < 1 ? motionTiming.press : motionTiming.hover,
-      useNativeDriver: true,
-      isInteraction: false,
-    }).start();
+    if (value < 1) {
+      Animated.timing(scale, {
+        toValue: value,
+        duration: motionTiming.press,
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
+    } else if (value === 1) {
+      Animated.spring(scale, {
+        toValue: 1,
+        tension: 260,
+        friction: 14,
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
+    } else {
+      Animated.timing(scale, {
+        toValue: value,
+        duration: motionTiming.hover,
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
+    }
+  };
+  const triggerRipple = () => {
+    if (reduced || disabled) return;
+    rippleScale.stopAnimation();
+    rippleOpacity.stopAnimation();
+    rippleScale.setValue(0.25);
+    rippleOpacity.setValue(0.26);
+    Animated.parallel([
+      Animated.timing(rippleScale, {
+        toValue: 1.6,
+        duration: 340,
+        useNativeDriver: Platform.OS !== "web",
+        isInteraction: false,
+      }),
+      Animated.timing(rippleOpacity, {
+        toValue: 0,
+        duration: 340,
+        useNativeDriver: Platform.OS !== "web",
+        isInteraction: false,
+      }),
+    ]).start();
   };
   return {
     scale,
-    onPressIn: () => animate(0.97),
+    rippleScale,
+    rippleOpacity,
+    reduced,
+    onPressIn: () => {
+      animate(0.94);
+      triggerRipple();
+    },
     onPressOut: () => animate(1),
     onHoverIn: () => animate(1.025),
     onHoverOut: () => animate(1),
@@ -129,7 +185,8 @@ export function Button({
   accessibilityLabel?: string;
   fullWidth?: boolean;
 }) {
-  const { scale, ...feedback } = usePressFeedback(disabled);
+  const { scale, rippleScale, rippleOpacity, reduced, ...feedback } =
+    usePressFeedback(disabled);
   const resolved = variant ?? (primary ? "primary" : "secondary");
   const isPrimary = resolved === "primary";
   const isSubtle = resolved === "subtle";
@@ -185,8 +242,25 @@ export function Button({
             opacity: 0.5,
           },
           pressed && { opacity: 0.8 },
+          { overflow: "hidden", position: "relative" },
         ]}
       >
+        {!reduced && (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              width: 96,
+              height: 96,
+              borderRadius: 999,
+              backgroundColor: isPrimary
+                ? "rgba(8,8,8,0.16)"
+                : "rgba(255,255,255,0.22)",
+              opacity: rippleOpacity,
+              transform: [{ scale: rippleScale }],
+            }}
+          />
+        )}
         {icon}
         <T
           style={[
@@ -223,7 +297,13 @@ export function IconButton({
   children: React.ReactNode;
   disabled?: boolean;
 }) {
-  const { scale, ...feedback } = usePressFeedback(disabled);
+  const {
+    scale,
+    rippleScale: _rs,
+    rippleOpacity: _ro,
+    reduced: _r,
+    ...feedback
+  } = usePressFeedback(disabled);
   return (
     <Animated.View style={{ transform: [{ scale }], flexShrink: 0 }}>
       <Pressable
@@ -621,6 +701,7 @@ export function Sheet({
     "sheet",
     closing !== true,
     motionTiming.dialogIn,
+    bottomSheet ? 24 : 12,
   );
   const [localClosing, setLocalClosing] = useState(false);
   const [footer, setFooter] = useState<React.ReactNode>(null);
@@ -673,9 +754,15 @@ export function Sheet({
   const [entrance] = useState(() => new Animated.Value(reduced ? 1 : 0));
   useEffect(() => {
     if (Platform.OS === "web") return;
-    Animated.timing(entrance, {
+    entrance.stopAnimation();
+    if (reduced) {
+      entrance.setValue(1);
+      return;
+    }
+    Animated.spring(entrance, {
       toValue: 1,
-      duration: reduced ? 0 : motionTiming.dialogIn,
+      tension: 155,
+      friction: 16,
       useNativeDriver: true,
       isInteraction: false,
     }).start();
@@ -755,12 +842,22 @@ export function Sheet({
                   Platform.OS === "web"
                     ? {}
                     : {
-                        opacity: entrance,
+                        opacity: entrance.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0, 1],
+                          extrapolate: "clamp",
+                        }),
                         transform: [
                           {
                             translateY: entrance.interpolate({
                               inputRange: [0, 1],
-                              outputRange: [16, 0],
+                              outputRange: [bottomSheet ? 44 : 22, 0],
+                            }),
+                          },
+                          {
+                            scale: entrance.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0.965, 1],
                             }),
                           },
                         ],

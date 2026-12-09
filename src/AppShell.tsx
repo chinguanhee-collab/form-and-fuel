@@ -45,15 +45,20 @@ import { GoogleHealthAuto } from "./GoogleHealthAuto";
 import { BiometricGate } from "./BiometricGate";
 import { WebAppRuntime, WebUpdateNotice } from "./WebAppInstall";
 import { font } from "./typography";
-import { motionEase, motionTiming } from "./motion-tokens";
+import {
+  motionEase,
+  motionSpringEase,
+  motionTiming,
+  recordTabTransition,
+} from "./motion-tokens";
 
 const navigationMotionCss = `
 [data-motion-nav] { transition: background-color ${motionTiming.hover}ms ${motionEase}; }
 [data-motion-nav]:focus-visible { outline: 2px solid ${C.ink}; outline-offset: -3px; }
-[data-motion-nav] [data-nav-content] { transform: scale(1); transition: transform ${motionTiming.hover}ms ${motionEase}; }
+[data-motion-nav] [data-nav-content] { transform: scale(1); transition: transform ${motionTiming.hover}ms ${motionSpringEase}; }
 [data-nav-track] { position: absolute; pointer-events: none; inset: 6px 8px; }
 [data-nav-track="rail"] { inset: 0; }
-[data-nav-highlight] { position: absolute; border-radius: 999px; background: rgba(255, 255, 255, 0.12); transition: transform 210ms ${motionEase}; }
+[data-nav-highlight] { position: absolute; border-radius: 999px; background: rgba(255, 255, 255, 0.14); transition: transform 300ms ${motionSpringEase}; }
 [data-nav-track="rail"] [data-nav-highlight] { border-radius: 12px; background: rgba(255, 255, 255, 0.08); }
 @media (prefers-reduced-motion: reduce) { [data-nav-highlight] { transition: none; } }
 @media (hover: hover) and (pointer: fine) {
@@ -93,6 +98,7 @@ const PreviewContext = createContext<null | {
   setEditor: React.Dispatch<React.SetStateAction<Editor | null>>;
 }>(null);
 function navigateTab(tab: Tab) {
+  recordTabTransition(tab);
   router.navigate(routes[tab]);
 }
 export function useAppNavigation() {
@@ -187,6 +193,24 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     { width } = useWindowDimensions();
   const desktop = width >= 1100;
   const localAvailable = ready || !!localReady;
+  const reduced = useReducedMotion();
+  const [navBarWidth, setNavBarWidth] = useState(0);
+  const [stageDepth] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    stageDepth.stopAnimation();
+    if (reduced || desktop) {
+      stageDepth.setValue(0);
+      return;
+    }
+    Animated.spring(stageDepth, {
+      toValue: editor ? 1 : 0,
+      tension: 165,
+      friction: 17,
+      useNativeDriver: true,
+      isInteraction: false,
+    }).start();
+  }, [editor, desktop, reduced, stageDepth]);
   const [androidKeyboardOpen, setAndroidKeyboardOpen] = useState(false);
   const { user } = useAccount();
   const editorRef = useRef(editor);
@@ -328,7 +352,39 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           { "data-navigation-motion": true },
           navigationMotionCss,
         )}
-      <View style={{ flex: 1, flexDirection: desktop ? "row" : "column" }}>
+      <Animated.View
+        style={[
+          { flex: 1, flexDirection: desktop ? "row" : "column" },
+          Platform.OS === "web"
+            ? ({
+                transition: reduced
+                  ? "none"
+                  : "transform 280ms cubic-bezier(0.34, 1.35, 0.64, 1)",
+                transform:
+                  !desktop && !reduced && editor
+                    ? "scale(0.97) translateY(6px)"
+                    : "none",
+              } as any)
+            : reduced || desktop
+              ? undefined
+              : {
+                  transform: [
+                    {
+                      scale: stageDepth.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [1, 0.97],
+                      }),
+                    },
+                    {
+                      translateY: stageDepth.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0, 6],
+                      }),
+                    },
+                  ],
+                },
+        ]}
+      >
         {desktop && (
           <View
             style={{
@@ -590,6 +646,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             <View
               accessibilityRole="tablist"
               testID="bottom-navigation-pill"
+              onLayout={(event) => {
+                const nextW = Math.round(event.nativeEvent.layout.width);
+                if (nextW > 0 && nextW !== navBarWidth) setNavBarWidth(nextW);
+              }}
               style={{
                 flexDirection: "row",
                 position: "absolute",
@@ -607,7 +667,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 paddingHorizontal: 8,
               }}
             >
-              {Platform.OS === "web" && <WebNavHighlight tab={tab} />}
+              {Platform.OS === "web" ? (
+                <WebNavHighlight tab={tab} />
+              ) : (
+                <NativeNavHighlight
+                  index={tabs.indexOf(tab)}
+                  count={tabs.length}
+                  barWidth={navBarWidth}
+                />
+              )}
               {tabs.map((t) => (
                 <NavItem
                   key={t}
@@ -619,7 +687,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </View>
           )}
         </View>
-      </View>
+      </Animated.View>
       {editor && (
         <EditorView
           key={`${editor.kind}:${editor.id ?? "new"}:${editor.date}`}
@@ -686,6 +754,89 @@ function NavItem(props: NavItemProps) {
     <NativeNavItem {...props} />
   );
 }
+function NativeNavHighlight({
+  index,
+  count,
+  barWidth,
+}: {
+  index: number;
+  count: number;
+  barWidth: number;
+}) {
+  const reduced = useReducedMotion();
+  const slotWidth = Math.max(0, (barWidth - 16) / count);
+  const [x] = useState(() => new Animated.Value(index * slotWidth));
+  const [stretch] = useState(() => new Animated.Value(1));
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (slotWidth <= 0) return;
+    const target = index * slotWidth;
+    if (!mounted.current) {
+      mounted.current = true;
+      x.setValue(target);
+      stretch.setValue(1);
+      return;
+    }
+    x.stopAnimation();
+    stretch.stopAnimation();
+    if (reduced) {
+      x.setValue(target);
+      stretch.setValue(1);
+      return;
+    }
+    Animated.parallel([
+      Animated.spring(x, {
+        toValue: target,
+        tension: 185,
+        friction: 15,
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+      Animated.sequence([
+        Animated.timing(stretch, {
+          toValue: 1.18,
+          duration: 95,
+          useNativeDriver: true,
+          isInteraction: false,
+        }),
+        Animated.spring(stretch, {
+          toValue: 1,
+          tension: 220,
+          friction: 12,
+          useNativeDriver: true,
+          isInteraction: false,
+        }),
+      ]),
+    ]).start();
+  }, [index, slotWidth, reduced, x, stretch]);
+
+  if (slotWidth <= 0) return null;
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        top: 6,
+        bottom: 6,
+        left: 8,
+        width: slotWidth,
+        borderRadius: 999,
+        backgroundColor: "#303030",
+        transform: [
+          { translateX: x },
+          { scaleX: stretch },
+          {
+            scaleY: stretch.interpolate({
+              inputRange: [1, 1.18],
+              outputRange: [1, 0.92],
+            }),
+          },
+        ],
+      }}
+    />
+  );
+}
+
 function WebNavHighlight({
   tab,
   desktop = false,
@@ -694,23 +845,59 @@ function WebNavHighlight({
   desktop?: boolean;
 }) {
   const index = tabs.indexOf(tab);
+  const reduced = useReducedMotion();
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
+    const el = innerRef.current;
+    if (!el || desktop || reduced || !el.animate) return;
+    const anim = el.animate(
+      [
+        { transform: "scaleX(1) scaleY(1)" },
+        { transform: "scaleX(1.18) scaleY(0.91)", offset: 0.38 },
+        { transform: "scaleX(1) scaleY(1)" },
+      ],
+      { duration: 280, easing: motionSpringEase },
+    );
+    return () => anim.cancel();
+  }, [index, desktop, reduced]);
+
   return React.createElement(
     "div",
     { "aria-hidden": true, "data-nav-track": desktop ? "rail" : "bar" },
-    React.createElement("div", {
-      "data-nav-highlight": true,
-      style: desktop
-        ? {
-            width: "100%",
-            height: `calc((100% - ${(tabs.length - 1) * 8}px) / ${tabs.length})`,
-            transform: `translateY(calc(${index * 100}% + ${index * 8}px))`,
-          }
-        : {
-            width: `${100 / tabs.length}%`,
-            height: "100%",
-            transform: `translateX(${index * 100}%)`,
-          },
-    }),
+    React.createElement(
+      "div",
+      {
+        "data-nav-highlight": true,
+        style: desktop
+          ? {
+              width: "100%",
+              height: `calc((100% - ${(tabs.length - 1) * 8}px) / ${tabs.length})`,
+              transform: `translateY(calc(${index * 100}% + ${index * 8}px))`,
+            }
+          : {
+              width: `${100 / tabs.length}%`,
+              height: "100%",
+              backgroundColor: "transparent",
+              transform: `translateX(${index * 100}%)`,
+            },
+      },
+      desktop
+        ? null
+        : React.createElement("div", {
+            ref: innerRef,
+            style: {
+              width: "100%",
+              height: "100%",
+              borderRadius: 999,
+              background: "rgba(255, 255, 255, 0.14)",
+            },
+          }),
+    ),
   );
 }
 function WebNavItem({ tab, active, onPress, desktop = false }: NavItemProps) {
@@ -792,14 +979,7 @@ function NativeNavItem({
   const Icon = navIcons[tab];
   const reduced = useReducedMotion();
   const [scale] = useState(() => new Animated.Value(1));
-  const [selection] = useState(() => new Animated.Value(active ? 1 : 0));
-  useEffect(
-    () => () => {
-      scale.stopAnimation();
-      selection.stopAnimation();
-    },
-    [scale, selection],
-  );
+  useEffect(() => () => scale.stopAnimation(), [scale]);
   useEffect(() => {
     if (reduced) {
       scale.stopAnimation();
@@ -807,14 +987,24 @@ function NativeNavItem({
     }
   }, [reduced, scale]);
   useEffect(() => {
-    const animation = Animated.timing(selection, {
-      toValue: active ? 1 : 0,
-      duration: reduced ? 0 : 200,
-      useNativeDriver: Platform.OS !== "web",
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [active, reduced, selection]);
+    if (!active || reduced || desktop) return;
+    scale.stopAnimation();
+    Animated.sequence([
+      Animated.timing(scale, {
+        toValue: 1.07,
+        duration: 95,
+        useNativeDriver: Platform.OS !== "web",
+        isInteraction: false,
+      }),
+      Animated.spring(scale, {
+        toValue: 1,
+        tension: 230,
+        friction: 13,
+        useNativeDriver: Platform.OS !== "web",
+        isInteraction: false,
+      }),
+    ]).start();
+  }, [active, reduced, desktop, scale]);
   function press(toValue: number) {
     scale.stopAnimation();
     if (reduced) {
@@ -881,29 +1071,6 @@ function NativeNavItem({
           {tab}
         </T>
       </Animated.View>
-      {!desktop && (
-        <Animated.View
-          pointerEvents="none"
-          style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: 0,
-            right: 0,
-            borderRadius: 999,
-            backgroundColor: "#303030",
-            opacity: selection,
-            transform: [
-              {
-                scaleX: selection.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.92, 1],
-                }),
-              },
-            ],
-          }}
-        />
-      )}
     </Pressable>
   );
 }
