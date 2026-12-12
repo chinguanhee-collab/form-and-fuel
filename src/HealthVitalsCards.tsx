@@ -2280,7 +2280,7 @@ export function HealthVitalsSection({
                 </View>
               )}
             </Row>
-            <T kind="small" style={{ color: C.faint, fontSize: 11.5 }} numberOfLines={1}>
+            <T kind="small" style={{ color: C.faint, fontSize: 11.5 }} numberOfLines={2}>
               {bodyComp.leanMassKg !== null
                 ? `Lean ${(weightUnit === "lb" ? kgToLb(bodyComp.leanMassKg) : bodyComp.leanMassKg).toFixed(1)} ${weightUnit} · ${formatShortDay(latestWeight!.date)}`
                 : latestWeight
@@ -2288,7 +2288,7 @@ export function HealthVitalsSection({
                   : "Sync smart scale or log weigh-in"}
             </T>
           </View>
-          <View style={{ width: 120, flexShrink: 0 }}>
+          <View style={{ width: 96, flexShrink: 0 }}>
             <MiniTrendSparkline
               points={weightSpark}
               color={metricPalette.weight}
