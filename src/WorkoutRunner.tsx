@@ -55,6 +55,8 @@ import { MotionSurface } from "./MotionSurface";
 import { useWorkoutClock } from "./useWorkoutClock";
 import { WorkoutRestCue } from "./WorkoutRestCue";
 import { MotionSketch } from "./MotionSketch";
+import { sessionPrCount } from "./training-insights";
+import { WorkoutProToolbar, WorkoutShareCard } from "./FitnessUpgradeCards";
 import { hapticSelection, hapticSuccess, hapticTap } from "./haptics";
 import {
   Button,
@@ -1990,6 +1992,7 @@ export function WorkoutRunner({
         (sum, s) =>
           sum +
           (s.complete &&
+          s.setType !== "warmup" &&
           effectiveSetTracking(s, trackingKind(s.exerciseId)) === "reps"
             ? s.weightKg * s.reps
             : 0),
@@ -2789,6 +2792,36 @@ export function WorkoutRunner({
                   );
                 })()}
 
+              {!paused && (
+                <WorkoutProToolbar
+                  set={current}
+                  note={
+                    state.exerciseNotes?.[
+                      canonicalExerciseId(current.exerciseId)
+                    ]
+                  }
+                  weightUnit={weightUnit}
+                  onPatchSet={(patch) => {
+                    dispatch({
+                      type: "sessionSet",
+                      sessionId: session.id,
+                      setId: current.id,
+                      patch,
+                    });
+                    if (patch.weightKg !== undefined) {
+                      setVersion((v) => v + 1);
+                    }
+                  }}
+                  onSaveNote={(nextNote) =>
+                    dispatch({
+                      type: "exerciseNote",
+                      exerciseId: current.exerciseId,
+                      note: nextNote,
+                    })
+                  }
+                />
+              )}
+
               <ActiveSet
                 key={`${current.id}:${current.exerciseId}:${version}`}
                 set={current}
@@ -2981,6 +3014,14 @@ export function WorkoutRunner({
                     </T>
                   </View>
                 </View>
+                <WorkoutShareCard
+                  session={session}
+                  prCount={sessionPrCount(state.sessions, {
+                    ...session,
+                    completedAt: session.completedAt ?? session.startedAt + 1,
+                  })}
+                  weightUnit={weightUnit}
+                />
               </>
             ) : (
               <View style={{ gap: 14 }}>
