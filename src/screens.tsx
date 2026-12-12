@@ -427,7 +427,7 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
             </T>
           )}
           {status === "empty" && (
-            <View style={styles.wrap}>
+            <View style={[styles.wrap, { paddingRight: wide ? 0 : 52 }]}>
               <Button
                 primary
                 compact
@@ -449,7 +449,13 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
             </View>
           )}
           {status === "rest" && (
-            <Row style={{ flexWrap: "wrap", gap: 8 }}>
+            <Row
+              style={{
+                flexWrap: "wrap",
+                gap: 8,
+                paddingRight: wide ? 0 : 52,
+              }}
+            >
               <Button
                 compact
                 variant="subtle"
@@ -2256,6 +2262,7 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
         target={target}
         mealsToday={meals}
         profile={state.profile}
+        onCalculateTargets={() => open({ kind: "calculateTargets", date })}
         onLogMeal={(meal) =>
           dispatch({
             type: "meal",

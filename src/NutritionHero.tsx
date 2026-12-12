@@ -444,13 +444,17 @@ export function WhatToEatNextCard({
   mealsToday,
   profile,
   onLogMeal,
+  onCalculateTargets,
 }: {
   total: Macros;
   target: Targets | null;
   mealsToday: Meal[];
   profile: Profile;
   onLogMeal: (meal: Omit<Meal, "id" | "date">) => void;
+  onCalculateTargets?: () => void;
 }) {
+  const { width } = useWindowDimensions();
+  const narrow = width < 900;
   const [source, setSource] = useState<MealSuggestionSource>("hawker");
   const [offsetBySource, setOffsetBySource] = useState<
     Record<MealSuggestionSource, number>
@@ -536,8 +540,11 @@ export function WhatToEatNextCard({
     }
   };
 
-  const gapSummary =
-    remaining.calories === 0 && remaining.protein === 0
+  const gapSummary = !target
+    ? total.calories === 0 && total.protein === 0
+      ? "Sample daily guide (130g P · 2,800 kcal)"
+      : `Sample guide · ${remaining.protein}g P · ${remaining.calories.toLocaleString()} kcal left`
+    : remaining.calories === 0 && remaining.protein === 0
       ? "Daily targets reached"
       : `${remaining.protein}g protein · ${remaining.calories.toLocaleString()} kcal left`;
 
@@ -557,9 +564,46 @@ export function WhatToEatNextCard({
               What should I eat next?
             </T>
           </View>
-          <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
-            {gapSummary}
-          </T>
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <T kind="small" style={{ color: C.muted, fontSize: 12 }}>
+              {gapSummary}
+            </T>
+            {!target && onCalculateTargets && (
+              <Pressable
+                accessibilityRole="button"
+                testID="eat-next-set-targets"
+                onPress={onCalculateTargets}
+                style={({ pressed }) => ({
+                  paddingHorizontal: 9,
+                  paddingVertical: 2.5,
+                  borderRadius: 999,
+                  backgroundColor: "rgba(110, 231, 183, 0.12)",
+                  borderWidth: 1,
+                  borderColor: "rgba(110, 231, 183, 0.4)",
+                  opacity: pressed ? 0.8 : 1,
+                })}
+              >
+                <T
+                  kind="small"
+                  style={{
+                    color: "#6ee7b7",
+                    fontSize: 11,
+                    lineHeight: 14,
+                    fontFamily: font.semibold,
+                  }}
+                >
+                  Set your targets →
+                </T>
+              </Pressable>
+            )}
+          </View>
         </View>
         <Button
           compact
@@ -619,7 +663,7 @@ export function WhatToEatNextCard({
       </View>
 
       <View style={{ gap: 8 }}>
-        {suggestions.map((item) => {
+        {suggestions.map((item, idx) => {
           const isLogged = loggedNames.includes(item.name.trim().toLowerCase());
           return (
             <View
@@ -629,6 +673,7 @@ export function WhatToEatNextCard({
                 alignItems: "center",
                 gap: 10,
                 padding: 12,
+                paddingRight: narrow && idx === 0 ? 54 : 12,
                 borderRadius: 14,
                 backgroundColor: "rgba(255,255,255,0.03)",
                 borderWidth: 1,

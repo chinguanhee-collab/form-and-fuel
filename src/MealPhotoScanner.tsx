@@ -768,6 +768,7 @@ export function MealPhotoScanner({
           </View>
           <Button
             compact
+            fullWidth
             variant="ghost"
             label="Enter meal manually instead"
             onPress={onManual}
@@ -923,6 +924,7 @@ export function MealPhotoScanner({
           {!scaledPreview && !scanning && (
             <Button
               compact
+              fullWidth
               variant="ghost"
               label="Enter meal manually instead"
               onPress={() => {
@@ -1089,6 +1091,7 @@ export function MealPhotoScanner({
           {!scaledPreview && !scanning && (
             <Button
               compact
+              fullWidth
               variant="ghost"
               label="Enter meal manually instead"
               onPress={() => {

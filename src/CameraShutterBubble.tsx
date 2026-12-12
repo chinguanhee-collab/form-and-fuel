@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  Animated,
   BackHandler,
   Platform,
   Pressable,
@@ -19,6 +20,7 @@ import { C, T } from "./ui";
 import { font } from "./typography";
 import { Camera, Plus, Sparkles } from "./icons";
 import { hapticSelection, hapticSuccess, hapticTap } from "./haptics";
+import { useReducedMotion } from "./motion";
 import { useStoreSelector } from "./store";
 
 export type CameraBubbleAction = "photo" | "describe" | "manual";
@@ -36,12 +38,20 @@ type RadialOption = {
   color: string;
 };
 
-const STORAGE_KEY = "form-fuel-camera-bubble-pos-v1";
-const BUBBLE_SIZE = 58;
+const STORAGE_KEY = "form-fuel-camera-bubble-pos-v2";
+const BUBBLE_SIZE = 48;
 const EDGE_MARGIN = 14;
 const HOLD_DELAY_MS = 240;
 const DRAG_THRESHOLD_PX = Platform.OS === "web" ? 8 : 14;
 const SWIPE_ACTIVATION_PX = 24;
+const SCROLL_HIDE_DELAY_MS = 650;
+
+const scrollListeners = new Set<() => void>();
+export function notifyCameraBubbleScroll() {
+  for (const listener of scrollListeners) {
+    listener();
+  }
+}
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -89,7 +99,7 @@ function computeRadialOptions(
 
 function CoralShutterGlyph() {
   return (
-    <Svg width={58} height={58} viewBox="0 0 58 58">
+    <Svg width={BUBBLE_SIZE} height={BUBBLE_SIZE} viewBox="0 0 58 58">
       <Defs>
         <LinearGradient id="coralOrb" x1="0" y1="0" x2="1" y2="1">
           <Stop offset="0%" stopColor="#ff8a92" />
@@ -127,12 +137,14 @@ export function CameraShutterBubble({
   desktop: boolean;
   onAction: (action: CameraBubbleAction) => void;
 }) {
+  const reduced = useReducedMotion();
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
-  const [pref, setPref] = useState<BubblePref>({ side: "right", yRatio: 0.92 });
+  const [pref, setPref] = useState<BubblePref>({ side: "right", yRatio: 0.98 });
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
   const [phase, setPhase] = useState<"idle" | "holding" | "dragging" | "radial">(
     "idle",
   );
+  const [scrollingAway, setScrollingAway] = useState(false);
   const [chargePct, setChargePct] = useState(0);
   const [radialOpts, setRadialOpts] = useState<RadialOption[]>([]);
   const [activeOption, setActiveOption] = useState<CameraBubbleAction | null>(
@@ -173,7 +185,7 @@ export function CameraShutterBubble({
   const minY = desktop ? 74 : 108;
   const maxY = Math.max(
     minY + 1,
-    bounds.height - (desktop ? 38 : 108) - BUBBLE_SIZE,
+    bounds.height - (desktop ? 34 : 96) - BUBBLE_SIZE,
   );
 
   const basePos = {
@@ -257,6 +269,63 @@ export function CameraShutterBubble({
 
   useEffect(() => () => stopHoldTimers(), []);
 
+  const [tuckAnim] = useState(() => new Animated.Value(0));
+  const phaseRef = useRef(phase);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLayoutEffect(() => {
+    phaseRef.current = phase;
+  });
+
+  useEffect(() => {
+    const onScroll = () => {
+      if (phaseRef.current !== "idle") return;
+      setScrollingAway(true);
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = setTimeout(() => {
+        scrollTimerRef.current = null;
+        setScrollingAway(false);
+      }, SCROLL_HIDE_DELAY_MS);
+    };
+    scrollListeners.add(onScroll);
+    return () => {
+      scrollListeners.delete(onScroll);
+      if (scrollTimerRef.current) {
+        clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (phase !== "idle" && scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
+    }
+  }, [phase]);
+
+  const isTucked = scrollingAway && phase === "idle";
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    tuckAnim.stopAnimation();
+    if (isTucked) {
+      Animated.timing(tuckAnim, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
+    } else {
+      Animated.spring(tuckAnim, {
+        toValue: 0,
+        tension: 210,
+        friction: 16,
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
+    }
+  }, [isTucked, tuckAnim]);
+
   useEffect(() => {
     if (phase === "idle") return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -275,6 +344,11 @@ export function CameraShutterBubble({
 
   function handleResponderGrant(e: GestureResponderEvent) {
     stopHoldTimers();
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
+    }
+    setScrollingAway(false);
     const cur = latestRef.current;
     const g = gestureRef.current;
     g.mode = "pending";
@@ -446,7 +520,19 @@ export function CameraShutterBubble({
 
   const bubbleCenterX = bubblePos.x + BUBBLE_SIZE / 2;
   const bubbleCenterY = bubblePos.y + BUBBLE_SIZE / 2;
-  const ringCircumference = 2 * Math.PI * 32;
+  const ringCircumference = 2 * Math.PI * 27;
+  const nativeTuckOpacity = tuckAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.24],
+  });
+  const nativeTuckTranslateY = tuckAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, reduced ? 0 : 14],
+  });
+  const nativeTuckScale = tuckAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, reduced ? 1 : 0.84],
+  });
   const isMeasured = bounds.width > 0 && bounds.height > 0;
 
   return (
@@ -610,7 +696,8 @@ export function CameraShutterBubble({
         })}
 
       {isMeasured && (
-        <View
+        <Animated.View
+          pointerEvents={scrollingAway && phase === "idle" ? "none" : "auto"}
           onStartShouldSetResponder={() => true}
           onMoveShouldSetResponder={() => true}
           onResponderTerminationRequest={() => false}
@@ -630,21 +717,55 @@ export function CameraShutterBubble({
             zIndex: 44,
             alignItems: "center",
             justifyContent: "center",
+            opacity:
+              Platform.OS === "web"
+                ? scrollingAway && phase === "idle"
+                  ? 0.24
+                  : 1
+                : nativeTuckOpacity,
             transform: [
-              {
-                scale:
-                  phase === "dragging" ? 1.09 : phase === "radial" ? 0.94 : 1,
-              },
+              ...(Platform.OS === "web"
+                ? [
+                    {
+                      translateY:
+                        scrollingAway && phase === "idle" && !reduced ? 14 : 0,
+                    },
+                    {
+                      scale:
+                        phase === "dragging"
+                          ? 1.09
+                          : phase === "radial"
+                            ? 0.94
+                            : scrollingAway && phase === "idle" && !reduced
+                              ? 0.84
+                              : 1,
+                    },
+                  ]
+                : [
+                    { translateY: nativeTuckTranslateY },
+                    { scale: nativeTuckScale },
+                    {
+                      scale:
+                        phase === "dragging"
+                          ? 1.09
+                          : phase === "radial"
+                            ? 0.94
+                            : 1,
+                    },
+                  ]),
             ],
             ...(Platform.OS === "web"
               ? ({
                   cursor: phase === "dragging" ? "grabbing" : "grab",
                   userSelect: "none",
                   touchAction: "none",
+                  transition: reduced
+                    ? "opacity 150ms ease"
+                    : "transform 220ms cubic-bezier(0.22, 1.4, 0.36, 1), opacity 180ms ease",
                   filter:
                     phase === "radial"
                       ? "drop-shadow(0 0 12px rgba(242,119,126,0.45))"
-                      : "drop-shadow(0 12px 24px rgba(239,89,104,0.4))",
+                      : "drop-shadow(0 10px 20px rgba(239,89,104,0.38))",
                 } as any)
               : {
                   borderRadius: BUBBLE_SIZE / 2,
@@ -660,23 +781,23 @@ export function CameraShutterBubble({
           {phase === "holding" && (
             <Svg
               pointerEvents="none"
-              width={72}
-              height={72}
-              viewBox="0 0 72 72"
+              width={62}
+              height={62}
+              viewBox="0 0 62 62"
               style={{ position: "absolute", top: -7, left: -7 }}
             >
               <Circle
-                cx={36}
-                cy={36}
-                r={32}
+                cx={31}
+                cy={31}
+                r={27}
                 stroke="rgba(255,255,255,0.16)"
                 strokeWidth={3}
                 fill="none"
               />
               <Circle
-                cx={36}
-                cy={36}
-                r={32}
+                cx={31}
+                cy={31}
+                r={27}
                 stroke="#ffffff"
                 strokeWidth={3}
                 strokeLinecap="round"
@@ -684,12 +805,12 @@ export function CameraShutterBubble({
                 strokeDasharray={`${ringCircumference}`}
                 strokeDashoffset={ringCircumference * (1 - chargePct)}
                 rotation={-90}
-                origin="36, 36"
+                origin="31, 31"
               />
             </Svg>
           )}
           <CoralShutterGlyph />
-        </View>
+        </Animated.View>
       )}
     </View>
   );

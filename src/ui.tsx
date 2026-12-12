@@ -232,8 +232,9 @@ export function Button({
             borderColor: "rgba(242,119,126,0.36)",
           },
           selected && {
-            backgroundColor: "#2c2c2c",
-            borderColor: C.lineStrong,
+            backgroundColor: "rgba(242,119,126,0.16)",
+            borderColor: "#F2777E",
+            borderWidth: 1.5,
           },
           isPrimary && { backgroundColor: C.ink, borderColor: C.ink },
           disabled && {
@@ -274,10 +275,13 @@ export function Button({
                   ? C.bg
                   : isDanger
                     ? C.error
-                    : isGhost
-                      ? C.muted
-                      : C.ink,
+                    : selected
+                      ? "#FFE4E6"
+                      : isGhost
+                        ? C.muted
+                        : C.ink,
             },
+            selected && !isPrimary && !disabled && { fontFamily: font.semibold },
           ]}
         >
           {label}
