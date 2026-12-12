@@ -17,7 +17,11 @@ import { Camera, ImageIcon, RotateCcw, ScanBarcode, Sparkles } from "./icons";
 import { useReducedMotion } from "./motion";
 import { motionSpringEase } from "./motion-tokens";
 import { useStore } from "./store";
-import { localDate, Meal, targetsFor, uid, validDate } from "./model";
+import { localDate, Meal, type MealSlot, targetsFor, uid, validDate } from "./model";
+import {
+  defaultMealSlotForHour,
+  MEAL_SLOT_LABELS,
+} from "./fitness-upgrades-core";
 import { getAiScanCount, incrementAiScanCount } from "./ai-usage";
 import { lookupMealByBarcode } from "./barcode-lookup";
 import {
@@ -183,6 +187,7 @@ export function MealPhotoScanner({
   const [hint, setHint] = useState("");
   const [name, setName] = useState("");
   const [day, setDay] = useState(date);
+  const [slot, setSlot] = useState<MealSlot>(() => defaultMealSlotForHour());
   const [values, setValues] = useState({
     calories: "",
     protein: "",
@@ -535,6 +540,8 @@ export function MealPhotoScanner({
         id: creationId,
         date: day,
         name: name.trim(),
+        slot,
+        ...(scaledPreview?.sodiumMg ? { sodiumMg: scaledPreview.sodiumMg } : {}),
         ...numbers,
       } as Meal;
       setBusy(true);
@@ -1465,6 +1472,21 @@ export function MealPhotoScanner({
               />
             </Row>
           )}
+
+          <T kind="small" style={{ color: C.muted }}>
+            Meal slot
+          </T>
+          <Row style={{ flexWrap: "wrap", gap: 6 }}>
+            {(["breakfast", "lunch", "dinner", "snack"] as const).map((s) => (
+              <Button
+                key={s}
+                compact
+                selected={slot === s}
+                label={MEAL_SLOT_LABELS[s]}
+                onPress={() => setSlot(s)}
+              />
+            ))}
+          </Row>
 
           <T kind="small" style={{ color: C.muted }}>
             Meal date

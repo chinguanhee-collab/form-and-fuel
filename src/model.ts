@@ -15,7 +15,15 @@ export type Macros = {
   carbs: number;
   fat: number;
 };
-export type Meal = Macros & { id: string; date: string; name: string };
+export type MealSlot = "breakfast" | "lunch" | "dinner" | "snack";
+export type Meal = Macros & {
+  id: string;
+  date: string;
+  name: string;
+  slot?: MealSlot;
+  sodiumMg?: number;
+  fiberG?: number;
+};
 export type Profile = {
   name: string;
   birthDate: string;
@@ -89,6 +97,7 @@ export function durationForRoutineExercise(
   return Math.min(3600, Math.max(5, Math.round(raw)));
 }
 export type SetLoadMode = "bodyweight" | "weighted";
+export type SetType = "warmup" | "working" | "drop" | "failure";
 export type LoggedSet = {
   id: string;
   exerciseId: string;
@@ -99,6 +108,8 @@ export type LoggedSet = {
   trackingMode?: SetTrackingMode;
   durationSeconds?: number;
   distanceMetres?: number;
+  setType?: SetType;
+  rir?: number;
 };
 export function effectiveSetTracking(
   set: Pick<LoggedSet, "trackingMode">,
@@ -141,6 +152,16 @@ export function lbToKg(lb: number): number {
 export function formatWeight(kg: number, unit: WeightUnit = "kg"): string {
   return unit === "lb" ? `${kgToLb(kg)} lb` : `${kg} kg`;
 }
+export type DailyHabit = {
+  waterMl?: number;
+  creatine?: boolean;
+};
+export type BodyMeasurement = {
+  waistCm?: number;
+  chestCm?: number;
+  armsCm?: number;
+  thighsCm?: number;
+};
 export type AppState = {
   schema: 1;
   sample: boolean;
@@ -157,6 +178,9 @@ export type AppState = {
   weightHistory?: Record<string, number>;
   targetPreferences?: TargetPreferences;
   preferences?: AppPreferences;
+  habits?: Record<string, DailyHabit>;
+  bodyMeasurements?: Record<string, BodyMeasurement>;
+  exerciseNotes?: Record<string, string>;
 };
 export type Exercise = {
   id: string;
@@ -426,6 +450,8 @@ export type Action =
           | "trackingMode"
           | "durationSeconds"
           | "distanceMetres"
+          | "setType"
+          | "rir"
         >
       >;
     }
@@ -446,7 +472,10 @@ export type Action =
   | { type: "clearGoogleHealthData" }
   | { type: "clearHealthData" }
   | { type: "reorderRoutines"; ids: string[] }
-  | { type: "favourite"; id: string };
+  | { type: "favourite"; id: string }
+  | { type: "habit"; date: string; patch: DailyHabit }
+  | { type: "bodyMeasurement"; date: string; entry: BodyMeasurement }
+  | { type: "exerciseNote"; exerciseId: string; note: string };
 function upsert<T extends { id: string }>(items: T[], item: T): T[] {
   return items.some((x) => x.id === item.id)
     ? items.map((x) => (x.id === item.id ? item : x))
@@ -703,6 +732,65 @@ export function reducer(state: AppState, action: Action): AppState {
               : [...state.favourites, canonicalExerciseId(action.id)],
           }
         : state;
+    case "habit": {
+      if (!validDate(action.date)) return state;
+      const cur = state.habits?.[action.date] ?? {};
+      const next: DailyHabit = { ...cur };
+      if (action.patch.waterMl !== undefined) {
+        if (
+          typeof action.patch.waterMl !== "number" ||
+          !Number.isFinite(action.patch.waterMl)
+        )
+          return state;
+        next.waterMl = Math.min(20000, Math.max(0, Math.round(action.patch.waterMl)));
+      }
+      if (action.patch.creatine !== undefined) {
+        if (typeof action.patch.creatine !== "boolean") return state;
+        next.creatine = action.patch.creatine;
+      }
+      if (!validDailyHabit(next)) return state;
+      return {
+        ...state,
+        habits: {
+          ...state.habits,
+          [action.date]: next,
+        },
+      };
+    }
+    case "bodyMeasurement": {
+      if (!validDate(action.date) || !validBodyMeasurement(action.entry))
+        return state;
+      const prev = state.bodyMeasurements?.[action.date] ?? {};
+      const merged: BodyMeasurement = {
+        ...prev,
+        ...action.entry,
+      };
+      if (!validBodyMeasurement(merged)) return state;
+      return {
+        ...state,
+        bodyMeasurements: {
+          ...state.bodyMeasurements,
+          [action.date]: merged,
+        },
+      };
+    }
+    case "exerciseNote": {
+      if (!idText(action.exerciseId)) return state;
+      const canonical = canonicalExerciseId(action.exerciseId);
+      const cleaned = action.note.replace(/\s+/g, " ").trim().slice(0, 240);
+      const nextNotes = { ...state.exerciseNotes };
+      if (cleaned) {
+        nextNotes[canonical] = cleaned;
+      } else {
+        delete nextNotes[canonical];
+      }
+      return Object.keys(nextNotes).length
+        ? { ...state, exerciseNotes: nextNotes }
+        : (() => {
+            const { exerciseNotes: _omit, ...rest } = state;
+            return rest;
+          })();
+    }
   }
 }
 function updateSession(
@@ -785,8 +873,19 @@ function validTargets(v: unknown): v is Targets {
     validMacros(v)
   );
 }
+const MEAL_SLOTS = ["breakfast", "lunch", "dinner", "snack"] as const;
 function validDish(v: unknown): v is Omit<Meal, "date"> {
-  return object(v) && idText(v.id) && idText(v.name) && validMacros(v);
+  if (!object(v)) return false;
+  const raw = v as Record<string, unknown>;
+  return (
+    idText(raw.id) &&
+    idText(raw.name) &&
+    (raw.slot === undefined || MEAL_SLOTS.includes(raw.slot as MealSlot)) &&
+    (raw.sodiumMg === undefined ||
+      (number(raw.sodiumMg) && raw.sodiumMg <= 30000)) &&
+    (raw.fiberG === undefined || (number(raw.fiberG) && raw.fiberG <= 500)) &&
+    validMacros(raw)
+  );
 }
 function validMeal(v: unknown): v is Meal {
   return object(v) && text(v.date) && validDate(v.date) && validDish(v);
@@ -882,7 +981,13 @@ function validSet(v: unknown): v is LoggedSet {
       v.trackingMode === "duration" ||
       v.trackingMode === "distance") &&
     (v.durationSeconds === undefined || whole(v.durationSeconds)) &&
-    (v.distanceMetres === undefined || number(v.distanceMetres))
+    (v.distanceMetres === undefined || number(v.distanceMetres)) &&
+    (v.setType === undefined ||
+      v.setType === "warmup" ||
+      v.setType === "working" ||
+      v.setType === "drop" ||
+      v.setType === "failure") &&
+    (v.rir === undefined || (whole(v.rir) && v.rir <= 5))
   );
 }
 function validSession(v: unknown): v is Session {
@@ -1158,6 +1263,28 @@ function validTargetPreferences(value: unknown): value is TargetPreferences {
     goals.includes(value.goal as Goal)
   );
 }
+function validDailyHabit(v: unknown): v is DailyHabit {
+  return (
+    object(v) &&
+    (v.waterMl === undefined || (whole(v.waterMl) && v.waterMl <= 20000)) &&
+    (v.creatine === undefined || typeof v.creatine === "boolean")
+  );
+}
+function validMeasurementCm(v: unknown): boolean {
+  return (
+    v === undefined ||
+    (typeof v === "number" && Number.isFinite(v) && v >= 10 && v <= 300)
+  );
+}
+function validBodyMeasurement(v: unknown): v is BodyMeasurement {
+  return (
+    object(v) &&
+    validMeasurementCm(v.waistCm) &&
+    validMeasurementCm(v.chestCm) &&
+    validMeasurementCm(v.armsCm) &&
+    validMeasurementCm(v.thighsCm)
+  );
+}
 function validState(value: unknown): value is AppState {
   return (
     object(value) &&
@@ -1166,6 +1293,22 @@ function validState(value: unknown): value is AppState {
     (value.preferences === undefined || validPreferences(value.preferences)) &&
     (value.targetPreferences === undefined ||
       validTargetPreferences(value.targetPreferences)) &&
+    (value.habits === undefined ||
+      (object(value.habits) &&
+        Object.entries(value.habits).every(
+          ([date, habit]) => validDate(date) && validDailyHabit(habit),
+        ))) &&
+    (value.bodyMeasurements === undefined ||
+      (object(value.bodyMeasurements) &&
+        Object.entries(value.bodyMeasurements).every(
+          ([date, entry]) => validDate(date) && validBodyMeasurement(entry),
+        ))) &&
+    (value.exerciseNotes === undefined ||
+      (object(value.exerciseNotes) &&
+        Object.entries(value.exerciseNotes).every(
+          ([exId, note]) =>
+            idText(exId) && typeof note === "string" && note.length <= 240,
+        ))) &&
     (value.healthConnect === undefined ||
       validHealthHistory(value.healthConnect)) &&
     (value.googleHealth === undefined ||
@@ -1266,5 +1409,12 @@ export function decodeBackup(raw: string): AppState {
     ...(value.googleHealth === undefined
       ? {}
       : { googleHealth: value.googleHealth }),
+    ...(value.habits === undefined ? {} : { habits: value.habits }),
+    ...(value.bodyMeasurements === undefined
+      ? {}
+      : { bodyMeasurements: value.bodyMeasurements }),
+    ...(value.exerciseNotes === undefined
+      ? {}
+      : { exerciseNotes: value.exerciseNotes }),
   };
 }

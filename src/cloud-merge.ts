@@ -54,7 +54,8 @@ export function tryAutoMergeStates(
     !canonicalEqual(local.preferences, remote.preferences) ||
     !canonicalEqual(local.routines, remote.routines) ||
     !canonicalEqual(local.dishes, remote.dishes) ||
-    !canonicalEqual(local.favourites, remote.favourites)
+    !canonicalEqual(local.favourites, remote.favourites) ||
+    !canonicalEqual(local.exerciseNotes, remote.exerciseNotes)
   ) {
     return null;
   }
@@ -92,6 +93,28 @@ export function tryAutoMergeStates(
     }
   }
 
+  const habits =
+    local.habits || remote.habits ? { ...(remote.habits ?? {}) } : undefined;
+  if (habits && local.habits) {
+    for (const [date, entry] of Object.entries(local.habits)) {
+      const existing = habits[date];
+      if (existing && !canonicalEqual(existing, entry)) return null;
+      habits[date] = entry;
+    }
+  }
+
+  const bodyMeasurements =
+    local.bodyMeasurements || remote.bodyMeasurements
+      ? { ...(remote.bodyMeasurements ?? {}) }
+      : undefined;
+  if (bodyMeasurements && local.bodyMeasurements) {
+    for (const [date, entry] of Object.entries(local.bodyMeasurements)) {
+      const existing = bodyMeasurements[date];
+      if (existing && !canonicalEqual(existing, entry)) return null;
+      bodyMeasurements[date] = entry;
+    }
+  }
+
   const healthConnect = mergeHealthHistories(
     local.healthConnect,
     remote.healthConnect,
@@ -119,6 +142,9 @@ export function tryAutoMergeStates(
     ...(weightHistory ? { weightHistory } : {}),
     ...(healthConnect ? { healthConnect } : {}),
     ...(googleHealth ? { googleHealth } : {}),
+    ...(habits ? { habits } : {}),
+    ...(bodyMeasurements ? { bodyMeasurements } : {}),
+    ...(remote.exerciseNotes ? { exerciseNotes: remote.exerciseNotes } : {}),
   };
 
   try {

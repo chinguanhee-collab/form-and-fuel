@@ -67,6 +67,14 @@ import {
 import { HealthSourceNote, WatchSummary } from "./HealthConnect";
 import { MuscleMap } from "./MuscleMap";
 import { DailyOverview, ProgressTrends, QuickMeals } from "./AppImprovements";
+import { computeMuscleRecovery } from "./fitness-upgrades-core";
+import {
+  AdaptiveTdeeCard,
+  BodyMeasurementsCard,
+  DailyReadinessAndHabitsCard,
+  GroupedMealJournal,
+  NutritionMicrosBar,
+} from "./FitnessUpgradeCards";
 import {
   cleanRoutineChoices,
   resolveRoutineExercises,
@@ -235,6 +243,10 @@ export function Today({ date, setDate, open, go }: ScreenProps) {
       />
       {chooser}
       <DailyOverview date={date} open={open} go={go} />
+      <DailyReadinessAndHabitsCard
+        date={date}
+        onOpenRecovery={() => open({ kind: "recovery", date })}
+      />
       <View
         style={{
           flexDirection: wide ? "row" : "column",
@@ -1500,9 +1512,21 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
     [picker, setPicker] = useState(false),
     [muscleQuery, setMuscleQuery] = useState(""),
     [muscleDetails, setMuscleDetails] = useState(false),
-    [showHeat, setShowHeat] = useState(true),
+    [muscleMode, setMuscleMode] = useState<"volume" | "recovery">("volume"),
     [visible, setVisible] = useState(12),
     wide = useWide();
+  const recoveryInfoMap = useMemo(
+    () => computeMuscleRecovery(state.sessions, date),
+    [state.sessions, date],
+  );
+  const recoveryPctMap = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(recoveryInfoMap).map(([k, v]) => [k, v.pct]),
+      ),
+    [recoveryInfoMap],
+  );
+  const selectedRecovery = recoveryInfoMap[selected];
   const m = (muscles as any)[selected],
     p = m.parts[part];
   const muscleStats = useMemo(() => {
@@ -1616,14 +1640,25 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
               <T kind="heading" style={{ flexGrow: 1 }}>
                 Target muscle
               </T>
-              <Button
-                compact
-                variant="subtle"
-                selected={showHeat}
-                label="7d volume"
-                accessibilityLabel="Toggle 7-day muscle volume heat map"
-                onPress={() => setShowHeat((v) => !v)}
-              />
+              <Row style={{ gap: 6 }}>
+                <Button
+                  compact
+                  variant="subtle"
+                  selected={muscleMode === "volume"}
+                  label="7d Volume"
+                  accessibilityLabel="Toggle 7-day muscle volume heat map"
+                  onPress={() => setMuscleMode("volume")}
+                />
+                <Button
+                  compact
+                  variant="subtle"
+                  testID="muscle-mode-recovery"
+                  selected={muscleMode === "recovery"}
+                  label="Recovery %"
+                  accessibilityLabel="Toggle muscle recovery heat map"
+                  onPress={() => setMuscleMode("recovery")}
+                />
+              </Row>
               <View
                 style={{
                   flexDirection: "row",
@@ -1677,14 +1712,29 @@ export function Muscle({ date, open, focusSection }: ScreenProps) {
               <MuscleMap
                 side={side}
                 selected={selected}
-                heatSets={showHeat ? muscleStats.heat : undefined}
+                heatSets={muscleMode === "volume" ? muscleStats.heat : undefined}
+                recoveryMap={
+                  muscleMode === "recovery" ? recoveryPctMap : undefined
+                }
                 onSelect={choose}
               />
             </View>
-            {showHeat && (
+            {muscleMode === "volume" ? (
               <T kind="small" style={{ color: C.faint }}>
                 Volume key: 10+ sets (optimal) · 5–9 building · 1–4 light
               </T>
+            ) : (
+              selectedRecovery && (
+                <T kind="small" style={{ color: C.muted }}>
+                  {m.name}: {selectedRecovery.pct}% fresh
+                  {selectedRecovery.hoursRemaining > 0
+                    ? ` · ~${selectedRecovery.hoursRemaining}h to fresh`
+                    : " · Ready for heavy sets"}
+                  {selectedRecovery.recentSets48h > 0
+                    ? ` (${selectedRecovery.recentSets48h} sets last 48h)`
+                    : ""}
+                </T>
+              )
             )}
             {muscleStats.untrained.length > 0 && (
               <T kind="small" style={{ color: C.faint }}>
@@ -2256,6 +2306,7 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
         onOpenTargets={() => open({ kind: "targets", date })}
         onCalculateTargets={() => open({ kind: "calculateTargets", date })}
       />
+      <NutritionMicrosBar meals={meals} />
       <WhatToEatNextCard
         key={date}
         total={total}
@@ -2306,41 +2357,10 @@ export function Nutrition({ date, setDate, open }: ScreenProps) {
               </T>
             )}
             {meals.length ? (
-              <Panel
-                style={{
-                  padding: 0,
-                  paddingHorizontal: 16,
-                  paddingVertical: 4,
-                  borderRadius: 22,
-                  gap: 0,
-                }}
-              >
-                {meals.map((m, idx) => (
-                  <Pressable
-                    key={m.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit ${m.name}`}
-                    onPress={() => open({ kind: "meal", date, id: m.id })}
-                    style={({ pressed }) => ({
-                      paddingVertical: 14,
-                      borderBottomWidth: idx === meals.length - 1 ? 0 : 1,
-                      borderBottomColor: "#222222",
-                      opacity: pressed ? 0.78 : 1,
-                    })}
-                  >
-                    <Row>
-                      <View style={{ flex: 1, gap: 3 }}>
-                        <T style={{ fontFamily: font.medium }}>{m.name}</T>
-                        <T kind="small" style={{ color: C.muted }}>
-                          P {m.protein} g · C {m.carbs} g · F {m.fat} g
-                        </T>
-                      </View>
-                      <T style={styles.numeric}>{m.calories} kcal</T>
-                      <ChevronRight size={16} color={C.muted} />
-                    </Row>
-                  </Pressable>
-                ))}
-              </Panel>
+              <GroupedMealJournal
+                meals={meals}
+                onEditMeal={(id) => open({ kind: "meal", date, id })}
+              />
             ) : (
               <Empty message="No meals logged yet." />
             )}
@@ -2536,6 +2556,11 @@ export function Progress({ date, setDate, open, go }: ScreenProps) {
         }
       />
       <HealthVitalsSection date={date} setDate={setDate} open={open} />
+      <AdaptiveTdeeCard
+        date={date}
+        onOpenTargets={() => open({ kind: "calculateTargets", date })}
+      />
+      <BodyMeasurementsCard date={date} />
       <ProgressTrends date={date} setDate={setDate} open={open} />
       <StrengthProgress date={date} />
       <View

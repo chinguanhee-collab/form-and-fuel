@@ -2,7 +2,7 @@
   "expo": {
     "name": "Form & Fuel Preview",
     "slug": "formandfuel",
-    "version": "0.6.1",
+    "version": "0.7.0",
     "scheme": "formfuelpreview",
     "orientation": "default",
     "icon": "./assets/branding/form-fuel-icon.png",

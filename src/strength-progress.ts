@@ -25,7 +25,11 @@ export function strengthHistory(
     .sort((a, b) => a.date.localeCompare(b.date) || a.startedAt - b.startedAt)
     .flatMap((session) => {
       const sets = session.sets.filter((set) => {
-        if (!set.complete || canonicalExerciseId(set.exerciseId) !== canonical)
+        if (
+          !set.complete ||
+          set.setType === "warmup" ||
+          canonicalExerciseId(set.exerciseId) !== canonical
+        )
           return false;
         const mode = effectiveSetTracking(set, trackingKind(set.exerciseId));
         return mode === "reps"

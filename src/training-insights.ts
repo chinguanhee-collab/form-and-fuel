@@ -22,6 +22,7 @@ export function trainingInsights(sessions: Session[], date: string) {
         (total, set) =>
           total +
           (set.complete &&
+          set.setType !== "warmup" &&
           effectiveSetTracking(set, trackingKind(set.exerciseId)) === "reps"
             ? set.weightKg * set.reps
             : 0),
@@ -70,8 +71,9 @@ export function weeklyStreak(sessions: Session[], date: string): number {
 
 export function sessionSummary(session: Session) {
   const done = session.sets.filter((s) => s.complete);
+  const working = done.filter((s) => s.setType !== "warmup");
   const exerciseIds = [...new Set(done.map((s) => s.exerciseId))];
-  const volumeKg = done.reduce(
+  const volumeKg = working.reduce(
     (sum, s) =>
       sum +
       (effectiveSetTracking(s, trackingKind(s.exerciseId)) === "reps"
@@ -122,7 +124,7 @@ export function sessionPrCount(sessions: Session[], target: Session): number {
   const bestPrior = new Map<string, [number, number]>();
   for (const s of prior) {
     for (const set of s.sets) {
-      if (!set.complete) continue;
+      if (!set.complete || set.setType === "warmup") continue;
       const key = canonicalExerciseId(set.exerciseId);
       const score = setScore(set);
       const prev = bestPrior.get(key);
@@ -131,7 +133,7 @@ export function sessionPrCount(sessions: Session[], target: Session): number {
   }
   const bestTarget = new Map<string, [number, number]>();
   for (const set of target.sets) {
-    if (!set.complete) continue;
+    if (!set.complete || set.setType === "warmup") continue;
     const key = canonicalExerciseId(set.exerciseId);
     const score = setScore(set);
     const prev = bestTarget.get(key);
@@ -202,7 +204,7 @@ export function weeklyMuscleSets(
   for (const s of sessions) {
     if (!s.completedAt || s.date < cutoff || s.date > date) continue;
     for (const set of s.sets) {
-      if (!set.complete) continue;
+      if (!set.complete || set.setType === "warmup") continue;
       const ex = exerciseById[canonicalExerciseId(set.exerciseId)];
       if (!ex) continue;
       for (const muscle of ex.muscles) {
