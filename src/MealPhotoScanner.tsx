@@ -14,6 +14,10 @@ import * as ImageManipulator from "expo-image-manipulator";
 import { File as ExpoFile } from "expo-file-system";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { Camera, ImageIcon, RotateCcw, ScanBarcode, Sparkles } from "./icons";
+import {
+  type StudioFramingMode,
+  StudioGlassCamera,
+} from "./StudioGlassCamera";
 import { useReducedMotion } from "./motion";
 import { motionSpringEase } from "./motion-tokens";
 import { useStore } from "./store";
@@ -212,6 +216,7 @@ export function MealPhotoScanner({
   const scanSeq = useRef(0);
   const scanAbort = useRef<AbortController | null>(null);
   const pickingRef = useRef(false);
+  const photoFramingRef = useRef<StudioFramingMode>("plate");
   const mountRunPhoto = useRef<typeof runPhotoScan | null>(null);
   useEffect(() => {
     mountRunPhoto.current = runPhotoScan;
@@ -446,7 +451,12 @@ export function MealPhotoScanner({
     setScanning(true);
     try {
       const prepared = await prepareWebImage(file);
-      await runPhotoScan(prepared);
+      await runPhotoScan(
+        prepared,
+        photoFramingRef.current === "label"
+          ? "Read the nutrition facts label carefully."
+          : undefined,
+      );
     } catch (err) {
       setScanning(false);
       setScanError(
@@ -488,7 +498,12 @@ export function MealPhotoScanner({
       const asset = picked.assets[0];
       setScanning(true);
       const prepared = await prepareNativeImage(asset);
-      await runPhotoScan(prepared);
+      await runPhotoScan(
+        prepared,
+        photoFramingRef.current === "label"
+          ? "Read the nutrition facts label carefully."
+          : undefined,
+      );
     } catch (err) {
       setScanning(false);
       setScanError(
@@ -729,58 +744,24 @@ export function MealPhotoScanner({
 
       {/* ==================== PHOTO MODE ==================== */}
       {mode === "photo" && !photo && !scanning && (
-        <Panel style={{ gap: 14, alignItems: "center", paddingVertical: 22 }}>
-          <View
-            style={{
-              width: 54,
-              height: 54,
-              borderRadius: 27,
-              backgroundColor: C.raised,
-              borderWidth: 1,
-              borderColor: C.line,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Camera size={23} color={C.ink} />
-          </View>
-          <View style={{ gap: 4, alignItems: "center" }}>
-            <T kind="heading" style={{ textAlign: "center" }}>
-              Snap your meal
-            </T>
-            <T
-              kind="small"
-              style={{ color: C.muted, textAlign: "center", maxWidth: 300 }}
-            >
-              Take a photo of your plate or a nutrition label and I’ll estimate
-              calories, protein, carbs, and fat for you.
-            </T>
-          </View>
-          <View style={{ width: "100%", gap: 10, marginTop: 4 }}>
-            <Button
-              primary
-              fullWidth
-              testID="scan-take-photo"
-              icon={<Camera size={16} color={C.bg} />}
-              label="Take photo"
-              onPress={triggerCamera}
-            />
-            <Button
-              fullWidth
-              testID="scan-pick-gallery"
-              icon={<ImageIcon size={16} color={C.ink} />}
-              label="Choose from gallery"
-              onPress={triggerGallery}
-            />
-          </View>
-          <Button
-            compact
-            fullWidth
-            variant="ghost"
-            label="Enter meal manually instead"
-            onPress={onManual}
-          />
-        </Panel>
+        <StudioGlassCamera
+          onCapturePhoto={(captured, framing) => {
+            photoFramingRef.current = framing;
+            void runPhotoScan(
+              captured,
+              framing === "label"
+                ? "Read the nutrition facts label carefully."
+                : undefined,
+            );
+          }}
+          onFallbackSystemCamera={(framing) => {
+            photoFramingRef.current = framing;
+            triggerCamera();
+          }}
+          onPickGallery={triggerGallery}
+          onManual={onManual}
+          onSwitchMode={(next) => switchMode(next)}
+        />
       )}
 
       {mode === "photo" && !photo && scanning && (
@@ -805,7 +786,7 @@ export function MealPhotoScanner({
             borderRadius: 18,
             overflow: "hidden",
             borderWidth: 1,
-            borderColor: C.line,
+            borderColor: scanning ? "rgba(242, 119, 126, 0.55)" : C.line,
             backgroundColor: C.surface,
           }}
         >
@@ -828,10 +809,10 @@ export function MealPhotoScanner({
                 justifyContent: "flex-start",
               }}
             >
-              <ActivityIndicator size="small" color={C.ink} />
+              <ActivityIndicator size="small" color={C.accent} />
               <View style={{ flex: 1, gap: 2 }}>
                 <T style={{ fontFamily: font.semibold, fontSize: 14 }}>
-                  Analyzing your meal…
+                  Studio Glass · Analyzing meal…
                 </T>
                 <T kind="small" style={{ color: C.muted }}>
                   Estimating portion size, calories, and macros
@@ -874,7 +855,15 @@ export function MealPhotoScanner({
                 compact
                 icon={<RotateCcw size={13} color={C.ink} />}
                 label="Retake"
-                onPress={triggerCamera}
+                onPress={() => {
+                  scanAbort.current?.abort();
+                  scanAbort.current = null;
+                  setScanning(false);
+                  setPhoto(null);
+                  setBaseEstimate(null);
+                  setScanError("");
+                  setFormError("");
+                }}
               />
             </Row>
           )}
